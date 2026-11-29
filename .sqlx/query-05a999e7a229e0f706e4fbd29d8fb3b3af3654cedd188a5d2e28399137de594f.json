@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO debrid_providers (name, provider_type, api_key)\n           VALUES ('test', $1, 'k') RETURNING id",
+  "query": "INSERT INTO debrid_providers (name, provider_type, api_key)\n           VALUES ('test', $1, gen_random_uuid()::text) RETURNING id",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "3b66705f18e5eb937b09739dd3775f44804ce1eeac61c2f5a0bf5733fe7f2c09"
+  "hash": "05a999e7a229e0f706e4fbd29d8fb3b3af3654cedd188a5d2e28399137de594f"
 }

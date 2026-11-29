@@ -95,6 +95,19 @@ async fn test_audio_language_preference_orders_releases_within_a_tier() {
                 "Show.S01E01.ENG.1080p.WEB-AAA",
             ],
         ),
+        // The shared score already marks a regional cut down; counting it here too would
+        // sink it twice.
+        (
+            &["english"],
+            &[
+                ("Movie.2026.NORDiC.ENG.1080p.BluRay-AAA", 2.4, unknown),
+                ("Movie.2026.1080p.BluRay.English-BBB", 2.3, unknown),
+            ],
+            &[
+                "Movie.2026.NORDiC.ENG.1080p.BluRay-AAA",
+                "Movie.2026.1080p.BluRay.English-BBB",
+            ],
+        ),
         (
             &[],
             &[

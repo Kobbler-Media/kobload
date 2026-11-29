@@ -47,26 +47,29 @@ pub fn torrent(title: &str, hash_char: char) -> Release {
     release
 }
 
-/// These paths grab one release per want, so each call makes a want of its
-/// own and offers `release` as the only thing the indexer has.
 pub async fn grab_alone(
     tv: &TvWatch,
     grabber: Grabber,
     want: &nats_jobs::MediaWant,
     release: &Release,
 ) -> Vec<String> {
-    tv.indexer.set_search_results(vec![release.clone()]);
+    grab_among(tv, grabber, want, std::slice::from_ref(release)).await
+}
+
+/// These paths grab one release per want, so each call makes a want of its
+/// own and offers `releases` as the only things the indexer has.
+pub async fn grab_among(
+    tv: &TvWatch,
+    grabber: Grabber,
+    want: &nats_jobs::MediaWant,
+    releases: &[Release],
+) -> Vec<String> {
+    tv.indexer.set_search_results(releases.to_vec());
     let state = &tv.server.app_state;
     let pattern_id = match grabber {
         Grabber::Rss => {
             let pattern = tv.pattern(want).await;
-            process_releases(
-                state,
-                &tv.source,
-                std::slice::from_ref(release),
-                std::slice::from_ref(&pattern),
-            )
-            .await;
+            process_releases(state, &tv.source, releases, std::slice::from_ref(&pattern)).await;
             pattern.id
         }
         Grabber::Backlog => {
@@ -148,7 +151,7 @@ async fn hold_unrelated_release(tv: &TvWatch, pattern_id: Uuid) {
     .unwrap();
 }
 
-async fn route_titles(tv: &TvWatch, path: &str, request: Value, key: &str) -> BTreeSet<String> {
+async fn route_titles(tv: &TvWatch, path: &str, request: Value, key: &str) -> Vec<String> {
     let response = tv.server.admin_client().post_json(path, &request).await;
     response.assert_ok();
     let body: Value = response.json();
@@ -172,6 +175,17 @@ pub async fn searched(
     tv: &TvWatch,
     want: &nats_jobs::MediaWant,
 ) -> Vec<(&'static str, BTreeSet<String>)> {
+    searched_in_order(tv, want)
+        .await
+        .into_iter()
+        .map(|(path, titles)| (path, titles.into_iter().collect()))
+        .collect()
+}
+
+pub async fn searched_in_order(
+    tv: &TvWatch,
+    want: &nats_jobs::MediaWant,
+) -> Vec<(&'static str, Vec<String>)> {
     let want_json = serde_json::to_value(want).unwrap();
     vec![
         (
@@ -194,6 +208,6 @@ pub async fn searched(
             )
             .await,
         ),
-        ("stream", tv.stream_titles(want).await.into_iter().collect()),
+        ("stream", tv.stream_titles(want).await),
     ]
 }

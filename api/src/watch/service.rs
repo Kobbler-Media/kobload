@@ -547,16 +547,33 @@ pub async fn update_source_state(
             .await;
 }
 
-/// Resolve the default quality profile for a media type, with caching.
+/// The quality profile a pattern's releases are held to: its want's own, else the default for
+/// its media type. The cache is keyed by either id.
 pub async fn resolve_quality_profile(
     pool: &PgPool,
-    media_type_id: Uuid,
+    pattern: &watch_repo::WatchPatternRow,
     cache: &mut HashMap<Uuid, Option<QualityProfileRow>>,
 ) -> Option<QualityProfileRow> {
+    if let Some(id) = own_profile_id(pattern) {
+        let own = match cache.entry(id) {
+            Entry::Occupied(cached) => cached.into_mut(),
+            Entry::Vacant(slot) => slot.insert(
+                quality_profiles::get_quality_profile_by_id(pool, id)
+                    .await
+                    .ok()
+                    .flatten(),
+            ),
+        };
+        // A deleted profile leaves the want on the default.
+        if own.is_some() {
+            return own.clone();
+        }
+    }
+
+    let media_type_id = pattern.media_type_id?;
     if let Some(cached) = cache.get(&media_type_id) {
         return cached.clone();
     }
-
     let profile = async {
         let media_type = media_types::get_by_id(pool, media_type_id).await.ok()??;
         let quality_kind = media_type_key_to_quality_kind(&media_type.key);
@@ -568,6 +585,11 @@ pub async fn resolve_quality_profile(
 
     cache.insert(media_type_id, profile.clone());
     profile
+}
+
+fn own_profile_id(pattern: &watch_repo::WatchPatternRow) -> Option<Uuid> {
+    let want = serde_json::from_value(pattern.media_want.clone()?).ok()?;
+    crate::media::media_quality_profile_id(&want)
 }
 
 /// The pattern's want with its learned aliases merged in: what every
@@ -622,10 +644,7 @@ pub async fn score_for_pattern(
     releases: &[Release],
 ) -> Vec<crate::watch::ProcessedRelease> {
     let inputs = resolve_pattern_match_inputs(state, pattern).await;
-    let quality_profile = match pattern.media_type_id {
-        Some(id) => resolve_quality_profile(&state.pool, id, &mut HashMap::new()).await,
-        None => None,
-    };
+    let quality_profile = resolve_quality_profile(&state.pool, pattern, &mut HashMap::new()).await;
     let trash_filters = state.trash_filters.get_filters();
     let episodes_needed = pattern
         .media_want
@@ -759,11 +778,7 @@ async fn prepare_pattern(
     profile_cache: &mut HashMap<Uuid, Option<QualityProfileRow>>,
     protocol_cache: &mut HashMap<Option<Uuid>, Option<String>>,
 ) -> PreparedPattern {
-    let quality_profile = if let Some(mt_id) = pattern.media_type_id {
-        resolve_quality_profile(&state.pool, mt_id, profile_cache).await
-    } else {
-        None
-    };
+    let quality_profile = resolve_quality_profile(&state.pool, pattern, profile_cache).await;
 
     let PatternMatchInputs {
         match_config,
@@ -1415,11 +1430,7 @@ async fn dispatch_koblem_reviews(
             .media_want
             .as_ref()
             .and_then(|v| serde_json::from_value(v.clone()).ok());
-        let profile = if let Some(mt_id) = pattern.media_type_id {
-            resolve_quality_profile(&state.pool, mt_id, profile_cache).await
-        } else {
-            None
-        };
+        let profile = resolve_quality_profile(&state.pool, pattern, profile_cache).await;
         crate::services::want::koblem_review::publish_review(
             &state.nats,
             entry.releases,
@@ -1453,11 +1464,14 @@ async fn select_and_execute_winners(
         };
 
         // Resolve quality profile for upgrade check
-        let resolved_profile = if let Some(mt_id) = pattern.media_type_id {
-            resolve_quality_profile(&state.pool, mt_id, &mut profile_cache).await
-        } else {
-            None
-        };
+        let resolved_profile =
+            resolve_quality_profile(&state.pool, pattern, &mut profile_cache).await;
+
+        let PatternMatchInputs {
+            match_config,
+            media_want,
+            ..
+        } = resolve_pattern_match_inputs(state, pattern).await;
 
         // Check download state and upgrade eligibility
         let is_season = episode_key.is_some()
@@ -1482,6 +1496,8 @@ async fn select_and_execute_winners(
                 pattern.upgrade_allowed,
                 false, // manual: RSS watch auto-path
                 &winner.processed.release.title,
+                media_want.as_ref(),
+                &match_config.show_aliases,
                 Some(&winner.processed.release.publish_date),
                 resolved_profile.as_ref(),
                 trash_filters.as_deref(),
@@ -1501,21 +1517,18 @@ async fn select_and_execute_winners(
             winner.replaces_download_id = uc.replaces_download_id;
         } else {
             let dl_state = get_pattern_download_state(&state.pool, pattern.id).await;
-            let library_quality = pattern.media_want.as_ref().and_then(|mw| {
-                let parsed: nats_jobs::MediaWant = serde_json::from_value(mw.clone()).ok()?;
-                match parsed {
-                    nats_jobs::MediaWant::Movie {
-                        in_library: Some(in_lib),
-                        library_video_height,
-                        ..
-                    }
-                    | nats_jobs::MediaWant::SportEvent {
-                        in_library: Some(in_lib),
-                        library_video_height,
-                        ..
-                    } => Some((in_lib, library_video_height)),
-                    _ => None,
+            let library_quality = media_want.as_ref().and_then(|mw| match mw {
+                nats_jobs::MediaWant::Movie {
+                    in_library: Some(in_lib),
+                    library_video_height,
+                    ..
                 }
+                | nats_jobs::MediaWant::SportEvent {
+                    in_library: Some(in_lib),
+                    library_video_height,
+                    ..
+                } => Some((*in_lib, *library_video_height)),
+                _ => None,
             });
             let uc = upgrade::check_pattern_upgrade(
                 &state.pool,
@@ -1524,6 +1537,8 @@ async fn select_and_execute_winners(
                 false, // manual: RSS watch auto-path
                 &dl_state,
                 &winner.processed.release.title,
+                media_want.as_ref(),
+                &match_config.show_aliases,
                 Some(&winner.processed.release.publish_date),
                 resolved_profile.as_ref(),
                 trash_filters.as_deref(),

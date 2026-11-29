@@ -97,6 +97,8 @@ where
     set(exec, keys::PROTOCOL_DEFAULTS, &val).await
 }
 
+pub const DEFAULT_BELOW_TARGET_GRACE_MINUTES: i64 = 60;
+
 /// Upgrade defaults stored in app_settings.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct UpgradeDefaults {
@@ -108,7 +110,7 @@ pub struct UpgradeDefaults {
     pub min_upgrade_margin: Option<f64>,
     /// Grace window (minutes) to wait before accepting a FIRST grab that is below
     /// the profile's target resolution tier, giving a target-tier release time to
-    /// appear (default: 30). Measured from the release's publish_date. After the
+    /// appear (default: 60). Measured from the release's publish_date. After the
     /// window, the below-target release is accepted so we're not left with nothing.
     /// 0 disables the wait.
     #[serde(default)]
@@ -120,7 +122,7 @@ impl Default for UpgradeDefaults {
         Self {
             upgrade_window_hours: Some(720),
             min_upgrade_margin: Some(0.10),
-            below_target_grace_minutes: Some(30),
+            below_target_grace_minutes: Some(DEFAULT_BELOW_TARGET_GRACE_MINUTES),
         }
     }
 }

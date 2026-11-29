@@ -112,6 +112,8 @@ pub(super) struct EpisodeUpgradeContext {
     pub upgrade_allowed: bool,
     pub manual: bool,
     pub pattern_id: Option<Uuid>,
+    pub media_want: Option<nats_jobs::MediaWant>,
+    pub show_aliases: Vec<String>,
 }
 
 /// Check whether an episode download should be skipped due to library coverage
@@ -137,6 +139,8 @@ pub(super) async fn should_skip_episode(
         uc.upgrade_allowed,
         uc.manual,
         release_title,
+        uc.media_want.as_ref(),
+        &uc.show_aliases,
         release_publish_date,
         quality_profile,
         trash_filters.map(|a| a.as_ref()),

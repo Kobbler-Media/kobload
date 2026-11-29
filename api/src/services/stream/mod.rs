@@ -1,6 +1,7 @@
 pub mod account_index;
 pub mod attempt_log;
 mod availability;
+mod bad_copies;
 mod binge;
 mod continuity;
 pub(crate) mod flight;

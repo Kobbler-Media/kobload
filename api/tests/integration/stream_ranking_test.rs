@@ -301,6 +301,7 @@ async fn test_cached_tier_keeps_language_and_outranks_continuity() {
         &RankPreferences {
             prefer: None,
             audio_languages: &languages,
+            ..Default::default()
         },
     )
     .await;
@@ -331,6 +332,7 @@ async fn test_cached_tier_keeps_language_and_outranks_continuity() {
         &RankPreferences {
             prefer: Some(&prefer),
             audio_languages: &[],
+            ..Default::default()
         },
     )
     .await;

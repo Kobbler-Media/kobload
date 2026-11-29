@@ -20,7 +20,7 @@ use crate::repositories::watch as watch_repo;
 use crate::scene_titles::TvNaming;
 use crate::services::search::search_type_from_media_want;
 use crate::watch::{ExternalId, MatchTarget, ProcessedRelease, Release};
-use nats_jobs::{EpisodeRef, MediaWant, QualityOverrides};
+use nats_jobs::{EpisodeRef, MediaWant};
 use tracing::debug;
 
 use super::downloads::create_download;
@@ -56,7 +56,6 @@ pub(super) async fn run_episode_fallback(
     auth_token: &Option<String>,
     metadata: &Option<serde_json::Value>,
     quality_profile: Option<&QualityProfileRow>,
-    quality_overrides: Option<&QualityOverrides>,
     indexers: &dyn IndexerResolver,
     external_ids: &[ExternalId],
     media_type_id: Option<Uuid>,
@@ -124,10 +123,10 @@ pub(super) async fn run_episode_fallback(
         )
         .with_media_want(media_want)
         .with_search_context(ScoringSearchContext::TextFallback);
-        if let Some(overrides) = quality_overrides {
-            config = config.with_quality_overrides(overrides);
-        }
         config = naming.configure(config);
+        if let Some(preferred) = preferred_protocol {
+            config = config.with_preferred_protocol(preferred);
+        }
         let batch = score_batch(&filtered_refs, &config);
         let candidates: Vec<ProcessedRelease> =
             batch.into_iter().filter(|pr| pr.is_candidate()).collect();
@@ -143,27 +142,10 @@ pub(super) async fn run_episode_fallback(
         }
 
         for (matched_target, mut results) in by_episode {
-            results.sort_by(|a, b| {
-                b.total_score
-                    .partial_cmp(&a.total_score)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-
-            // Apply protocol preference: prefer preferred protocol among eligible results
-            let best_candidate = {
-                let eligible: Vec<&&ProcessedRelease> = results
-                    .iter()
-                    .filter(|r| r.match_score.unwrap_or(0.0) >= min_score)
-                    .collect();
-                if let Some(pref) = preferred_protocol
-                    && let Some(preferred_result) =
-                        eligible.iter().find(|r| r.release.protocol == pref)
-                {
-                    Some(**preferred_result)
-                } else {
-                    eligible.into_iter().next().copied()
-                }
-            };
+            results.sort_by(|a, b| b.rank_cmp(a));
+            let best_candidate = results
+                .into_iter()
+                .find(|r| r.match_score.unwrap_or(0.0) >= min_score);
 
             if let Some(best) = best_candidate {
                 // Extract episode identifier from the MatchedTarget
@@ -356,36 +338,19 @@ pub(super) async fn run_episode_fallback(
             )
             .with_media_want(media_want)
             .with_search_context(ScoringSearchContext::TextFallback);
-            if let Some(overrides) = quality_overrides {
-                ep_config = ep_config.with_quality_overrides(overrides);
-            }
             ep_config = naming.configure(ep_config);
+            if let Some(preferred) = preferred_protocol {
+                ep_config = ep_config.with_preferred_protocol(preferred);
+            }
             let ep_batch = score_batch(&ep_releases, &ep_config);
             let mut candidates: Vec<ProcessedRelease> = ep_batch
                 .into_iter()
                 .filter(|pr| pr.is_candidate())
                 .collect();
-
-            // Apply protocol preference when selecting best episode result
-            candidates.sort_by(|a, b| {
-                b.total_score
-                    .partial_cmp(&a.total_score)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-            let best_for_ep = {
-                let eligible: Vec<&ProcessedRelease> = candidates
-                    .iter()
-                    .filter(|r| r.match_score.unwrap_or(0.0) >= min_score)
-                    .collect();
-                if let Some(pref) = preferred_protocol
-                    && let Some(preferred_result) =
-                        eligible.iter().find(|r| r.release.protocol == pref)
-                {
-                    Some(*preferred_result)
-                } else {
-                    eligible.into_iter().next()
-                }
-            };
+            candidates.sort_by(|a, b| b.rank_cmp(a));
+            let best_for_ep = candidates
+                .iter()
+                .find(|r| r.match_score.unwrap_or(0.0) >= min_score);
 
             if let Some(best) = best_for_ep {
                 // Cross-validate episode key from release title

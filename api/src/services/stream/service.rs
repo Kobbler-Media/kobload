@@ -18,6 +18,7 @@ use crate::decision_log::{self, DecisionCollector};
 use crate::hash_sources::{EztvClient, TorrentioClient, ZileanClient};
 use crate::indexers::IndexerResolver;
 use crate::indexers::cardigann::DefinitionCache;
+use crate::media::media_quality_profile_id;
 use crate::parsing::parse_release;
 use crate::repositories::app_settings;
 use crate::repositories::hash_index::{self, HashFileEntry, HashIndexEntry, HashIndexRow};
@@ -986,6 +987,7 @@ pub async fn stream_search(
         id: default_provider.id,
     };
     let preferences = RankPreferences {
+        wanted: request.media_want.as_ref(),
         prefer: request.prefer.as_ref(),
         audio_languages: &request.audio_languages,
     };
@@ -1291,21 +1293,22 @@ pub(super) async fn load_quality_profile(
     pool: &PgPool,
     request: &StreamSearchRequest,
 ) -> Option<crate::repositories::quality_profiles::QualityProfileRow> {
-    if let Some(qp_id) = request.quality_profile_id {
-        quality_profiles::get_quality_profile_by_id(pool, qp_id)
-            .await
-            .ok()
-            .flatten()
-    } else {
-        let kind = match request.media_type.as_deref().unwrap_or("movie") {
-            "tv" => "tv",
-            _ => "movie",
-        };
-        quality_profiles::get_default_for_media_kind(pool, kind)
-            .await
-            .ok()
-            .flatten()
+    let own = request
+        .quality_profile_id
+        .or_else(|| media_quality_profile_id(request.media_want.as_ref()?));
+    if let Some(id) = own
+        && let Ok(Some(profile)) = quality_profiles::get_quality_profile_by_id(pool, id).await
+    {
+        return Some(profile);
     }
+    let kind = match request.media_type.as_deref().unwrap_or("movie") {
+        "tv" => "tv",
+        _ => "movie",
+    };
+    quality_profiles::get_default_for_media_kind(pool, kind)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Load enabled debrid providers from the database.

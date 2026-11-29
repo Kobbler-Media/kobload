@@ -45,6 +45,18 @@ const fn lang(
     }
 }
 
+/// A release cut for several countries at once: the original audio plus some of their
+/// languages, in whichever tracks the group chose.
+pub(crate) struct Region {
+    pub token: &'static str,
+    pub languages: &'static [&'static str],
+}
+
+pub(crate) const REGIONS: &[Region] = &[Region {
+    token: "nordic",
+    languages: &["swedish", "danish", "norwegian", "finnish"],
+}];
+
 /// Order is quality-profile priority: when a title names several languages, the first row
 /// to match wins.
 pub(crate) const LANGUAGES: &[Language] = &[

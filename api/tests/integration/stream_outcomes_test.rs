@@ -1,7 +1,7 @@
 use crate::common;
 
 use common::TestServer;
-use common::stream_fixtures::{create_provider, hash, option, unknown, with_file};
+use common::stream_fixtures::{create_provider, hash, option, unknown, usenet_option, with_file};
 use kobload_api::hash_sources::torrentio::parse_streams;
 use kobload_api::jobs::handlers::CacheCleanupHandler;
 use kobload_api::jobs::worker::JobHandler;
@@ -117,6 +117,75 @@ async fn report_bad(server: &TestServer, provider: &RankProvider, release_key: &
         )
         .await
         .assert_status(StatusCode::NO_CONTENT);
+}
+
+/// Indexers list one release under keys of their own, and what a viewer hears or sees wrong
+/// with it is wrong in all of them.
+#[tokio::test]
+async fn test_a_bad_report_sinks_other_listings_of_the_same_release() {
+    let server = TestServer::start().await;
+    let provider = create_provider(&server.pool, "torbox").await;
+    const BAD: &str = "Movie.2026.NORDiC.ENG.1080p.BluRay.x265-BAD";
+    let sized = |key: char, title: &str, score: f64, size: i64| StreamOption {
+        size,
+        ..option(&provider, &hash(key), title, score)
+    };
+    let unimported = StreamOption {
+        size: 14_500_000_000,
+        ..usenet_option(
+            &provider,
+            "g-1",
+            "Movie 2026 NORDiC ENG 1080p BluRay x265-BAD",
+            9.5,
+            None,
+        )
+    };
+    let options = [
+        sized('a', BAD, 9.9, 12_700_000_000),
+        unimported,
+        sized('b', BAD, 9.0, 14_500_000_000),
+        sized('c', BAD, 8.0, 2_000_000_000),
+        sized('d', "Movie.2026.1080p.BluRay.x264-BAD", 7.0, 12_700_000_000),
+        sized('e', BAD, 6.0, 12_700_000_000),
+        sized('f', "Movie 2026 1080p", 5.0, 12_700_000_000),
+        sized('0', "Movie 2026 1080p", 4.0, 12_700_000_000),
+    ];
+    let played = json!({ "debrid_provider_id": provider.id, "release_key": hash('e'), "ok": true });
+    report(&server, played).await;
+    let failed = async || {
+        rank_options(
+            &server.pool,
+            &provider,
+            unknown(&options),
+            &RankPreferences::default(),
+        )
+        .await
+        .into_iter()
+        .filter(|o| o.playback == Some(StreamPlayback::Failed))
+        .map(|o| (o.total_score, o.reported_bad))
+        .collect::<Vec<_>>()
+    };
+    assert!(failed().await.is_empty());
+
+    report_bad(&server, &provider, &hash('a'), true).await;
+    assert_eq!(
+        failed().await,
+        [(9.9, true), (9.5, false), (9.0, false)],
+        "not another encode, another size, or a copy that played here"
+    );
+
+    report_bad(&server, &provider, &hash('f'), true).await;
+    assert_eq!(
+        failed().await,
+        [(9.9, true), (9.5, false), (9.0, false), (5.0, true)],
+        "a name without a group may be anyone's encode"
+    );
+
+    for key in ['a', 'f'] {
+        report_bad(&server, &provider, &hash(key), false).await;
+    }
+    assert!(failed().await.is_empty());
+    server.cleanup().await;
 }
 
 /// A copy with drifting audio plays, so nothing but the viewer can say it is bad, and a

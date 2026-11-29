@@ -9,12 +9,14 @@ use sqlx::PgPool;
 use tracing::debug;
 use uuid::Uuid;
 
-use crate::quality::{QualityScore, score_quality};
+use crate::quality::QualityScore;
 use crate::repositories::app_settings;
 use crate::repositories::quality_profiles::QualityProfileRow;
 use crate::repositories::watch as watch_repo;
 use crate::trash_filters::TrashFilterSet;
+use crate::wanted_name::{outside_wanted_name, score_quality_for_want};
 use crate::watch::service::PatternDownloadState;
+use nats_jobs::MediaWant;
 
 /// Result of an upgrade eligibility check.
 pub struct UpgradeCheck {
@@ -74,6 +76,8 @@ pub async fn check_pattern_upgrade(
     manual: bool,
     dl_state: &PatternDownloadState,
     release_title: &str,
+    media_want: Option<&MediaWant>,
+    show_aliases: &[String],
     release_publish_date: Option<&str>,
     quality_profile: Option<&QualityProfileRow>,
     trash_filters: Option<&TrashFilterSet>,
@@ -82,6 +86,9 @@ pub async fn check_pattern_upgrade(
     if manual {
         return UpgradeCheck::proceed();
     }
+
+    let outside_name = outside_wanted_name(release_title, media_want, show_aliases);
+    let release_title = outside_name.as_ref();
 
     if dl_state.has_active {
         return UpgradeCheck::skip("pattern already has active download");
@@ -94,6 +101,8 @@ pub async fn check_pattern_upgrade(
             None, // no episode_key for pattern-level
             dl_state.has_imported,
             release_title,
+            media_want,
+            show_aliases,
             quality_profile,
             trash_filters,
         )
@@ -128,6 +137,8 @@ pub async fn check_episode_upgrade(
     upgrade_allowed: bool,
     manual: bool,
     release_title: &str,
+    media_want: Option<&MediaWant>,
+    show_aliases: &[String],
     release_publish_date: Option<&str>,
     quality_profile: Option<&QualityProfileRow>,
     trash_filters: Option<&TrashFilterSet>,
@@ -136,6 +147,9 @@ pub async fn check_episode_upgrade(
     if manual {
         return UpgradeCheck::proceed();
     }
+
+    let outside_name = outside_wanted_name(release_title, media_want, show_aliases);
+    let release_title = outside_name.as_ref();
 
     let ep_has_active = watch_repo::episode_has_active_download(pool, pattern_id, episode_key)
         .await
@@ -155,6 +169,8 @@ pub async fn check_episode_upgrade(
             Some(episode_key),
             ep_has_imported,
             release_title,
+            media_want,
+            show_aliases,
             quality_profile,
             trash_filters,
         )
@@ -198,7 +214,7 @@ async fn below_target_grace_skip(
         .await
         .unwrap_or_default()
         .below_target_grace_minutes
-        .unwrap_or(30);
+        .unwrap_or(app_settings::DEFAULT_BELOW_TARGET_GRACE_MINUTES);
     if should_wait_for_target_tier(
         release_title,
         target,
@@ -297,6 +313,8 @@ async fn check_upgrade_inner(
     episode_key: Option<&str>,
     has_imported: bool,
     release_title: &str,
+    media_want: Option<&MediaWant>,
+    show_aliases: &[String],
     quality_profile: Option<&QualityProfileRow>,
     trash_filters: Option<&TrashFilterSet>,
 ) -> UpgradeCheck {
@@ -313,7 +331,13 @@ async fn check_upgrade_inner(
     };
 
     if let Some(best_score) = best_existing {
-        let new_quality = score_quality(release_title, quality_profile, None, trash_filters);
+        let new_quality = score_quality_for_want(
+            release_title,
+            media_want,
+            show_aliases,
+            quality_profile,
+            trash_filters,
+        );
         if new_quality.rejected {
             return UpgradeCheck::skip("quality rejected");
         }
@@ -340,6 +364,9 @@ async fn check_upgrade_inner(
                 .ok()
                 .flatten()
         };
+        let best_title = best_title
+            .as_deref()
+            .map(|t| outside_wanted_name(t, media_want, show_aliases));
         let is_fix = new_quality.parsed.is_proper
             || new_quality.parsed.is_repack
             || new_quality.parsed.is_real;

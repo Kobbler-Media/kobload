@@ -9,8 +9,8 @@ use crate::helpers::resolve_categories_for_media_type;
 use crate::indexers::IndexerContext;
 use crate::media::{
     episode_search_terms, external_ids_from_media_want, match_targets_from_media_want,
-    media_quality_overrides, media_quality_profile_id, quality_media_kind,
-    search_terms_from_media_want, season_episode_from_media_want,
+    media_quality_profile_id, quality_media_kind, search_terms_from_media_want,
+    season_episode_from_media_want,
 };
 use crate::repositories::watch as watch_repo;
 use crate::repositories::{app_settings, quality_profiles as quality_repo};
@@ -55,29 +55,11 @@ fn should_hold_immediate(
     has_any && !has_preferred
 }
 
-/// Pick the best result, preferring the top-priority protocol.
-///
-/// Among results meeting `min_score`, if any results use the preferred protocol,
-/// the best of those is returned. Falls back to the overall best if none match
-/// the preferred protocol.
-fn pick_best_with_protocol_preference<'a>(
-    sorted_results: &'a [ProcessedRelease],
-    min_score: f64,
-    preferred_protocol: Option<&str>,
-) -> Option<&'a ProcessedRelease> {
-    let eligible: Vec<&ProcessedRelease> = sorted_results
+/// The best of results sorted by `rank_cmp` that matches well enough.
+fn first_eligible(sorted: &[ProcessedRelease], min_score: f64) -> Option<&ProcessedRelease> {
+    sorted
         .iter()
-        .filter(|r| r.match_score.unwrap_or(0.0) >= min_score)
-        .collect();
-
-    if let Some(preferred) = preferred_protocol
-        && let Some(best_preferred) = eligible.iter().find(|r| r.release.protocol == preferred)
-    {
-        return Some(best_preferred);
-    }
-
-    // No preferred-protocol result, fall back to overall best
-    eligible.into_iter().next()
+        .find(|r| r.match_score.unwrap_or(0.0) >= min_score)
 }
 
 pub(super) struct ImmediateSearchResult {
@@ -132,7 +114,6 @@ pub(super) async fn do_immediate_search(
     let mut patterns = request.patterns.clone();
     let mut match_targets = request.match_targets.clone();
     let mut quality_profile = None;
-    let mut quality_overrides = None;
     let mut external_ids: Vec<ExternalId> = Vec::new();
 
     let mut naming = TvNaming::default();
@@ -182,7 +163,6 @@ pub(super) async fn do_immediate_search(
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        quality_overrides = media_quality_overrides(media_want);
         // Fall back to default for the media kind if no explicit profile
         if quality_profile.is_none()
             && let Some(kind) = quality_media_kind(media_want)
@@ -278,15 +258,18 @@ pub(super) async fn do_immediate_search(
     if !use_match_targets {
         scoring_config = scoring_config.with_match_mode(&request.match_mode);
     }
-    if let Some(overrides) = quality_overrides {
-        scoring_config = scoring_config.with_quality_overrides(overrides);
-    }
     if let Some(mw) = request.media_want.as_ref() {
         scoring_config = scoring_config.with_media_want(mw);
     }
     scoring_config = naming.configure(scoring_config);
     if let Some(ref cats) = allowed_categories {
         scoring_config = scoring_config.with_allowed_categories(cats);
+    }
+
+    let protocol_pref = resolve_protocol_config(ctx.pool, request.media_type_id).await;
+    let preferred_protocol_str = protocol_pref.as_ref().and_then(|p| p.preferred());
+    if let Some(preferred) = preferred_protocol_str {
+        scoring_config = scoring_config.with_preferred_protocol(preferred);
     }
 
     let processed_releases = score_batch(&all_releases, &scoring_config);
@@ -297,18 +280,13 @@ pub(super) async fn do_immediate_search(
         .filter_map(|pr| pr.match_score)
         .fold(0.0_f64, f64::max);
 
-    // Collect candidates and sort by total_score descending
     let mut scored_results: Vec<ProcessedRelease> = processed_releases
         .iter()
         .filter(|pr| pr.is_candidate())
         .cloned()
         .collect();
 
-    scored_results.sort_by(|a, b| {
-        b.total_score
-            .partial_cmp(&a.total_score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    scored_results.sort_by(|a, b| b.rank_cmp(a));
 
     // Koblem LLM review — fire-and-forget via NATS using pre-processed releases.
     let koblem_settings = app_settings::get_koblem_settings(ctx.pool)
@@ -414,10 +392,6 @@ pub(super) async fn do_immediate_search(
         }
     }
 
-    // Resolve protocol preference (e.g., usenet > torrent) for smarter selection
-    let protocol_pref = resolve_protocol_config(ctx.pool, request.media_type_id).await;
-    let preferred_protocol_str = protocol_pref.as_ref().and_then(|p| p.preferred());
-
     // Resolve episode upgrade context for TvSeason (library/upgrade checks).
     let episode_upgrade_ctx = {
         let episodes_needed = request
@@ -431,6 +405,8 @@ pub(super) async fn do_immediate_search(
             upgrade_allowed: request.upgrade_allowed,
             manual: request.manual,
             pattern_id: request.watch_pattern_id,
+            media_want: request.media_want.clone(),
+            show_aliases: naming.show_aliases.clone(),
         }
     };
 
@@ -445,87 +421,83 @@ pub(super) async fn do_immediate_search(
         // Check if we should hold non-preferred results instead of grabbing immediately
         if should_hold_immediate(&scored_results, request.min_score, protocol_pref.as_ref())
             && let Some(watch_pattern_id) = request.watch_pattern_id
+            && let Some(best) = first_eligible(&scored_results, request.min_score)
         {
-            // Pick the best overall result (ignoring protocol preference)
-            if let Some(best) =
-                pick_best_with_protocol_preference(&scored_results, request.min_score, None)
-            {
-                let delay = protocol_pref.as_ref().unwrap().delay_minutes;
-                let hold_until =
-                    time::OffsetDateTime::now_utc() + time::Duration::minutes(delay as i64);
+            let delay = protocol_pref.as_ref().unwrap().delay_minutes;
+            let hold_until =
+                time::OffsetDateTime::now_utc() + time::Duration::minutes(delay as i64);
 
-                let release_data = serde_json::json!({
-                    "download_url": best.release.download_url,
-                    "magnet_url": best.release.magnet_url,
-                    "protocol": best.release.protocol,
-                    "indexer": best.release.indexer,
-                    "size": best.release.size,
-                    "indexer_source_id": best.release.indexer_source_id,
-                    "guid": best.release.guid,
-                    "title": best.release.title,
-                    "score": best.match_score.unwrap_or(0.0),
-                    "quality_score": best.quality_score,
-                    "total_score": best.total_score,
-                    "matched_pattern": best.matched_pattern,
-                    "matched_target": best.matched_target,
-                });
+            let release_data = serde_json::json!({
+                "download_url": best.release.download_url,
+                "magnet_url": best.release.magnet_url,
+                "protocol": best.release.protocol,
+                "indexer": best.release.indexer,
+                "size": best.release.size,
+                "indexer_source_id": best.release.indexer_source_id,
+                "guid": best.release.guid,
+                "title": best.release.title,
+                "score": best.match_score.unwrap_or(0.0),
+                "quality_score": best.quality_score,
+                "total_score": best.total_score,
+                "matched_pattern": best.matched_pattern,
+                "matched_target": best.matched_target,
+            });
 
-                let episode_key = request.media_want.as_ref().and_then(|mw| {
-                    let mw_json = serde_json::to_value(mw).ok()?;
-                    extract_episode_key(&best.release.title, &mw_json)
-                });
+            let episode_key = request.media_want.as_ref().and_then(|mw| {
+                let mw_json = serde_json::to_value(mw).ok()?;
+                extract_episode_key(&best.release.title, &mw_json)
+            });
 
-                let match_input = watch_repo::WatchMatchInput {
-                    pattern_id: watch_pattern_id,
-                    indexer_source_id: best.release.indexer_source_id,
-                    release_guid: &best.release.guid,
-                    release_title: &best.release.title,
-                    release_data: Some(&release_data),
-                    match_score: best.total_score,
-                    matched_pattern: best.matched_pattern.as_deref().unwrap_or(""),
-                    action: "held",
-                    download_id: None,
-                    hold_until: Some(hold_until),
-                    held: true,
-                    quality_score: best.quality_score,
-                    rejected: false,
-                    rejected_at: None,
-                    rejected_reason: None,
-                    episode_key: episode_key.as_deref(),
-                };
+            let match_input = watch_repo::WatchMatchInput {
+                pattern_id: watch_pattern_id,
+                indexer_source_id: best.release.indexer_source_id,
+                release_guid: &best.release.guid,
+                release_title: &best.release.title,
+                release_data: Some(&release_data),
+                match_score: best.total_score,
+                matched_pattern: best.matched_pattern.as_deref().unwrap_or(""),
+                action: "held",
+                download_id: None,
+                hold_until: Some(hold_until),
+                held: true,
+                quality_score: best.quality_score,
+                rejected: false,
+                rejected_at: None,
+                rejected_reason: None,
+                episode_key: episode_key.as_deref(),
+            };
 
-                match watch_repo::create_match_if_not_exists(ctx.pool, &match_input).await {
-                    Ok(Some(_match_id)) => {
-                        info!(
-                            pattern_id = %watch_pattern_id,
-                            release = %best.release.title,
-                            protocol = %best.release.protocol,
-                            hold_until = %hold_until,
-                            delay_minutes = delay,
-                            "Holding non-preferred result for protocol delay \
-                             (preferred: {:?})",
-                            protocol_pref.as_ref().and_then(|p| p.preferred()),
-                        );
-                        selected_release = Some(best.clone());
-                        matched_pattern = best.matched_pattern.clone();
-                        matched_target = best.matched_target.clone();
-                        protocol_held = true;
-                    }
-                    Ok(None) => {
-                        debug!(
-                            pattern_id = %watch_pattern_id,
-                            release = %best.release.title,
-                            "Race avoided: hold already exists for this release"
-                        );
-                        protocol_held = true;
-                    }
-                    Err(e) => {
-                        warn!(
-                            error = %e,
-                            "Failed to create protocol hold, falling back to immediate download"
-                        );
-                        // Fall through to normal download path below
-                    }
+            match watch_repo::create_match_if_not_exists(ctx.pool, &match_input).await {
+                Ok(Some(_match_id)) => {
+                    info!(
+                        pattern_id = %watch_pattern_id,
+                        release = %best.release.title,
+                        protocol = %best.release.protocol,
+                        hold_until = %hold_until,
+                        delay_minutes = delay,
+                        "Holding non-preferred result for protocol delay \
+                         (preferred: {:?})",
+                        protocol_pref.as_ref().and_then(|p| p.preferred()),
+                    );
+                    selected_release = Some(best.clone());
+                    matched_pattern = best.matched_pattern.clone();
+                    matched_target = best.matched_target.clone();
+                    protocol_held = true;
+                }
+                Ok(None) => {
+                    debug!(
+                        pattern_id = %watch_pattern_id,
+                        release = %best.release.title,
+                        "Race avoided: hold already exists for this release"
+                    );
+                    protocol_held = true;
+                }
+                Err(e) => {
+                    warn!(
+                        error = %e,
+                        "Failed to create protocol hold, falling back to immediate download"
+                    );
+                    // Fall through to normal download path below
                 }
             }
         }
@@ -537,30 +509,8 @@ pub(super) async fn do_immediate_search(
 
                 for (_target_id, results) in by_target {
                     let mut owned: Vec<ProcessedRelease> = results.into_iter().cloned().collect();
-                    owned.sort_by(|a, b| {
-                        b.total_score
-                            .partial_cmp(&a.total_score)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    });
-                    if let Some(best) = pick_best_with_protocol_preference(
-                        &owned,
-                        request.min_score,
-                        preferred_protocol_str,
-                    ) {
-                        if best.release.protocol
-                            != owned
-                                .first()
-                                .map(|r| r.release.protocol.as_str())
-                                .unwrap_or("")
-                        {
-                            info!(
-                                preferred = preferred_protocol_str,
-                                selected_protocol = %best.release.protocol,
-                                "Protocol preference applied: chose {} over higher-scored result",
-                                best.release.protocol,
-                            );
-                        }
-
+                    owned.sort_by(|a, b| b.rank_cmp(a));
+                    if let Some(best) = first_eligible(&owned, request.min_score) {
                         // Create match first to win the race — only download if we won
                         let match_id = reserve_watch_match_for_search(
                             ctx.pool,
@@ -671,25 +621,7 @@ pub(super) async fn do_immediate_search(
                         }
                     }
                 }
-            } else if let Some(best) = pick_best_with_protocol_preference(
-                &scored_results,
-                request.min_score,
-                preferred_protocol_str,
-            ) {
-                if best.release.protocol
-                    != scored_results
-                        .first()
-                        .map(|r| r.release.protocol.as_str())
-                        .unwrap_or("")
-                {
-                    info!(
-                        preferred = preferred_protocol_str,
-                        selected_protocol = %best.release.protocol,
-                        "Protocol preference applied: chose {} over higher-scored result",
-                        best.release.protocol,
-                    );
-                }
-
+            } else if let Some(best) = first_eligible(&scored_results, request.min_score) {
                 // Create match first to win the race — only download if we won
                 let match_id = reserve_watch_match_for_search(
                     ctx.pool,
@@ -774,7 +706,6 @@ pub(super) async fn do_immediate_search(
             &request.auth_token,
             &request.metadata,
             quality_profile.as_ref(),
-            quality_overrides,
             ctx.indexers,
             &external_ids,
             request.media_type_id,

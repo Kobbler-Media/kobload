@@ -1,7 +1,10 @@
 mod audio;
 mod table;
 
-pub use audio::{LanguageFit, ReleaseLanguages, fit, parse_audio};
+pub(crate) use audio::is_anchor;
+pub use audio::{
+    LanguageFit, ReleaseLanguages, Standing, fit, parse_audio, parse_for_profile, standing,
+};
 use table::{LANGUAGES, Language};
 
 const MULTI: &[&str] = &["multi", "dual"];

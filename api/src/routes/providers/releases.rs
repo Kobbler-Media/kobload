@@ -19,20 +19,22 @@ use uuid::Uuid;
 use crate::auth::require_auth;
 use crate::indexers::IndexerContext;
 use crate::media::{
-    match_targets_from_media_want, media_quality_overrides, media_quality_profile_id,
+    match_targets_from_media_want, media_quality_profile_id, quality_media_kind,
     search_terms_from_media_want,
 };
 use crate::parsing::parse_release;
-use crate::quality::{parse_quality, score_quality};
+use crate::quality::parse_quality;
 use crate::repositories::media_types as media_types_repo;
 use crate::repositories::quality_profiles as quality_repo;
 use crate::scene_titles::TvNaming;
+use crate::services::protocol::resolve_protocol_config;
 use crate::services::search::{SearchIndexersParams, search_indexers};
 use crate::services::want::{
     scoring::{ScoringConfig, SearchContext as ScoringSearchContext, score_batch},
     votes_reject,
 };
 use crate::state::AppState;
+use crate::wanted_name::score_quality_for_want;
 use crate::watch::{ProcessedRelease, Release, match_patterns, score_against_targets};
 use nats_jobs::MediaWant;
 
@@ -198,7 +200,13 @@ async fn search_releases(
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     }
-    let quality_overrides = media_quality_overrides(media_want);
+    if quality_profile.is_none()
+        && let Some(kind) = quality_media_kind(media_want)
+    {
+        quality_profile = quality_repo::get_default_for_media_kind(&state.pool, kind)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
 
     let use_match_targets = !match_targets.is_empty();
     let early_exit_score = 0.85;
@@ -295,19 +303,16 @@ async fn search_releases(
     if !use_match_targets {
         config = config.with_match_mode("fuzzy");
     }
-    if let Some(overrides) = quality_overrides {
-        config = config.with_quality_overrides(overrides);
-    }
     config = naming.configure(config);
+    let protocols = resolve_protocol_config(&state.pool, media_type_id).await;
+    if let Some(preferred) = protocols.as_ref().and_then(|p| p.preferred()) {
+        config = config.with_preferred_protocol(preferred);
+    }
     let batch = score_batch(&all_releases, &config);
     let mut candidates_pr: Vec<&ProcessedRelease> =
         batch.iter().filter(|pr| pr.is_candidate()).collect();
 
-    candidates_pr.sort_by(|a, b| {
-        b.total_score
-            .partial_cmp(&a.total_score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    candidates_pr.sort_by(|a, b| b.rank_cmp(a));
 
     let total_accepted = candidates_pr.len();
 
@@ -339,10 +344,11 @@ async fn search_releases(
                 .cloned()
                 .or_else(|| votes_reject(r).map(|s| s.to_string()))
                 .unwrap_or_else(|| {
-                    let q = score_quality(
+                    let q = score_quality_for_want(
                         &r.title,
+                        Some(media_want),
+                        &naming.show_aliases,
                         quality_profile.as_ref(),
-                        quality_overrides,
                         trash_filters.as_deref(),
                     );
                     if q.rejected {

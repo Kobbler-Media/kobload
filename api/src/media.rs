@@ -20,7 +20,7 @@ fn strip_leading_article(title: &str) -> Option<&str> {
 
 /// Strip diacritics from a string using Unicode NFD decomposition.
 /// "España" → "Espana", "São Paulo" → "Sao Paulo"
-fn strip_diacritics(s: &str) -> String {
+pub(crate) fn strip_diacritics(s: &str) -> String {
     s.nfd()
         .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
         .collect()

@@ -1,15 +1,18 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use kob_normalize::titles_similar;
 use nats_jobs::{MediaWant, QualityOverrides};
 
+use crate::media::media_quality_overrides;
 use crate::parsing::{ParsedMedia, ParsedRelease, parse_release};
-use crate::quality::score_quality_parsed;
+use crate::quality::{parse_quality, score_quality_parsed};
 use crate::repositories::quality_profiles::QualityProfileRow;
 use crate::scene_titles::{SceneNumbering, alternate_titles_of, scene_numbering};
 use crate::services::want::release_facts::ReleaseFacts;
 use crate::trash_filters::TrashFilterSet;
+use crate::wanted_name::outside_wanted_name;
 use crate::watch::matcher::{
     PreparedTarget, PreparedTitle, prepare_targets, score_prepared_targets,
 };
@@ -877,6 +880,7 @@ impl<'a> ScoringConfig<'a> {
 
     pub fn with_media_want(mut self, mw: &'a MediaWant) -> Self {
         self.media_want = Some(mw);
+        self.quality_overrides = media_quality_overrides(mw);
         self
     }
 
@@ -924,11 +928,6 @@ impl<'a> ScoringConfig<'a> {
 
     pub fn with_preferred_protocol(mut self, proto: &'a str) -> Self {
         self.preferred_protocol = Some(proto);
-        self
-    }
-
-    pub fn with_quality_overrides(mut self, overrides: &'a QualityOverrides) -> Self {
-        self.quality_overrides = Some(overrides);
         self
     }
 
@@ -1167,14 +1166,25 @@ pub fn score_release_facts(facts: &ReleaseFacts, config: &ScoringConfig) -> Proc
     let is_no_match = match_score.is_none();
 
     // Gate 6: Quality scoring (always run)
-    let quality = score_quality_parsed(
-        &release.title,
-        facts.quality().clone(),
-        config.quality_profile,
-        config.quality_overrides,
-        config.trash_filters,
-        |filters, group| facts.blocklist(filters, group),
-    );
+    let quality = match outside_wanted_name(&release.title, config.media_want, config.show_aliases)
+    {
+        Cow::Borrowed(title) => score_quality_parsed(
+            title,
+            facts.quality().clone(),
+            config.quality_profile,
+            config.quality_overrides,
+            config.trash_filters,
+            |filters, group| facts.blocklist(filters, group),
+        ),
+        Cow::Owned(title) => score_quality_parsed(
+            &title,
+            parse_quality(&title),
+            config.quality_profile,
+            config.quality_overrides,
+            config.trash_filters,
+            |filters, group| filters.check_blocklist(&title, group).map(String::from),
+        ),
+    };
     let quality_rejected = quality.rejected;
     let quality_reject_reasons = quality.reject_reasons.clone();
     if quality_rejected {

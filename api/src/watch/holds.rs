@@ -372,31 +372,34 @@ pub(crate) async fn grab_held_release(
     // Re-check quality against current profile before downloading.
     // The profile may have changed since the match was held (e.g., user added
     // "ts" to rejected_sources after a TeleSync was held).
-    if let Some(mt_id) = pattern.media_type_id {
-        let profile = crate::watch::service::resolve_quality_profile(
-            &state.pool,
-            mt_id,
-            &mut std::collections::HashMap::new(),
-        )
-        .await;
-        let trash_filters = state.trash_filters.get_filters();
-        let quality = crate::quality::score_quality(
-            &held_match.release_title,
-            profile.as_ref(),
-            None,
-            trash_filters.as_deref(),
+    let profile = crate::watch::resolve_quality_profile(
+        &state.pool,
+        pattern,
+        &mut std::collections::HashMap::new(),
+    )
+    .await;
+    let crate::watch::PatternMatchInputs {
+        match_config,
+        media_want,
+        ..
+    } = crate::watch::resolve_pattern_match_inputs(state, pattern).await;
+    let quality = crate::wanted_name::score_quality_for_want(
+        &held_match.release_title,
+        media_want.as_ref(),
+        &match_config.show_aliases,
+        profile.as_ref(),
+        state.trash_filters.get_filters().as_deref(),
+    );
+    if quality.rejected {
+        warn!(
+            match_id = %held_match.id,
+            release = %held_match.release_title,
+            reason = ?quality.primary_reject_reason(),
+            "Held release quality-rejected by current profile, skipping"
         );
-        if quality.rejected {
-            warn!(
-                match_id = %held_match.id,
-                release = %held_match.release_title,
-                reason = ?quality.primary_reject_reason(),
-                "Held release quality-rejected by current profile, skipping"
-            );
-            let _ = watch_repo::release_hold(&state.pool, held_match.id, "quality_rejected", None)
-                .await;
-            return;
-        }
+        let _ =
+            watch_repo::release_hold(&state.pool, held_match.id, "quality_rejected", None).await;
+        return;
     }
 
     let release_data = held_match.release_data.clone().unwrap_or_default();
@@ -630,12 +633,12 @@ async fn final_search_for_hold(
     };
 
     // Resolve quality profile for scoring candidates
-    let quality_profile = if let Some(mt_id) = pattern.media_type_id {
-        let mut cache = std::collections::HashMap::new();
-        crate::watch::resolve_quality_profile(&state.pool, mt_id, &mut cache).await
-    } else {
-        None
-    };
+    let quality_profile = crate::watch::resolve_quality_profile(
+        &state.pool,
+        pattern,
+        &mut std::collections::HashMap::new(),
+    )
+    .await;
 
     let trash_filters = state.trash_filters.get_filters();
 
@@ -683,64 +686,35 @@ async fn final_search_for_hold(
 
     let scored = crate::services::want::scoring::score_batch(&releases, &config);
 
-    // Select best candidate: prefer preferred protocol, fall back to highest score
-    let mut best_preferred: Option<&crate::watch::ProcessedRelease> = None;
-    let mut best_overall: Option<&crate::watch::ProcessedRelease> = None;
-
-    for pr in &scored {
-        if !pr.is_candidate() {
-            continue;
-        }
-        // Skip releases without a download URL
-        if pr.release.download_url.is_none() && pr.release.magnet_url.is_none() {
-            continue;
-        }
+    let best = scored
+        .iter()
+        .filter(|pr| pr.is_candidate())
+        .filter(|pr| pr.release.download_url.is_some() || pr.release.magnet_url.is_some())
         // The final search replaces one specific held release, so a candidate
         // must cover the held episode and nothing wider. Without this a hold on
         // a single episode can be "upgraded" into a whole season pack.
-        if !replacement_covers_held_episode(held_match, &pattern.media_want, pr) {
-            continue;
-        }
+        .filter(|pr| replacement_covers_held_episode(held_match, &pattern.media_want, pr))
+        .reduce(|best, pr| if pr.is_better_than(best) { pr } else { best })?;
 
-        if pr.is_preferred_protocol
-            && best_preferred
-                .as_ref()
-                .is_none_or(|b| pr.total_score > b.total_score)
-        {
-            best_preferred = Some(pr);
-            continue;
-        }
-        if best_overall
-            .as_ref()
-            .is_none_or(|b| pr.total_score > b.total_score)
-        {
-            best_overall = Some(pr);
-        }
-    }
-
-    // Prefer preferred-protocol result
-    if let Some(pr) = best_preferred {
+    if best.is_preferred_protocol {
         info!(
             match_id = %held_match.id,
-            title = %pr.release.title,
-            protocol = %pr.release.protocol,
+            title = %best.release.title,
+            protocol = %best.release.protocol,
             "Final search found preferred-protocol release"
         );
-        return Some(pr.clone());
+        return Some(best.clone());
     }
 
-    // Fall back to a better-scored non-preferred result
-    if let Some(pr) = best_overall
-        && pr.total_score > held_match.match_score
-    {
+    if best.total_score > held_match.match_score {
         info!(
             match_id = %held_match.id,
-            title = %pr.release.title,
-            new_score = pr.total_score,
+            title = %best.release.title,
+            new_score = best.total_score,
             held_score = held_match.match_score,
             "Final search found better-scored release"
         );
-        return Some(pr.clone());
+        return Some(best.clone());
     }
 
     None

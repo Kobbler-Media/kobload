@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 use tracing::warn;
 use uuid::Uuid;
 
+use super::bad_copies::BadCopies;
 use super::binge;
 use super::continuity::{self, Continuity};
 use super::outcomes;
@@ -13,6 +14,8 @@ use super::release_fit;
 use super::trait_risk::{self, TraitRisk};
 use crate::language::{self, LanguageFit};
 use crate::repositories::stream_outcomes as repo;
+use crate::wanted_name::outside_wanted_name;
+use nats_jobs::MediaWant;
 use nats_jobs::types::{
     StreamAvailability, StreamGroup, StreamOption, StreamPlayback, StreamPreference,
     StreamSourceType,
@@ -77,6 +80,7 @@ const LANGUAGE_ORDER_MARGIN: f64 = 0.1;
 
 #[derive(Default)]
 pub struct RankPreferences<'a> {
+    pub wanted: Option<&'a MediaWant>,
     pub prefer: Option<&'a StreamPreference>,
     pub audio_languages: &'a [String],
 }
@@ -214,6 +218,13 @@ pub async fn rank(
     all_traits.dedup();
     let risk = TraitRisk::load(pool, provider.id, &all_traits).await;
 
+    let mut bad_copies = BadCopies::default();
+    for c in &candidates {
+        if outcome_key(&c.option).is_some_and(|k| reported.contains(&k)) {
+            bad_copies.add(&c.option);
+        }
+    }
+
     let mut keyed: Vec<(RankKey, f64, Ranked)> = candidates
         .into_iter()
         .zip(traits)
@@ -227,7 +238,12 @@ pub async fn rank(
                     .copied()
             });
             option.reported_bad = key.is_some_and(|k| reported.contains(&k));
-            let quality = crate::quality::parse_quality(&option.release_title);
+            let copy_of_bad = option.playback.is_none() && bad_copies.include(&option);
+            if copy_of_bad {
+                option.playback = Some(StreamPlayback::Failed);
+            }
+            let title = outside_wanted_name(&option.release_title, preferences.wanted, &[]);
+            let quality = crate::quality::parse_quality(&title);
             let continuity_rank = continuity
                 .as_ref()
                 .map_or(continuity::Rank::None, |cont| cont.rank(&option, &quality));
@@ -243,7 +259,7 @@ pub async fn rank(
             } else {
                 c.availability
             };
-            let languages = language::parse_audio(&option.release_title);
+            let languages = language::parse_audio(&title);
             let language_fit = language::fit(&languages, &audio_languages);
             option.audio_languages = languages.listed.iter().map(|l| l.to_string()).collect();
             let size = option
@@ -252,8 +268,7 @@ pub async fn rank(
                 .map(|f| f.size)
                 .filter(|s| *s > 0)
                 .unwrap_or(option.size);
-            let fit =
-                release_fit::assess(&option.release_title, &quality, size, option.total_score);
+            let fit = release_fit::assess(&title, &quality, size, option.total_score);
             let risk = risk.risk(&traits);
             let exposed = exposed(availability, played);
             option.cached = exposed == StreamAvailability::Ready;
@@ -290,7 +305,8 @@ pub async fn rank(
                 same_pack,
                 option: &option,
                 facts: &facts,
-                language_secondary: language_fit == LanguageFit::Secondary,
+                language_fit,
+                copy_of_bad,
                 restyled,
             });
             (facts.key(), score, Ranked { option, why })
@@ -305,7 +321,8 @@ struct Explained<'a> {
     same_pack: bool,
     option: &'a StreamOption,
     facts: &'a RankFacts,
-    language_secondary: bool,
+    language_fit: LanguageFit,
+    copy_of_bad: bool,
     restyled: bool,
 }
 
@@ -315,6 +332,9 @@ fn explain(e: &Explained<'_>) -> Vec<String> {
     let mut say = |s: &str| why.push(s.to_string());
     match e.option.playback {
         Some(StreamPlayback::Failed) if e.option.reported_bad => say("A viewer reported it bad"),
+        Some(StreamPlayback::Failed) if e.copy_of_bad => {
+            say("A viewer reported another listing of this release bad");
+        }
         Some(StreamPlayback::Failed) => say("Failed to play here before"),
         Some(StreamPlayback::Worked) => say("Played here before"),
         None => {}
@@ -338,10 +358,11 @@ fn explain(e: &Explained<'_>) -> Vec<String> {
     if e.facts.hardcoded {
         say("Hardcoded subtitles");
     }
-    if e.facts.language_missing {
-        say("Lacks the preferred audio language");
-    } else if e.language_secondary {
-        say("Preferred audio language is not the default track");
+    match e.language_fit {
+        LanguageFit::Default => {}
+        LanguageFit::Regional => say("Cut for another region"),
+        LanguageFit::Secondary => say("Preferred audio language is not the default track"),
+        LanguageFit::Missing => say("Lacks the preferred audio language"),
     }
     if e.facts.suspect {
         say("Size or name looks like a fake");

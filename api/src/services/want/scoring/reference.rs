@@ -2,7 +2,7 @@
 //! patterns of a fetch. The shared path has to score every pair identically.
 
 use super::*;
-use crate::quality::{parse_quality, score_quality};
+use crate::quality::score_quality;
 
 pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRelease {
     use nats_jobs::{RejectReason, ScoringDecision};
@@ -125,7 +125,7 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
 
     // Gate 6: Quality scoring (always run)
     let quality = score_quality(
-        &release.title,
+        &outside_wanted_name(&release.title, config.media_want, config.show_aliases),
         config.quality_profile,
         config.quality_overrides,
         config.trash_filters,

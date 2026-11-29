@@ -351,8 +351,8 @@ pub(super) async fn test_watch_pattern(
     body: Option<Json<TestRequest>>,
 ) -> Result<Json<TestResponse>, (StatusCode, String)> {
     use crate::decision_log::{DecisionCollector, LogProviderCall, LogRelease};
-    use crate::quality::{parse_quality, score_quality};
-    use crate::repositories::quality_profiles;
+    use crate::quality::parse_quality;
+    use crate::wanted_name::{outside_wanted_name, score_quality_for_want};
 
     if require_auth(&state, &headers).await.is_err() {
         return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
@@ -365,24 +365,12 @@ pub(super) async fn test_watch_pattern(
 
     let collector = DecisionCollector::new("test", Some(id), None, true);
 
-    // Resolve quality profile for the pattern's media type
-    let quality_profile = if let Some(mt_id) = pattern.media_type_id {
-        let media_type = crate::repositories::media_types::get_by_id(&state.pool, mt_id)
-            .await
-            .ok()
-            .flatten();
-        if let Some(mt) = media_type {
-            let kind = crate::media::media_type_key_to_quality_kind(&mt.key);
-            quality_profiles::get_default_for_media_kind(&state.pool, kind)
-                .await
-                .ok()
-                .flatten()
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+    let quality_profile = crate::watch::resolve_quality_profile(
+        &state.pool,
+        &pattern,
+        &mut std::collections::HashMap::new(),
+    )
+    .await;
 
     let media_want = crate::watch::pattern_media_want(&state.pool, &pattern).await;
     let naming = match &media_want {
@@ -425,10 +413,20 @@ pub(super) async fn test_watch_pattern(
             title,
             &naming,
         );
-        let parsed = parse_quality(title);
-        let quality_result = quality_profile
-            .as_ref()
-            .map(|p| score_quality(title, Some(p), None, trash_filters.as_deref()));
+        let parsed = parse_quality(&outside_wanted_name(
+            title,
+            media_want.as_ref(),
+            &naming.show_aliases,
+        ));
+        let quality_result = quality_profile.as_ref().map(|p| {
+            score_quality_for_want(
+                title,
+                media_want.as_ref(),
+                &naming.show_aliases,
+                Some(p),
+                trash_filters.as_deref(),
+            )
+        });
 
         let (decision, decision_reason, match_score, matched_pattern) =
             if let Some(ref mr) = match_result {
@@ -526,10 +524,20 @@ pub(super) async fn test_watch_pattern(
                     &naming,
                 );
 
-                let parsed = parse_quality(title);
-                let quality_result = quality_profile
-                    .as_ref()
-                    .map(|p| score_quality(title, Some(p), None, trash_filters.as_deref()));
+                let parsed = parse_quality(&outside_wanted_name(
+                    title,
+                    media_want.as_ref(),
+                    &naming.show_aliases,
+                ));
+                let quality_result = quality_profile.as_ref().map(|p| {
+                    score_quality_for_want(
+                        title,
+                        media_want.as_ref(),
+                        &naming.show_aliases,
+                        Some(p),
+                        trash_filters.as_deref(),
+                    )
+                });
 
                 let (decision, decision_reason, match_score, matched_pattern) =
                     if let Some(ref mr) = match_result {

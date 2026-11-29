@@ -2,9 +2,11 @@ use kobload_api::services::stream::{KnownAvailability, RankCandidate, RankProvid
 use nats_jobs::types::{StreamFile, StreamOption, StreamSourceType};
 
 pub async fn create_provider(pool: &sqlx::PgPool, provider_type: &str) -> RankProvider {
+    // The throttle is per API key and process-wide, so a shared key would let one test's adds
+    // hold back another's warming.
     let id = sqlx::query_scalar!(
         r#"INSERT INTO debrid_providers (name, provider_type, api_key)
-           VALUES ('test', $1, 'k') RETURNING id"#,
+           VALUES ('test', $1, gen_random_uuid()::text) RETURNING id"#,
         provider_type
     )
     .fetch_one(pool)

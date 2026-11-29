@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::common::stream_fixtures::create_provider;
 use crate::common::tv_watch::{TvWatch, episode_want, torrent_release};
 use crate::common::usenet::UsenetRig;
+use kobload_api::repositories::usenet_releases::{self, Listing};
 use nats_jobs::types::StreamSourceType;
 
 #[tokio::test]
@@ -44,6 +45,30 @@ async fn test_overlapping_searches_query_the_usenet_indexers_once() {
         "one episode query and one season query between both searches"
     );
     rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn test_overlapping_searches_can_store_the_same_listings() {
+    let server = crate::common::TestServer::start().await;
+    for round in 0..40 {
+        let listings: Vec<Listing> = (0..5)
+            .map(|i| Listing {
+                indexer_id: "idx".to_string(),
+                guid: format!("{round}-{i}"),
+                download_url: format!("https://indexer.invalid/{round}/{i}"),
+                release_title: format!("Release {round} {i}"),
+            })
+            .collect();
+        let stored = futures::future::join_all((0..6).map(|_| {
+            let (pool, listings) = (server.pool.clone(), listings.clone());
+            tokio::spawn(async move { usenet_releases::upsert(&pool, &listings).await })
+        }))
+        .await;
+        for listed in stored {
+            assert_eq!(listed.unwrap().expect("upsert").len(), listings.len());
+        }
+    }
+    server.cleanup().await;
 }
 
 #[tokio::test]

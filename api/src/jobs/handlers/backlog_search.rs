@@ -529,11 +529,8 @@ pub async fn backlog_search_pattern(
 
     // Resolve quality profile for upgrade scoring
     let mut profile_cache = HashMap::new();
-    let resolved_profile = if let Some(mt_id) = pattern.media_type_id {
-        crate::watch::resolve_quality_profile(&state.pool, mt_id, &mut profile_cache).await
-    } else {
-        None
-    };
+    let resolved_profile =
+        crate::watch::resolve_quality_profile(&state.pool, pattern, &mut profile_cache).await;
 
     // Check if koblem review is enabled (resolved once, used for all candidates)
     let koblem_enabled = app_settings::get_koblem_settings(&state.pool)
@@ -746,10 +743,11 @@ pub async fn backlog_search_pattern(
                 }
 
                 // Check 2: quality profile (resolution, rejected sources/terms)
-                let quality = crate::quality::score_quality(
+                let quality = crate::wanted_name::score_quality_for_want(
                     &sr.title,
+                    Some(mw),
+                    &match_config.show_aliases,
                     profile_for_check,
-                    None, // no overrides for early exit check
                     None, // no trash filters for early exit check
                 );
                 if quality.rejected {
@@ -1059,6 +1057,8 @@ pub async fn backlog_search_pattern(
                 gates.bypass_upgrade_gate, // upgrade bypass plumbed from caller
                 dl_state,
                 &pr.release.title,
+                parsed_media_want.as_ref(),
+                &match_config.show_aliases,
                 Some(&pr.release.publish_date),
                 resolved_profile.as_ref(),
                 trash_filters.as_deref(),
@@ -1449,6 +1449,8 @@ pub async fn backlog_search_pattern(
                 pattern.upgrade_allowed,
                 false, // manual: backlog auto-path
                 &winner.release.title,
+                parsed_media_want.as_ref(),
+                &match_config.show_aliases,
                 Some(&winner.release.publish_date),
                 resolved_profile.as_ref(),
                 trash_filters.as_deref(),

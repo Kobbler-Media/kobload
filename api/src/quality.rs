@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 pub use nats_jobs::ParsedQuality;
 use nats_jobs::QualityOverrides;
 
+use crate::language::Standing;
 use crate::repositories::quality_profiles::QualityProfileRow;
 use crate::trash_filters::TrashFilterSet;
 
@@ -539,38 +540,41 @@ pub fn score_quality_parsed(
         reject_reasons.push(QualityRejectReason::Nuked);
     }
 
-    // Language preference = allowlist. If set and release has a detected language not in
-    // the list, hard reject. Releases with no detected language pass through (English
-    // releases typically aren't tagged with a language).
-    // Multi/dual releases include multiple languages (always including English) — treat
-    // as compatible with any preferred language but with a smaller bonus so confirmed
-    // single-language matches rank higher.
-    if !prefs.preferred_languages.is_empty()
-        && let Some(lang) = parsed.language.as_deref()
-    {
-        if prefs
-            .preferred_languages
-            .iter()
-            .any(|pref| language_matches(pref, lang))
-        {
-            let v = 0.2;
-            score += v;
-            bd.language = v;
-        } else if lang == "multi" || lang == "dual" {
-            let v = 0.05;
-            score += v;
-            bd.language = v;
-        } else {
-            let v = -1.0;
-            score += v;
-            bd.language = v;
-            rejected = true;
-            reject_reasons.push(QualityRejectReason::LanguageNotPreferred);
-        }
+    // Language preference = allowlist. Mixed releases are the likeliest to carry another
+    // region's subtitles or lead with its dub, so one never outscores an untagged release,
+    // which is normally in its original language.
+    let languages = crate::language::parse_for_profile(title);
+    if !prefs.preferred_languages.is_empty() {
+        let wanted = |name: &str| {
+            prefs
+                .preferred_languages
+                .iter()
+                .any(|pref| language_matches(pref, name))
+        };
+        bd.language = match crate::language::standing(&languages, wanted) {
+            Standing::Confirmed => 0.2,
+            Standing::Untagged => 0.0,
+            Standing::Mixed => -0.05,
+            Standing::Other => {
+                rejected = true;
+                reject_reasons.push(QualityRejectReason::LanguageNotPreferred);
+                -1.0
+            }
+        };
+        score += bd.language;
     }
 
     // Explicit rejected languages — hard reject even if preferred_languages is empty
-    if let Some(lang) = parsed.language.as_deref()
+    let main_language = if languages.multi {
+        Some("multi")
+    } else {
+        languages
+            .names
+            .first()
+            .or(languages.audience.first())
+            .copied()
+    };
+    if let Some(lang) = main_language
         && prefs
             .rejected_languages
             .iter()
@@ -1821,6 +1825,64 @@ mod tests {
             english.score,
             multi.score,
         );
+    }
+
+    #[test]
+    fn mixed_language_releases_never_beat_untagged_ones() {
+        let profile = make_english_profile();
+        let language = |title: &str, profile: &QualityProfileRow| {
+            let scored = score_quality(title, Some(profile), None, None);
+            (scored.breakdown.language, scored.rejected)
+        };
+        let cases = [
+            ("Movie.2024.ENGLISH.1080p.BluRay-G", 0.2, false),
+            ("Movie.2024.1080p.BluRay.ENG-G", 0.2, false),
+            ("Movie.2024.ENG.iTA.1080p.BluRay-G", 0.2, false),
+            ("Movie.2024.1080p.BluRay-G", 0.0, false),
+            ("Movie.2024.MULTI.1080p.BluRay-G", 0.0, false),
+            ("Movie.2024.1080p.MULTI.SUBS.BluRay-G", 0.0, false),
+            ("Movie.2024.1080p.BluRay.ENG.SUBS-G", 0.0, false),
+            ("Movie.2024.NORDiC.ENG.1080p.BluRay-G", -0.05, false),
+            ("Movie.2024.NORDiC.1080p.BluRay-G", -0.05, false),
+            ("Movie.2024.iTA.ENG.1080p.BluRay-G", -0.05, false),
+            ("Movie.2024.FRENCH.ENG.1080p.BluRay-G", -0.05, false),
+            ("Movie.2024.MULTI.VFF.1080p.BluRay-G", -0.05, false),
+            ("Movie.2024.VOSTFR.ENG.1080p.BluRay-G", -0.05, false),
+            ("Movie.2024.FRENCH.1080p.BluRay-G", -1.0, true),
+            ("Movie.2024.VOSTFR.1080p.WEB-G", -1.0, true),
+            ("Movie.2024.1080p.WEB.SUB.ITA-G", -1.0, true),
+            ("Movie.2024.KOR.1080p.WEB.ENG.SUBS-G", -1.0, true),
+            ("Show.FRENCH.S01E01.1080p.WEB-G", -1.0, true),
+            ("Show.FRENCH.WEB-G", -1.0, true),
+        ];
+        for (title, want, rejected) in cases {
+            assert_eq!(language(title, &profile), (want, rejected), "{title}");
+        }
+
+        let mut swedish = make_english_profile();
+        swedish.preferred_languages = vec!["swedish".to_string()];
+        assert_eq!(
+            language("Movie.2024.NORDiC.ENG.1080p.BluRay-G", &swedish),
+            (-0.05, false),
+            "the audio is likely there, but does not lead"
+        );
+        assert_eq!(
+            language("Movie.2024.NORDiC.1080p.BluRay-G", &swedish),
+            (0.0, false)
+        );
+
+        let mut either = make_english_profile();
+        either.preferred_languages.push("multi".to_string());
+        assert_eq!(
+            language("Movie.2024.MULTI.1080p.BluRay-G", &either),
+            (0.2, false)
+        );
+
+        let mut no_italian = make_english_profile();
+        no_italian.rejected_languages = vec!["italian".to_string()];
+        assert!(language("Movie.2024.iTA.ENG.1080p.BluRay-G", &no_italian).1);
+        assert!(!language("Movie.2024.ENG.iTA.1080p.BluRay-G", &no_italian).1);
+        assert!(!language("Movie.2024.MULTI.iTA.1080p.BluRay-G", &no_italian).1);
     }
 
     #[test]
