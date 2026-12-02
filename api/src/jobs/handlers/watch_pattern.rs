@@ -103,6 +103,16 @@ pub(crate) async fn delete_patterns(
     Ok(deleted)
 }
 
+pub async fn expire_upgrade_windows(
+    state: &AppState,
+) -> Result<Vec<watch_repo::DeletedPattern>, RepositoryError> {
+    let ids = watch_repo::expired_upgrade_ids(&state.pool).await?;
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    delete_patterns(state, &ids).await
+}
+
 async fn publish_watch_pattern_deleted(
     state: &AppState,
     source_system: &str,

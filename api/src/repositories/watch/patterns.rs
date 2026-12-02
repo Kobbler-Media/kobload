@@ -701,24 +701,22 @@ where
     Ok(result.rows_affected() > 0)
 }
 
-/// Delete all patterns whose upgrade window has expired.
-/// Returns the number of patterns deleted.
-pub async fn delete_expired_upgrades<'e, E>(exec: E) -> Result<u64>
+pub async fn expired_upgrade_ids<'e, E>(exec: E) -> Result<Vec<Uuid>>
 where
     E: Executor<'e, Database = Postgres>,
 {
-    let result = sqlx::query!(
-        "DELETE FROM watch_patterns WHERE upgrade_until IS NOT NULL AND upgrade_until < NOW()"
+    let ids = sqlx::query_scalar!(
+        "SELECT id FROM watch_patterns WHERE upgrade_until IS NOT NULL AND upgrade_until < NOW()"
     )
-    .execute(exec)
+    .fetch_all(exec)
     .await?;
-    Ok(result.rows_affected())
+    Ok(ids)
 }
 
 /// Set `upgrade_until` — the post-coverage cleanup timer.
 ///
 /// Note: this no longer gates upgrade eligibility (cutoff + margin do that,
-/// Sonarr-style). The timestamp now exclusively drives `delete_expired_upgrades`
+/// Sonarr-style). The timestamp now exclusively drives `expire_upgrade_windows`
 /// — patterns are removed entirely when this falls into the past, so kobbler
 /// has to re-create them if it still wants the entity.
 pub async fn set_upgrade_until<'e, E>(
@@ -830,17 +828,6 @@ where
     .fetch_all(exec)
     .await?;
     Ok(rows)
-}
-
-/// Delete a single pattern by ID. Returns true if a row was deleted.
-pub async fn delete_pattern_by_id<'e, E>(exec: E, pattern_id: Uuid) -> Result<bool>
-where
-    E: Executor<'e, Database = Postgres>,
-{
-    let result = sqlx::query!("DELETE FROM watch_patterns WHERE id = $1", pattern_id)
-        .execute(exec)
-        .await?;
-    Ok(result.rows_affected() > 0)
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

@@ -1,25 +1,21 @@
-//! Handler for cleaning up watch patterns whose upgrade window has expired.
-//!
-//! Runs periodically to delete patterns where `upgrade_until` is in the past.
+//! Deletes watch patterns whose upgrade window has expired.
 
 use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
-use crate::repositories::watch;
+use crate::state::AppState;
 use async_trait::async_trait;
 use serde_json::Value;
-use sqlx::PgPool;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
 use uuid::Uuid;
 
-/// Handler for upgrade cleanup jobs.
 pub struct UpgradeCleanupHandler {
-    pool: PgPool,
+    state: AppState,
 }
 
 impl UpgradeCleanupHandler {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(state: AppState) -> Self {
+        Self { state }
     }
 }
 
@@ -41,21 +37,20 @@ impl JobHandler for UpgradeCleanupHandler {
     ) -> Result<Value, JobError> {
         nats_jobs::check_cancelled(&cancel)?;
 
-        let deleted = watch::delete_expired_upgrades(&self.pool)
+        let deleted = super::expire_upgrade_windows(&self.state)
             .await
-            .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
+            .map_err(|e| JobError::ExecutionFailed(e.to_string()))?
+            .len();
 
         if deleted > 0 {
             info!(
-                deleted = deleted,
+                deleted,
                 "Deleted watch patterns with expired upgrade windows"
             );
         } else {
             debug!("No expired upgrade windows to clean up");
         }
 
-        Ok(serde_json::json!({
-            "deleted": deleted
-        }))
+        Ok(serde_json::json!({ "deleted": deleted }))
     }
 }

@@ -1831,7 +1831,8 @@ pub fn match_release_with_pattern(
 ///
 /// For patterns without `upgrade_allowed`, deletes them outright.
 /// For patterns with `upgrade_allowed`, sets an upgrade window.
-async fn cleanup_orphaned_patterns(pool: &PgPool) {
+pub async fn cleanup_orphaned_patterns(state: &AppState) {
+    let pool = &state.pool;
     let orphans = match watch_repo::find_orphaned_patterns(pool).await {
         Ok(o) => o,
         Err(e) => {
@@ -1874,7 +1875,7 @@ async fn cleanup_orphaned_patterns(pool: &PgPool) {
             }
         } else {
             // Delete the pattern
-            if let Err(e) = watch_repo::delete_pattern_by_id(pool, orphan.id).await {
+            if let Err(e) = crate::jobs::handlers::delete_patterns(state, &[orphan.id]).await {
                 warn!(error = %e, pattern_id = %orphan.id, "Failed to delete orphaned pattern");
             } else {
                 info!(
@@ -2153,10 +2154,9 @@ pub async fn run_watch_service(state: AppState) {
         process_expired_holds(&state).await;
 
         // Clean up orphaned patterns (imported but never confirmed)
-        cleanup_orphaned_patterns(&state.pool).await;
+        cleanup_orphaned_patterns(&state).await;
 
-        // Clean up expired upgrade windows
-        if let Err(e) = watch_repo::delete_expired_upgrades(&state.pool).await {
+        if let Err(e) = crate::jobs::handlers::expire_upgrade_windows(&state).await {
             error!(error = %e, "Failed to delete expired upgrade windows");
         }
 

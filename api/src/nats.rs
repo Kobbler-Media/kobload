@@ -173,7 +173,7 @@ pub async fn start_nats_worker(
         Arc::clone(&state.trash_filters),
     )));
     worker.register_handler(HandlerAdapter::new(UpgradeCleanupHandler::new(
-        state.pool.clone(),
+        state.clone(),
     )));
     worker.register_handler(HandlerAdapter::new(ReviewQueueHandler::new(state.clone())));
     worker.register_handler(HandlerAdapter::new(RefreshIndexerCapsHandler::new(

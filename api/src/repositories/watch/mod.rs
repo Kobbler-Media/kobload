@@ -9,13 +9,13 @@ pub use patterns::{
     DeletedPattern, OrphanPatternRow, WatchPatternInput, WatchPatternListOptions,
     WatchPatternListResponse, WatchPatternPartialUpdate, WatchPatternRow, WatchPatternSourceInput,
     WatchPatternUpdate, append_excluded_release, bulk_delete_patterns, clear_upgrade_until,
-    create_pattern, decode_cursor as decode_pattern_cursor, delete_expired_upgrades,
-    delete_pattern_by_id, delete_pattern_by_source, fetch_pattern_list, find_orphaned_patterns,
-    get_all_enabled_patterns, get_pattern_by_id, get_pattern_by_source,
-    get_patterns_for_media_type, has_active_patterns, insert_pattern_by_source, list_patterns,
-    list_patterns_by_enabled, list_patterns_by_source, list_patterns_by_source_enabled,
-    pattern_exists, record_near_air_search, reset_backlog_search, set_pattern_enabled,
-    set_upgrade_until, update_pattern_by_id, update_pattern_by_source, update_pattern_partial,
+    create_pattern, decode_cursor as decode_pattern_cursor, delete_pattern_by_source,
+    expired_upgrade_ids, fetch_pattern_list, find_orphaned_patterns, get_all_enabled_patterns,
+    get_pattern_by_id, get_pattern_by_source, get_patterns_for_media_type, has_active_patterns,
+    insert_pattern_by_source, list_patterns, list_patterns_by_enabled, list_patterns_by_source,
+    list_patterns_by_source_enabled, pattern_exists, record_near_air_search, reset_backlog_search,
+    set_pattern_enabled, set_upgrade_until, update_pattern_by_id, update_pattern_by_source,
+    update_pattern_partial,
 };
 
 // Re-export match types and functions
@@ -33,7 +33,7 @@ pub use matches::{
     list_matches, list_matches_by_pattern, mark_match_callback_sent, mark_match_import_confirmed,
     matched_guids_for_pattern, pattern_has_active_download, pattern_has_held_match,
     pattern_has_imported_download, reclaim_skipped_match, reject_match, release_hold,
-    update_match_callback_error, update_match_download_id, update_match_skipped,
+    release_imports, update_match_callback_error, update_match_download_id, update_match_skipped,
 };
 
 // Re-export indexer source types and functions

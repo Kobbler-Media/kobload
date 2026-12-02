@@ -20,6 +20,12 @@ pub async fn handle_want(
         .map_err(|e| WantServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let watch_pattern_id = pattern.id;
 
+    if library_lost_file(request.media_want.as_ref()) {
+        watch_repo::release_imports(ctx.pool, watch_pattern_id)
+            .await
+            .map_err(|e| WantServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+
     request.watch_pattern_id = Some(watch_pattern_id);
     if let Some(want) = request.media_want.as_mut() {
         crate::learned_aliases::apply(ctx.pool, want).await;
@@ -128,6 +134,21 @@ pub async fn handle_want(
         matched_target: immediate.matched_target,
         episodes_downloaded: immediate.episodes_downloaded,
     })
+}
+
+fn library_lost_file(want: Option<&MediaWant>) -> bool {
+    matches!(
+        want,
+        Some(
+            MediaWant::Movie {
+                in_library: Some(false),
+                ..
+            } | MediaWant::SportEvent {
+                in_library: Some(false),
+                ..
+            }
+        )
+    )
 }
 
 /// Returns true if every target this request is asking for is already covered

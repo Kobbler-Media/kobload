@@ -1209,6 +1209,23 @@ pub async fn get_imported_episode_keys(
 // Bulk Operations
 // =============================================================================
 
+/// The client no longer holds the file these imports produced, so they stop
+/// counting as held: upgrades are measured against the library, not history.
+/// `replaced` is the state every held-file query already excludes.
+pub async fn release_imports(pool: &sqlx::PgPool, pattern_id: Uuid) -> Result<u64> {
+    let result = sqlx::query!(
+        r#"UPDATE watch_matches SET action = 'replaced'
+        WHERE watch_pattern_id = $1
+          AND import_confirmed_at IS NOT NULL
+          AND rejected = FALSE
+          AND action <> 'replaced'"#,
+        pattern_id,
+    )
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// Bulk reject watch matches by IDs. Returns the number of rows updated.
 /// Clears `upgrade_until` on any affected patterns that no longer have
 /// non-rejected confirmed imports.
