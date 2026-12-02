@@ -20,11 +20,9 @@ pub async fn handle_want(
         .map_err(|e| WantServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let watch_pattern_id = pattern.id;
 
-    if library_lost_file(request.media_want.as_ref()) {
-        watch_repo::release_imports(ctx.pool, watch_pattern_id)
-            .await
-            .map_err(|e| WantServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    }
+    release_lost_imports(ctx.pool, watch_pattern_id, request.media_want.as_ref())
+        .await
+        .map_err(|e| WantServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     request.watch_pattern_id = Some(watch_pattern_id);
     if let Some(want) = request.media_want.as_mut() {
@@ -136,19 +134,52 @@ pub async fn handle_want(
     })
 }
 
-fn library_lost_file(want: Option<&MediaWant>) -> bool {
-    matches!(
-        want,
+/// Imports whose files the client says are gone stop counting as held, so
+/// upgrades are measured against the library rather than Kobload's history.
+/// A season pack goes once any episode it should hold is missing; an episode
+/// that has not aired yet was never in it.
+async fn release_lost_imports(
+    pool: &PgPool,
+    pattern_id: Uuid,
+    want: Option<&MediaWant>,
+) -> Result<(), crate::repositories::RepositoryError> {
+    let gone: Vec<&nats_jobs::EpisodeRef> = match want {
         Some(
             MediaWant::Movie {
                 in_library: Some(false),
                 ..
-            } | MediaWant::SportEvent {
+            }
+            | MediaWant::SportEvent {
                 in_library: Some(false),
                 ..
-            }
-        )
-    )
+            },
+        ) => Vec::new(),
+        Some(MediaWant::TvSeason {
+            episodes_needed: Some(eps),
+            ..
+        }) => eps.iter().filter(|e| e.in_library == Some(false)).collect(),
+        _ => return Ok(()),
+    };
+    let pattern_level = !matches!(want, Some(MediaWant::TvSeason { .. }));
+    if !pattern_level && gone.is_empty() {
+        return Ok(());
+    }
+    let today = time::OffsetDateTime::now_utc().date().to_string();
+    let lost: Vec<Uuid> = watch_repo::imported_matches(pool, pattern_id)
+        .await?
+        .into_iter()
+        .filter(|(_, key)| match key.as_deref() {
+            _ if pattern_level => true,
+            Some(SEASON_PACK_KEY) => gone
+                .iter()
+                .any(|e| e.air_date.as_deref().is_none_or(|d| d <= today.as_str())),
+            Some(key) => gone.iter().any(|e| key_covers_episode(key, &e.episode)),
+            None => false,
+        })
+        .map(|(id, _)| id)
+        .collect();
+    watch_repo::release_matches(pool, &lost).await?;
+    Ok(())
 }
 
 /// Returns true if every target this request is asking for is already covered

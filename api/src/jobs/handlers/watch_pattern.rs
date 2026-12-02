@@ -1,13 +1,19 @@
 use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
+use std::collections::HashMap;
+
 use crate::repositories::RepositoryError;
+use crate::repositories::app_settings;
 use crate::repositories::downloads as downloads_repo;
 use crate::repositories::watch as watch_repo;
+use crate::services::upgrade::import_meets_target;
 use crate::state::AppState;
 use crate::types::WatchPatternStreamEvent;
+use crate::watch::service::{pattern_media_want, resolve_quality_profile};
 use async_trait::async_trait;
 use nats_jobs::WatchPatternDelete;
 use serde_json::Value;
+use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 use uuid::Uuid;
@@ -103,14 +109,40 @@ pub(crate) async fn delete_patterns(
     Ok(deleted)
 }
 
+/// Ends the upgrade watches whose window ran out with every import at the
+/// want's target; a window still short of it renews and keeps upgrading.
 pub async fn expire_upgrade_windows(
     state: &AppState,
 ) -> Result<Vec<watch_repo::DeletedPattern>, RepositoryError> {
-    let ids = watch_repo::expired_upgrade_ids(&state.pool).await?;
-    if ids.is_empty() {
+    let pool = &state.pool;
+    let mut profiles = HashMap::new();
+    let mut at_target = Vec::new();
+    for id in watch_repo::expired_upgrade_ids(pool).await? {
+        let Some(pattern) = watch_repo::get_pattern_by_id(pool, id).await? else {
+            continue;
+        };
+        let profile = resolve_quality_profile(pool, &pattern, &mut profiles).await;
+        let want = pattern_media_want(pool, &pattern).await;
+        let imports = watch_repo::best_import_per_key(pool, id).await?;
+        if imports.iter().all(|(title, score)| {
+            import_meets_target(title, *score, want.as_ref(), profile.as_ref())
+        }) {
+            at_target.push(id);
+        } else {
+            let hours = app_settings::get_upgrade_defaults(pool)
+                .await
+                .unwrap_or_default()
+                .upgrade_window_hours
+                .unwrap_or(720);
+            let until = OffsetDateTime::now_utc() + time::Duration::hours(i64::from(hours));
+            watch_repo::set_upgrade_until(pool, id, until).await?;
+            info!(pattern_id = %id, upgrade_until = %until, "Upgrade window renewed: imports below target");
+        }
+    }
+    if at_target.is_empty() {
         return Ok(Vec::new());
     }
-    delete_patterns(state, &ids).await
+    delete_patterns(state, &at_target).await
 }
 
 async fn publish_watch_pattern_deleted(

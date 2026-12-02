@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE watch_matches SET action = 'replaced' WHERE id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca6eedefc5d565d767fb4a87f79e4b91b31fa06c94d9d9d87f16e7e18682886e"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (COALESCE(episode_key, '')) release_title, quality_score\n        FROM watch_matches\n        WHERE watch_pattern_id = $1\n          AND import_confirmed_at IS NOT NULL\n          AND rejected = FALSE\n          AND action <> 'replaced'\n        ORDER BY COALESCE(episode_key, ''), quality_score DESC NULLS LAST",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "release_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "watch_matches",
+            "name": "release_title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "quality_score",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "watch_matches",
+            "name": "quality_score"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "ee183b0233ca71d22a92f949b193173b1862b4b8c7468f407ca2b36d45cb0361"
+}

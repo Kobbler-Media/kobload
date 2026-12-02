@@ -544,6 +544,45 @@ pub(crate) fn parse_publish_date(s: &str) -> Option<time::OffsetDateTime> {
         })
 }
 
+/// Whether an import is as good as the want asked for, so its upgrade watch may
+/// end: never a pre-release (cam/telesync) source, at or above the profile's
+/// resolution ceiling, and at or above its cutoff score when one is set.
+pub fn import_meets_target(
+    release_title: &str,
+    quality_score: Option<f64>,
+    media_want: Option<&MediaWant>,
+    quality_profile: Option<&QualityProfileRow>,
+) -> bool {
+    let title = outside_wanted_name(release_title, media_want, &[]);
+    let parsed = crate::quality::parse_quality(&title);
+    if parsed
+        .source
+        .as_deref()
+        .and_then(crate::quality::source_tier)
+        == Some(0)
+    {
+        return false;
+    }
+    let Some(profile) = quality_profile else {
+        return true;
+    };
+    if let Some(cutoff) = profile.upgrade_cutoff_score
+        && quality_score.is_none_or(|score| score < cutoff)
+    {
+        return false;
+    }
+    match profile.max_resolution.as_deref() {
+        None => true,
+        ceiling => crate::quality::library_meets_profile_target(
+            parsed
+                .resolution
+                .as_deref()
+                .and_then(crate::quality::parse_resolution),
+            ceiling,
+        ),
+    }
+}
+
 /// Returns true if the upgrade should be skipped because the existing quality
 /// meets the profile's cutoff and the new release isn't a PROPER/REPACK/REAL.
 fn should_skip_for_cutoff(

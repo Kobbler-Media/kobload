@@ -22,18 +22,19 @@ pub use patterns::{
 pub use matches::{
     PatternDownloadState, WatchMatchInput, WatchMatchListOptions, WatchMatchListResponse,
     WatchMatchRow, active_episode_keys, already_matched, batch_pattern_download_state,
-    bulk_delete_matches, bulk_reject_matches, cancel_held_matches_for_pattern, create_match,
-    create_match_if_not_exists, decode_cursor as decode_match_cursor, discard_hold,
+    best_import_per_key, bulk_delete_matches, bulk_reject_matches, cancel_held_matches_for_pattern,
+    create_match, create_match_if_not_exists, decode_cursor as decode_match_cursor, discard_hold,
     episode_has_active_download, episode_has_imported_download, fetch_match_list,
     get_best_imported_quality_for_episode, get_best_imported_quality_for_pattern,
     get_best_imported_title_for_episode, get_best_imported_title_for_pattern, get_expired_holds,
     get_held_matches_for_pattern, get_imported_episode_keys,
     get_latest_imported_download_for_episode, get_latest_imported_download_for_pattern,
     get_match_info_for_download, get_matches_pending_callback, get_watch_pattern_for_download,
-    list_matches, list_matches_by_pattern, mark_match_callback_sent, mark_match_import_confirmed,
-    matched_guids_for_pattern, pattern_has_active_download, pattern_has_held_match,
-    pattern_has_imported_download, reclaim_skipped_match, reject_match, release_hold,
-    release_imports, update_match_callback_error, update_match_download_id, update_match_skipped,
+    imported_matches, list_matches, list_matches_by_pattern, mark_match_callback_sent,
+    mark_match_import_confirmed, matched_guids_for_pattern, pattern_has_active_download,
+    pattern_has_held_match, pattern_has_imported_download, reclaim_skipped_match, reject_match,
+    release_hold, release_matches, update_match_callback_error, update_match_download_id,
+    update_match_skipped,
 };
 
 // Re-export indexer source types and functions

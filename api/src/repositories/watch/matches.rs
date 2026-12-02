@@ -1209,17 +1209,55 @@ pub async fn get_imported_episode_keys(
 // Bulk Operations
 // =============================================================================
 
-/// The client no longer holds the file these imports produced, so they stop
-/// counting as held: upgrades are measured against the library, not history.
-/// `replaced` is the state every held-file query already excludes.
-pub async fn release_imports(pool: &sqlx::PgPool, pattern_id: Uuid) -> Result<u64> {
-    let result = sqlx::query!(
-        r#"UPDATE watch_matches SET action = 'replaced'
+/// The best held import under each episode key (one row for a pattern-level want).
+pub async fn best_import_per_key(
+    pool: &sqlx::PgPool,
+    pattern_id: Uuid,
+) -> Result<Vec<(String, Option<f64>)>> {
+    let rows = sqlx::query!(
+        r#"SELECT DISTINCT ON (COALESCE(episode_key, '')) release_title, quality_score
+        FROM watch_matches
+        WHERE watch_pattern_id = $1
+          AND import_confirmed_at IS NOT NULL
+          AND rejected = FALSE
+          AND action <> 'replaced'
+        ORDER BY COALESCE(episode_key, ''), quality_score DESC NULLS LAST"#,
+        pattern_id,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.release_title, r.quality_score))
+        .collect())
+}
+
+pub async fn imported_matches(
+    pool: &sqlx::PgPool,
+    pattern_id: Uuid,
+) -> Result<Vec<(Uuid, Option<String>)>> {
+    let rows = sqlx::query!(
+        r#"SELECT id, episode_key FROM watch_matches
         WHERE watch_pattern_id = $1
           AND import_confirmed_at IS NOT NULL
           AND rejected = FALSE
           AND action <> 'replaced'"#,
         pattern_id,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.episode_key)).collect())
+}
+
+/// These imports' files are gone from the client's library, so they stop
+/// counting as held. `replaced` is the state every held-file query excludes.
+pub async fn release_matches(pool: &sqlx::PgPool, ids: &[Uuid]) -> Result<u64> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let result = sqlx::query!(
+        "UPDATE watch_matches SET action = 'replaced' WHERE id = ANY($1)",
+        ids,
     )
     .execute(pool)
     .await?;

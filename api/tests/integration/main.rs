@@ -78,6 +78,7 @@ mod submit_dedup_test;
 mod tv_disambiguation_test;
 mod tv_search_targets_test;
 mod upgrade_dedup_test;
+mod upgrade_target_test;
 mod usenet_cleanup_test;
 mod usenet_contract_test;
 mod usenet_download_client_test;
