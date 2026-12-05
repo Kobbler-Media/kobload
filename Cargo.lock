@@ -2090,8 +2090,10 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "bytes",
+ "bzip2",
  "cmake",
  "crc32fast",
+ "encoding_rs",
  "flate2",
  "futures-util",
  "hmac",
