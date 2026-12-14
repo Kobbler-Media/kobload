@@ -137,13 +137,15 @@ pub async fn handle_want(
 /// Imports whose files the client says are gone stop counting as held, so
 /// upgrades are measured against the library rather than Kobload's history.
 /// A season pack goes once any episode it should hold is missing; an episode
-/// that has not aired yet was never in it.
+/// that has not aired yet was never in it. A multi-episode file goes only once
+/// none of its episodes is held: one of them still in the library means the file
+/// is there, and the client just has not filed it under the others.
 async fn release_lost_imports(
     pool: &PgPool,
     pattern_id: Uuid,
     want: Option<&MediaWant>,
 ) -> Result<(), crate::repositories::RepositoryError> {
-    let gone: Vec<&nats_jobs::EpisodeRef> = match want {
+    let (gone, held): (Vec<&nats_jobs::EpisodeRef>, Vec<&nats_jobs::EpisodeRef>) = match want {
         Some(
             MediaWant::Movie {
                 in_library: Some(false),
@@ -153,11 +155,14 @@ async fn release_lost_imports(
                 in_library: Some(false),
                 ..
             },
-        ) => Vec::new(),
+        ) => (Vec::new(), Vec::new()),
         Some(MediaWant::TvSeason {
             episodes_needed: Some(eps),
             ..
-        }) => eps.iter().filter(|e| e.in_library == Some(false)).collect(),
+        }) => eps
+            .iter()
+            .filter(|e| e.in_library.is_some())
+            .partition(|e| e.in_library == Some(false)),
         _ => return Ok(()),
     };
     let pattern_level = !matches!(want, Some(MediaWant::TvSeason { .. }));
@@ -173,7 +178,10 @@ async fn release_lost_imports(
             Some(SEASON_PACK_KEY) => gone
                 .iter()
                 .any(|e| e.air_date.as_deref().is_none_or(|d| d <= today.as_str())),
-            Some(key) => gone.iter().any(|e| key_covers_episode(key, &e.episode)),
+            Some(key) => {
+                let covers = |e: &&nats_jobs::EpisodeRef| key_covers_episode(key, &e.episode);
+                gone.iter().any(covers) && !held.iter().any(covers)
+            }
             None => false,
         })
         .map(|(id, _)| id)

@@ -305,6 +305,22 @@ async fn an_episode_gone_from_the_library_stops_counting_as_held() {
 }
 
 #[tokio::test]
+async fn a_two_episode_file_counts_as_held_until_both_episodes_are_gone() {
+    let tv = TvWatch::start().await;
+    tv.indexer.set_search_results(vec![]);
+    let source_id = Uuid::now_v7().to_string();
+    let pattern_id = want_season(&tv, &source_id, &["3"]).await;
+    import_key(&tv, pattern_id, "S01E01-E02").await;
+
+    want_season(&tv, &source_id, &["2", "3"]).await;
+    assert_eq!(held_keys(&tv, pattern_id).await, vec!["S01E01-E02"]);
+
+    want_season(&tv, &source_id, &["1", "2", "3"]).await;
+    assert!(held_keys(&tv, pattern_id).await.is_empty());
+    tv.server.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_season_pack_missing_an_episode_stops_counting_as_held() {
     let tv = TvWatch::start().await;
     tv.indexer.set_search_results(vec![]);
