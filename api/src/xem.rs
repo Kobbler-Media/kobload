@@ -90,38 +90,36 @@ impl XemShowMap {
         Self { entries }
     }
 
-    /// Forward lookup: given TVDB season/episode, find scene numbering.
-    pub fn scene_for_tvdb(&self, season: u32, episode: u32) -> Option<SceneMapping> {
-        let s = season as i32;
-        let e = episode as i32;
+    // XEM keys on TVDB's season/episode, but wants carry TMDB's, which split seasons
+    // differently. The absolute number is the one both count the same way.
+    pub fn scene_for_absolute(&self, absolute: u32) -> Option<SceneMapping> {
         self.entries
             .iter()
-            .find(|entry| entry.tvdb.season == s && entry.tvdb.episode == e)
+            .find(|entry| entry.tvdb.absolute == Some(absolute as i32))
             .map(|entry| SceneMapping {
                 scene_season: entry.scene.season as u32,
                 scene_episode: entry.scene.episode as u32,
             })
     }
 
-    /// Season-level forward lookup: given TVDB season, find the scene season number.
-    /// Derives from the first episode mapping found in that season.
-    pub fn scene_season_for_tvdb(&self, season: u32) -> Option<u32> {
-        let s = season as i32;
-        self.entries
+    /// The scene season of the first of these episodes XEM maps.
+    pub fn scene_season_for_absolutes(&self, absolutes: &[u32]) -> Option<u32> {
+        absolutes
             .iter()
-            .find(|entry| entry.tvdb.season == s)
-            .map(|entry| entry.scene.season as u32)
+            .find_map(|&a| self.scene_for_absolute(a))
+            .map(|scene| scene.scene_season)
     }
 
-    /// Reverse lookup: given scene season/episode, find TVDB numbering.
-    /// Used for collision detection.
-    pub fn tvdb_for_scene(&self, season: u32, episode: u32) -> Option<(u32, u32)> {
+    /// The absolute number of the episode the scene numbers this way, for
+    /// spotting a release whose numbers name another episode.
+    pub fn absolute_for_scene(&self, season: u32, episode: u32) -> Option<u32> {
         let s = season as i32;
         let e = episode as i32;
         self.entries
             .iter()
             .find(|entry| entry.scene.season == s && entry.scene.episode == e)
-            .map(|entry| (entry.tvdb.season as u32, entry.tvdb.episode as u32))
+            .and_then(|entry| entry.tvdb.absolute)
+            .map(|a| a as u32)
     }
 }
 
@@ -303,19 +301,6 @@ impl XemCache {
         };
         let tvdb_id = identifiers.as_ref()?.tvdb_id.as_ref()?.parse().ok()?;
         self.get_show_map(client, pool, tvdb_id).await
-    }
-
-    /// Convenience: get scene mapping for a specific episode.
-    pub async fn scene_mapping_for_episode(
-        &self,
-        client: &Client,
-        pool: &PgPool,
-        tvdb_id: i64,
-        season: u32,
-        episode: u32,
-    ) -> Option<SceneMapping> {
-        let map = self.get_show_map(client, pool, tvdb_id).await?;
-        map.scene_for_tvdb(season, episode)
     }
 
     /// Get XEM title aliases for a TVDB ID.
@@ -633,83 +618,27 @@ mod tests {
     }
 
     #[test]
-    fn scene_for_tvdb_returns_correct_mapping() {
+    fn scene_numbering_is_found_by_absolute_number() {
         let map = sample_show_map();
-        let result = map.scene_for_tvdb(14, 1).unwrap();
-        assert_eq!(result.scene_season, 12);
-        assert_eq!(result.scene_episode, 1);
+        let scene = map.scene_for_absolute(230).unwrap();
+        assert_eq!((scene.scene_season, scene.scene_episode), (12, 1));
+        assert!(map.scene_for_absolute(999).is_none());
     }
 
     #[test]
-    fn scene_for_tvdb_returns_none_for_unmapped() {
+    fn a_season_takes_the_scene_season_of_its_first_mapped_episode() {
         let map = sample_show_map();
-        assert!(map.scene_for_tvdb(99, 1).is_none());
+        assert_eq!(map.scene_season_for_absolutes(&[1, 231, 260]), Some(12));
+        assert_eq!(map.scene_season_for_absolutes(&[1, 2]), None);
     }
 
     #[test]
-    fn tvdb_for_scene_returns_correct_reverse_mapping() {
+    fn scene_numbers_lead_back_to_their_absolute_number() {
         let map = sample_show_map();
-        let (s, e) = map.tvdb_for_scene(12, 1).unwrap();
-        assert_eq!(s, 14);
-        assert_eq!(e, 1);
-    }
-
-    #[test]
-    fn scene_season_for_tvdb_returns_correct_mapping() {
-        let map = sample_show_map();
-        assert_eq!(map.scene_season_for_tvdb(14), Some(12));
-        assert_eq!(map.scene_season_for_tvdb(16), Some(14));
-    }
-
-    #[test]
-    fn scene_season_for_tvdb_returns_none_for_unmapped() {
-        let map = sample_show_map();
-        assert!(map.scene_season_for_tvdb(99).is_none());
-    }
-
-    #[test]
-    fn tvdb_for_scene_returns_none_for_unmapped() {
-        let map = sample_show_map();
-        assert!(map.tvdb_for_scene(99, 1).is_none());
-    }
-
-    #[test]
-    fn collision_scenario_detected() {
-        let map = sample_show_map();
-
-        // We want TVDB S14E01 (= Scene S12E01)
-        let wanted_scene = map.scene_for_tvdb(14, 1).unwrap();
-        assert_eq!(wanted_scene.scene_season, 12);
-        assert_eq!(wanted_scene.scene_episode, 1);
-
-        // A release named "S14E01" — check if scene S14E01 maps to a different TVDB episode
-        let reverse = map.tvdb_for_scene(14, 1).unwrap();
-        // Scene S14E01 maps to TVDB S16E01, which is NOT our episode (S14E01)
-        assert_eq!(reverse, (16, 1));
-        assert_ne!(reverse, (14, 1)); // Collision detected!
-    }
-
-    #[test]
-    fn no_collision_when_scene_matches_tvdb() {
-        let map = XemShowMap::new(vec![XemEntry {
-            tvdb: XemCoords {
-                season: 1,
-                episode: 1,
-                absolute: Some(1),
-            },
-            scene: XemCoords {
-                season: 1,
-                episode: 1,
-                absolute: Some(1),
-            },
-        }]);
-
-        let scene = map.scene_for_tvdb(1, 1).unwrap();
-        assert_eq!(scene.scene_season, 1);
-        assert_eq!(scene.scene_episode, 1);
-
-        let reverse = map.tvdb_for_scene(1, 1).unwrap();
-        assert_eq!(reverse, (1, 1));
+        // A release named S14E01 is scene S14E01: TVDB S16E01, not TVDB S14E01.
+        assert_eq!(map.absolute_for_scene(14, 1), Some(260));
+        assert_eq!(map.absolute_for_scene(12, 1), Some(230));
+        assert!(map.absolute_for_scene(99, 1).is_none());
     }
 
     #[test]

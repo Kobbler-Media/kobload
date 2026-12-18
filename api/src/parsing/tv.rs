@@ -22,7 +22,7 @@ use super::types::{ParsedMedia, SpecialType, TvParsed};
 
 /// Standard season/episode: S01E05, s01e05
 static STANDARD_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)S(?P<season>\d{1,2})E(?P<episode>\d{1,3})").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)S(?P<season>\d{1,2})E(?P<episode>\d{1,4})").unwrap());
 
 /// Multi-episode range: S01E05-E07, S01E05-07
 static MULTI_EP_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -31,7 +31,7 @@ static MULTI_EP_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Multi-episode consecutive: S01E05E06E07
 static MULTI_EP_CONSEC_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)S(?P<season>\d{1,2})(?P<eps>(?:E\d{1,3})+)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)S(?P<season>\d{1,2})(?P<eps>(?:E\d{1,4})+)").unwrap());
 
 /// Alternative multi-episode: 3x12-13 (range), 3x12-13-14 (explicit list)
 static ALT_MULTI_EP_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -88,7 +88,7 @@ static PART_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Episode in various formats for extracting from text
-static EP_EXTRACT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)E(\d{1,3})").unwrap());
+static EP_EXTRACT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)E(\d{1,4})").unwrap());
 
 // =============================================================================
 // Parsing
@@ -670,6 +670,19 @@ mod tests {
             assert!(!tv.is_special);
         } else {
             panic!("Expected TV");
+        }
+    }
+
+    #[test]
+    fn four_digit_episodes_are_read_whole() {
+        for (name, episodes) in [
+            ("One.Piece.S01E1043.1080p.WEB-DL", vec![1043]),
+            ("Show.S21E1000E1001.720p.HDTV", vec![1000, 1001]),
+        ] {
+            let ParsedMedia::Tv(tv) = parse_tv(name).1 else {
+                panic!("{name}: expected TV");
+            };
+            assert_eq!(tv.episodes, episodes, "{name}");
         }
     }
 

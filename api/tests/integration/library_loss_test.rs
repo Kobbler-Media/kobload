@@ -201,6 +201,7 @@ fn season(missing: &[&str]) -> nats_jobs::MediaWant {
             ["1", "2", "3"]
                 .iter()
                 .map(|e| nats_jobs::EpisodeRef {
+                    absolute: None,
                     season: "1".to_string(),
                     episode: e.to_string(),
                     sort_order: e.parse().ok(),

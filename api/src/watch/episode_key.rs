@@ -25,12 +25,28 @@ pub fn extract_episode_key(release_title: &str, media_want: &serde_json::Value) 
         return None;
     }
 
-    episode_key_from_parsed(&parse_release(release_title, "tv"))
+    episode_key_from_parsed(
+        &parse_release(release_title, "tv"),
+        &get_episodes_needed(media_want).unwrap_or_default(),
+    )
+}
+
+/// The wanted episode an anime release numbered from the show's first episode
+/// ("Show - 13") is, when the want says which of its episodes that is.
+pub fn place_absolute<'n>(
+    tv: &nats_jobs::TvParsed,
+    episodes_needed: &'n [nats_jobs::EpisodeRef],
+) -> Option<&'n nats_jobs::EpisodeRef> {
+    let abs = tv.absolute_episode.filter(|_| tv.season.is_none())?;
+    episodes_needed.iter().find(|ep| ep.absolute == Some(abs))
 }
 
 /// The episode key from a release already parsed as `"tv"`, for a want that
 /// [`is_tv_season`].
-pub fn episode_key_from_parsed(parsed: &ParsedRelease) -> Option<String> {
+pub fn episode_key_from_parsed(
+    parsed: &ParsedRelease,
+    episodes_needed: &[nats_jobs::EpisodeRef],
+) -> Option<String> {
     let tv = match &parsed.media {
         ParsedMedia::Tv(tv) => tv,
         _ => return None,
@@ -40,7 +56,13 @@ pub fn episode_key_from_parsed(parsed: &ParsedRelease) -> Option<String> {
         return Some(SEASON_PACK_KEY.to_string());
     }
 
-    // Fallback for anime absolute numbering (no season, has absolute_episode)
+    if let Some(ep) = place_absolute(tv, episodes_needed)
+        && let (Ok(season), Ok(episode)) = (ep.season.parse::<u32>(), ep.episode.parse::<u32>())
+    {
+        return Some(format!("S{season:02}E{episode:02}"));
+    }
+
+    // An absolute number the want doesn't place keeps its own key.
     if tv.season.is_none()
         && let Some(abs) = tv.absolute_episode
     {
@@ -316,6 +338,7 @@ mod tests {
     fn test_is_episode_needed() {
         let episodes_needed = vec![
             nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: "2".to_string(),
                 sort_order: Some(2),
@@ -325,6 +348,7 @@ mod tests {
                 title: None,
             },
             nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: "3".to_string(),
                 sort_order: Some(3),
@@ -434,6 +458,7 @@ mod tests {
     #[test]
     fn test_episode_needs_search() {
         let make_ep = |in_library: Option<bool>| nats_jobs::EpisodeRef {
+            absolute: None,
             season: "1".to_string(),
             episode: "1".to_string(),
             sort_order: Some(1),
@@ -453,6 +478,7 @@ mod tests {
 
     fn ep(episode: u32, in_library: Option<bool>, height: Option<i32>) -> nats_jobs::EpisodeRef {
         nats_jobs::EpisodeRef {
+            absolute: None,
             season: "1".to_string(),
             episode: episode.to_string(),
             sort_order: Some(episode as i32),
@@ -514,6 +540,7 @@ mod tests {
     fn test_all_episodes_covered() {
         let eps = vec![
             nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: "1".to_string(),
                 sort_order: Some(1),
@@ -523,6 +550,7 @@ mod tests {
                 title: None,
             },
             nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: "2".to_string(),
                 sort_order: Some(2),
@@ -532,6 +560,7 @@ mod tests {
                 title: None,
             },
             nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: "3".to_string(),
                 sort_order: Some(3),

@@ -1,8 +1,10 @@
 //! Every TV search entry point must match a release by its XEM scene numbering
 //! and by the want's alternate titles.
 //!
-//! The want is TVDB S01E13, which the scene numbers S02E01. Scene S02E02 is
-//! the next episode and must still be rejected.
+//! The want is TMDB S02E01, the show's 13th episode. TVDB counts it S01E13 and
+//! the scene numbers it S01E13 too, so XEM is looked up by the absolute number.
+//! Looked up by TMDB's numbers it would find TVDB S02E01 instead, which the
+//! scene numbers S02E14, a different episode that must still be rejected.
 
 use std::collections::BTreeSet;
 
@@ -14,17 +16,20 @@ use kobload_api::decision_log::repository::get_session_detail;
 use kobload_api::repositories::xem_cache;
 
 const TVDB_ID: i64 = 515_151;
-const SCENE_NUMBERED: &str = "Kitsune.Days.S02E01.1080p.WEB-DL.x264-GRP";
-const ALTERNATE_TITLE: &str = "Renard.Days.S01E13.1080p.WEB-DL.x264-GRP";
-const NEXT_SCENE_EPISODE: &str = "Kitsune.Days.S02E02.1080p.WEB-DL.x264-GRP";
+const SCENE_NUMBERED: &str = "Kitsune.Days.S01E13.1080p.WEB-DL.x264-GRP";
+const ALTERNATE_TITLE: &str = "Renard.Days.S02E01.1080p.WEB-DL.x264-GRP";
+const NEXT_SCENE_EPISODE: &str = "Kitsune.Days.S02E14.1080p.WEB-DL.x264-GRP";
 
 fn media_want() -> nats_jobs::MediaWant {
-    let mut want = episode_want("Kitsune Days", "1", "13", Some(TVDB_ID));
+    let mut want = episode_want("Kitsune Days", "2", "1", Some(TVDB_ID));
     if let nats_jobs::MediaWant::TvEpisode {
-        alternate_titles, ..
+        alternate_titles,
+        absolute,
+        ..
     } = &mut want
     {
         *alternate_titles = Some(vec!["Renard Days".to_string()]);
+        *absolute = Some(13);
     }
     want
 }
@@ -36,10 +41,16 @@ async fn start() -> TvWatch {
         torrent(ALTERNATE_TITLE, 'a'),
         torrent(NEXT_SCENE_EPISODE, 'n'),
     ]);
-    let show_map = json!({"entries": [{
-        "scene": {"season": 2, "episode": 1, "absolute": null},
-        "tvdb": {"season": 1, "episode": 13, "absolute": null},
-    }]});
+    let show_map = json!({"entries": [
+        {
+            "scene": {"season": 1, "episode": 13, "absolute": 13},
+            "tvdb": {"season": 1, "episode": 13, "absolute": 13},
+        },
+        {
+            "scene": {"season": 2, "episode": 14, "absolute": 26},
+            "tvdb": {"season": 2, "episode": 1, "absolute": 26},
+        },
+    ]});
     xem_cache::put(&tv.server.pool, TVDB_ID, &show_map)
         .await
         .unwrap();
@@ -118,7 +129,7 @@ async fn pattern_test_page_previews_the_scene_numbered_target() {
     let release = &detail.expect("test session logged").releases[0];
     assert_eq!(
         release.matched_pattern.as_deref(),
-        Some("Kitsune Days S02E01")
+        Some("Kitsune Days S01E13")
     );
     tv.server.cleanup().await;
 }

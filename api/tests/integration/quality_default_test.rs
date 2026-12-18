@@ -12,6 +12,7 @@ use nats_jobs::MediaWant;
 #[test]
 fn test_quality_media_kind_mapping() {
     let tv_episode = MediaWant::TvEpisode {
+        absolute: None,
         show_name: "Test".into(),
         season: "1".into(),
         episode: "1".into(),

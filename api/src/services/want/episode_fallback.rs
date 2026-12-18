@@ -274,10 +274,10 @@ pub(super) async fn run_episode_fallback(
 
             // Augment with XEM scene numbering if available
             if let Some(ref show_map) = naming.xem_show_map
-                && let (Ok(tvdb_s), Ok(tvdb_e)) =
+                && let (Ok(want_s), Ok(want_e)) =
                     (season.parse::<u32>(), ep_ref.episode.parse::<u32>())
-                && let Some(scene) = show_map.scene_for_tvdb(tvdb_s, tvdb_e)
-                && (scene.scene_season != tvdb_s || scene.scene_episode != tvdb_e)
+                && let Some(scene) = ep_ref.absolute.and_then(|a| show_map.scene_for_absolute(a))
+                && (scene.scene_season != want_s || scene.scene_episode != want_e)
             {
                 let extra_terms = episode_search_terms(
                     show_name,
@@ -293,8 +293,8 @@ pub(super) async fn run_episode_fallback(
                     show_name,
                     scene.scene_season,
                     scene.scene_episode,
-                    tvdb_s,
-                    tvdb_e,
+                    want_s,
+                    want_e,
                 ));
             }
 

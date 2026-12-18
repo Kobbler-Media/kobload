@@ -516,6 +516,7 @@ async fn test_episode_key_extraction_various_formats() {
     // all_episodes_covered
     let eps = vec![
         nats_jobs::EpisodeRef {
+            absolute: None,
             season: "1".to_string(),
             episode: "1".to_string(),
             sort_order: Some(1),
@@ -525,6 +526,7 @@ async fn test_episode_key_extraction_various_formats() {
             title: None,
         },
         nats_jobs::EpisodeRef {
+            absolute: None,
             season: "1".to_string(),
             episode: "2".to_string(),
             sort_order: Some(2),

@@ -900,13 +900,13 @@ pub fn episode_match_target(show_name: &str, season: &str, episode: &str) -> Mat
 }
 
 /// Generate additional match targets for XEM scene numbering.
-/// Used when a show has scene numbering that differs from TMDB/TVDB.
+/// Used when a show has scene numbering that differs from the want's own.
 pub fn xem_match_targets(
     show_name: &str,
     scene_season: u32,
     scene_episode: u32,
-    tvdb_season: u32,
-    tvdb_episode: u32,
+    want_season: u32,
+    want_episode: u32,
 ) -> Vec<MatchTarget> {
     vec![MatchTarget {
         id: "media_xem".to_string(),
@@ -920,8 +920,8 @@ pub fn xem_match_targets(
         semantic_target: Some(MatchedTarget::SceneEpisode {
             scene_season,
             scene_episode,
-            tvdb_season,
-            tvdb_episode,
+            tvdb_season: want_season,
+            tvdb_episode: want_episode,
         }),
     }]
 }
@@ -998,6 +998,7 @@ mod tests {
     #[test]
     fn test_tv_episode_terms() {
         let want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show".to_string(),
             season: "1".to_string(),
             episode: "2".to_string(),
@@ -1018,6 +1019,7 @@ mod tests {
     #[test]
     fn test_tv_episode_daily_terms() {
         let want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Daily Show".to_string(),
             season: "2024".to_string(),
             episode: "2024-01-15".to_string(),
@@ -1395,6 +1397,7 @@ mod tests {
         use crate::watch::ExternalIdSource;
 
         let want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Test".to_string(),
             season: "1".to_string(),
             episode: "1".to_string(),
@@ -1917,6 +1920,7 @@ mod tests {
     #[test]
     fn test_tv_episode_article_stripped_match_target() {
         let want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "The Flash".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -1990,6 +1994,7 @@ mod tests {
     #[test]
     fn test_tv_episode_article_stripped_search_terms() {
         let want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "The Flash".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),

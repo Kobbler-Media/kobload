@@ -13,6 +13,7 @@ use crate::scene_titles::{SceneNumbering, alternate_titles_of, scene_numbering};
 use crate::services::want::release_facts::ReleaseFacts;
 use crate::trash_filters::TrashFilterSet;
 use crate::wanted_name::outside_wanted_name;
+use crate::watch::episode_key::place_absolute;
 use crate::watch::matcher::{
     PreparedTarget, PreparedTitle, prepare_targets, score_prepared_targets,
 };
@@ -370,20 +371,21 @@ pub fn structural_bonus_with_parsed(
         // TV Episode: check TMDB match, scene match, and collisions
         (
             MediaWant::TvEpisode {
-                season, episode, ..
+                season,
+                episode,
+                absolute,
+                ..
             },
             ParsedMedia::Tv(tv),
-        ) => {
+        ) if !(tv.season.is_none() && tv.absolute_episode.is_some() && absolute.is_some()) => {
             let tmdb_season_match = season_matches(tv.season, season);
             let tmdb_episode_match = episode
                 .parse::<u32>()
                 .is_ok_and(|e| tv.episodes.contains(&e));
 
             // Check XEM scene numbering
-            if let (Some(show_map), Ok(tmdb_s), Ok(tmdb_e)) =
-                (xem_show_map, season.parse::<u32>(), episode.parse::<u32>())
-            {
-                if let Some(scene) = show_map.scene_for_tvdb(tmdb_s, tmdb_e) {
+            if let (Some(show_map), Some(absolute)) = (xem_show_map, *absolute) {
+                if let Some(scene) = show_map.scene_for_absolute(absolute) {
                     let scene_season_match = tv.season == Some(scene.scene_season);
                     let scene_episode_match = tv.episodes.contains(&scene.scene_episode);
 
@@ -394,10 +396,8 @@ pub fn structural_bonus_with_parsed(
                         // Release matches TMDB numbers — check for collision
                         if let Some(parsed_s) = tv.season {
                             let first_ep = tv.episodes.first().copied().unwrap_or(0);
-                            if let Some((reverse_tvdb_s, reverse_tvdb_e)) =
-                                show_map.tvdb_for_scene(parsed_s, first_ep)
-                            {
-                                if reverse_tvdb_s != tmdb_s || reverse_tvdb_e != tmdb_e {
+                            if let Some(named) = show_map.absolute_for_scene(parsed_s, first_ep) {
+                                if named != absolute {
                                     // Collision: scene interpretation maps to different episode
                                     0.0
                                 } else {
@@ -437,6 +437,18 @@ pub fn structural_bonus_with_parsed(
             }
         }
 
+        // An anime release numbered from the show's first episode, for a want that
+        // knows its own absolute number.
+        (MediaWant::TvEpisode { absolute, .. }, ParsedMedia::Tv(tv))
+            if tv.season.is_none() && absolute.is_some() =>
+        {
+            if tv.absolute_episode == *absolute {
+                0.5
+            } else {
+                0.0
+            }
+        }
+
         // TV Season: season pack match (only reached if not rejected by pack_preference)
         (
             MediaWant::TvSeason {
@@ -469,6 +481,13 @@ pub fn structural_bonus_with_parsed(
         {
             0.3
         }
+        (
+            MediaWant::TvSeason {
+                episodes_needed: Some(needed),
+                ..
+            },
+            ParsedMedia::Tv(tv),
+        ) if place_absolute(tv, needed).is_some() => 0.3,
 
         // Movie: exact year match
         (MediaWant::Movie { year: Some(y), .. }, ParsedMedia::Movie(movie))
@@ -1198,7 +1217,12 @@ pub fn score_release_facts(facts: &ReleaseFacts, config: &ScoringConfig) -> Proc
         && let Some(mw_json) = config.media_want_json
     {
         let key = crate::watch::episode_key::is_tv_season(mw_json)
-            .then(|| crate::watch::episode_key::episode_key_from_parsed(&facts.parsed("tv")))
+            .then(|| {
+                crate::watch::episode_key::episode_key_from_parsed(
+                    &facts.parsed("tv"),
+                    episodes_needed,
+                )
+            })
             .flatten();
         if let Some(ref k) = key
             && !crate::watch::episode_key::is_episode_needed(k, episodes_needed)
@@ -1942,10 +1966,30 @@ fn structural_reject_judged(
         }
 
         // TV Season: reject if parsed to different season
-        (MediaWant::TvSeason { season, .. }, ParsedMedia::Tv(tv))
-            if !season_matches(tv.season, season) && !scene_numbered(tv, scene.as_ref()) =>
+        (
+            MediaWant::TvSeason {
+                season,
+                episodes_needed,
+                ..
+            },
+            ParsedMedia::Tv(tv),
+        ) if !season_matches(tv.season, season)
+            && !scene_numbered(tv, scene.as_ref())
+            && place_absolute(tv, episodes_needed.as_deref().unwrap_or_default()).is_none() =>
         {
             Some(StructuralRejectReason::SeasonMismatch)
+        }
+
+        // TV Episode: an anime release numbered from the show's first episode
+        // names another episode than the one wanted.
+        (
+            MediaWant::TvEpisode {
+                absolute: Some(wanted),
+                ..
+            },
+            ParsedMedia::Tv(tv),
+        ) if tv.season.is_none() && tv.absolute_episode.is_some_and(|a| a != *wanted) => {
+            Some(StructuralRejectReason::EpisodeMismatch)
         }
 
         // TV Episode: reject season packs — episode wants go to single-ep
@@ -2197,6 +2241,7 @@ mod tests {
     fn test_structural_bonus_tv_episode_exact_match() {
         let release = make_release("Show.Name.S01E05.1080p.WEB-DL.x264");
         let media_want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show Name".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -2222,6 +2267,7 @@ mod tests {
     fn test_structural_bonus_tv_season_pack() {
         let release = make_release("Show.Name.S01.1080p.WEB-DL.x264");
         let media_want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show Name".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -2247,6 +2293,7 @@ mod tests {
     fn test_structural_bonus_proper_release() {
         let release = make_release("Show.Name.S01E05.PROPER.1080p.WEB-DL.x264");
         let media_want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show Name".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -2296,6 +2343,7 @@ mod tests {
     fn test_structural_bonus_wrong_episode() {
         let release = make_release("Show.Name.S01E10.1080p.WEB-DL.x264");
         let media_want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show Name".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -2424,6 +2472,7 @@ mod tests {
     fn make_episode_refs(count: usize) -> Vec<nats_jobs::EpisodeRef> {
         (1..=count)
             .map(|i| nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: i.to_string(),
                 sort_order: Some(i as i32),
@@ -2514,6 +2563,7 @@ mod tests {
         // any S/E signal we can't confirm the release contains the wanted ep.
         let release = make_release("Greys_Anatomy_-_Seizoen_2_-_Compleet_-_(2005-2006).DVDR-DVDNL");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Grey's Anatomy".to_string(),
             season: "22".to_string(),
             episode: "5".to_string(),
@@ -2558,6 +2608,7 @@ mod tests {
 
         let release = make_release(title);
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Law & Order Toronto: Criminal Intent".to_string(),
             season: "3".to_string(),
             episode: "7".to_string(),
@@ -2590,6 +2641,7 @@ mod tests {
         assert!(tv.is_daily, "expected is_daily for {title:?}");
         let release = make_release(title);
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "The Daily Show".to_string(),
             season: "30".to_string(),
             episode: "80".to_string(),
@@ -2627,6 +2679,7 @@ mod tests {
         );
         let release = make_release(title);
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Some Anime".to_string(),
             season: "1".to_string(),
             episode: "123".to_string(),
@@ -2661,6 +2714,7 @@ mod tests {
         assert!(tv.is_pack, "expected is_pack for {title:?}");
         let release = make_release(title);
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show Name".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -2902,6 +2956,7 @@ mod tests {
     fn test_structural_reject_tv_wrong_season() {
         let release = make_release("Breaking.Bad.S01E05.1080p.BluRay.x264-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Breaking Bad".to_string(),
             season: "3".to_string(),
             episode: "5".to_string(),
@@ -2924,6 +2979,7 @@ mod tests {
     fn test_structural_reject_tv_right_season() {
         let release = make_release("Breaking.Bad.S01E05.1080p.BluRay.x264-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Breaking Bad".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -2945,6 +3001,7 @@ mod tests {
     fn tv_wants(show_name: &str, year: u32) -> [MediaWant; 2] {
         [
             MediaWant::TvEpisode {
+                absolute: None,
                 show_name: show_name.to_string(),
                 season: "1".to_string(),
                 episode: "1".to_string(),
@@ -3073,6 +3130,7 @@ mod tests {
     fn test_structural_reject_tv_season_pack_for_episode_want() {
         let release = make_release("Show.S01.Complete.1080p.BluRay-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -3296,6 +3354,7 @@ mod tests {
     fn test_structural_reject_tv_anime_absolute() {
         let release = make_release("[SubGroup] Naruto - 100 [720p].mkv");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Naruto".to_string(),
             season: "1".to_string(),
             episode: "100".to_string(),
@@ -3378,6 +3437,7 @@ mod tests {
         // Daily show format (no SxxExx) — parser won't find a season, so no rejection
         let release = make_release("The.Daily.Show.2024.01.15.720p.HDTV-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "The Daily Show".to_string(),
             season: "2024".to_string(),
             episode: "1".to_string(),
@@ -4227,6 +4287,7 @@ mod tests {
     fn test_structural_reject_tv_episode_mismatch() {
         let release = make_release("Breaking.Bad.S01E10.1080p.BluRay.x264-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Breaking Bad".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -4250,6 +4311,7 @@ mod tests {
     fn test_structural_reject_tv_episode_match() {
         let release = make_release("Breaking.Bad.S01E05.1080p.BluRay.x264-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Breaking Bad".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -4273,6 +4335,7 @@ mod tests {
         // Multi-episode release (E05-E07) when we want E06 — should accept
         let release = make_release("Show.S01E05E06E07.1080p.WEB-DL-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show".to_string(),
             season: "1".to_string(),
             episode: "6".to_string(),
@@ -4296,6 +4359,7 @@ mod tests {
         // Multi-episode release (E05-E07) when we want E10 — should reject
         let release = make_release("Show.S01E05E06E07.1080p.WEB-DL-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show".to_string(),
             season: "1".to_string(),
             episode: "10".to_string(),
@@ -4320,6 +4384,7 @@ mod tests {
         // Daily show — episode field might be "2024-01-15", can't parse as u32
         let release = make_release("The.Daily.Show.2024.01.15.720p.HDTV-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "The Daily Show".to_string(),
             season: "2024".to_string(),
             episode: "2024-01-15".to_string(),
@@ -4343,6 +4408,7 @@ mod tests {
         // Season pack when we want specific episode — packs must be rejected for episode wants
         let release = make_release("Show.S01.Complete.1080p.BluRay-GROUP");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Show".to_string(),
             season: "1".to_string(),
             episode: "5".to_string(),
@@ -4417,6 +4483,7 @@ mod tests {
         // TvEpisode want: correct show must not be rejected
         let release = make_release("Catch.Teenieping.S06E20.1080p.WEB-DL-Group");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Catch! Teenieping".to_string(),
             season: "6".to_string(),
             episode: "20".to_string(),
@@ -4440,6 +4507,7 @@ mod tests {
         // TvEpisode want: wrong show must be rejected
         let release = make_release("To.Catch.a.Smuggler.S06E01.1080p.HULU.WEB-DL-Group");
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Catch! Teenieping".to_string(),
             season: "6".to_string(),
             episode: "1".to_string(),
@@ -4901,6 +4969,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, air_date)| nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: (i + 1).to_string(),
                 sort_order: Some(i as i32 + 1),
@@ -4957,6 +5026,7 @@ mod tests {
         let premiere = today - time::Duration::days(2);
         let episodes = (1..=8)
             .map(|i| nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: i.to_string(),
                 sort_order: Some(i),
@@ -4999,6 +5069,7 @@ mod tests {
         let today = time::OffsetDateTime::now_utc().date();
         let mut episodes: Vec<nats_jobs::EpisodeRef> = (1..=6)
             .map(|i| nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: i.to_string(),
                 sort_order: Some(i),
@@ -5010,6 +5081,7 @@ mod tests {
             .collect();
         // E07 airs in five days; E08-E10 have no date at all.
         episodes.push(nats_jobs::EpisodeRef {
+            absolute: None,
             season: "1".to_string(),
             episode: "7".to_string(),
             sort_order: Some(7),
@@ -5020,6 +5092,7 @@ mod tests {
         });
         for i in 8..=10 {
             episodes.push(nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: i.to_string(),
                 sort_order: Some(i),
@@ -5063,6 +5136,7 @@ mod tests {
         let premiere = today + time::Duration::days(20);
         let episodes = (1..=4)
             .map(|i| nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: i.to_string(),
                 sort_order: Some(i),
@@ -5645,6 +5719,7 @@ mod tests {
     ) -> Vec<nats_jobs::EpisodeRef> {
         (1..=total)
             .map(|i| nats_jobs::EpisodeRef {
+                absolute: None,
                 season: "1".to_string(),
                 episode: i.to_string(),
                 sort_order: Some(i as i32),
@@ -5743,6 +5818,7 @@ mod tests {
             &pub_date,
         );
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Invincible".to_string(),
             season: "4".to_string(),
             episode: "5".to_string(),
@@ -5781,6 +5857,7 @@ mod tests {
             &pub_date,
         );
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Invincible".to_string(),
             season: "4".to_string(),
             episode: "5".to_string(),
@@ -5820,6 +5897,7 @@ mod tests {
             &pub_date,
         );
         let mw = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Invincible".to_string(),
             season: "4".to_string(),
             episode: "6".to_string(),

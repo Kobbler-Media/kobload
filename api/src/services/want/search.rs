@@ -140,8 +140,8 @@ pub(super) async fn do_immediate_search(
             && let Some(scene_episode) = scene.episode
         {
             debug!(
-                tvdb_season = scene.tvdb_season,
-                tvdb_episode = ?scene.tvdb_episode,
+                want_season = scene.want_season,
+                want_episode = ?scene.want_episode,
                 scene_season = scene.season,
                 scene_episode,
                 "XEM scene numbering differs, adding extra search terms"

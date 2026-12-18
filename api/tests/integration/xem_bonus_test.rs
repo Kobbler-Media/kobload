@@ -29,14 +29,18 @@ fn show_map() -> Value {
     let entry = |scene: (i32, i32), tvdb: (i32, i32)| {
         json!({
             "scene": {"season": scene.0, "episode": scene.1, "absolute": null},
-            "tvdb": {"season": tvdb.0, "episode": tvdb.1, "absolute": null},
+            "tvdb": {"season": tvdb.0, "episode": tvdb.1, "absolute": tvdb.1},
         })
     };
     json!({"entries": [entry((2, 1), (1, 13)), entry((1, 13), (1, 14))]})
 }
 
 fn media_want() -> nats_jobs::MediaWant {
-    episode_want("Kitsune Days", "1", "13", Some(TVDB_ID))
+    let mut want = episode_want("Kitsune Days", "1", "13", Some(TVDB_ID));
+    if let nats_jobs::MediaWant::TvEpisode { absolute, .. } = &mut want {
+        *absolute = Some(13);
+    }
+    want
 }
 
 fn releases() -> Vec<Release> {

@@ -148,10 +148,10 @@ impl TvNaming {
     }
 }
 
-/// XEM's scene numbering for the want, when it differs from TVDB's.
+/// XEM's scene numbering for the want, when it differs from the want's own.
 pub struct SceneNumbering {
-    pub tvdb_season: u32,
-    pub tvdb_episode: Option<u32>,
+    pub want_season: u32,
+    pub want_episode: Option<u32>,
     pub season: u32,
     /// None for a season want.
     pub episode: Option<u32>,
@@ -163,25 +163,37 @@ pub fn scene_numbering(
 ) -> Option<SceneNumbering> {
     match media_want {
         nats_jobs::MediaWant::TvEpisode {
-            season, episode, ..
+            season,
+            episode,
+            absolute,
+            ..
         } => {
-            let (tvdb_season, tvdb_episode) = (season.parse().ok()?, episode.parse().ok()?);
-            let scene = show_map.scene_for_tvdb(tvdb_season, tvdb_episode)?;
-            ((scene.scene_season, scene.scene_episode) != (tvdb_season, tvdb_episode)).then_some(
+            let (want_season, want_episode) = (season.parse().ok()?, episode.parse().ok()?);
+            let scene = show_map.scene_for_absolute((*absolute)?)?;
+            ((scene.scene_season, scene.scene_episode) != (want_season, want_episode)).then_some(
                 SceneNumbering {
-                    tvdb_season,
-                    tvdb_episode: Some(tvdb_episode),
+                    want_season,
+                    want_episode: Some(want_episode),
                     season: scene.scene_season,
                     episode: Some(scene.scene_episode),
                 },
             )
         }
-        nats_jobs::MediaWant::TvSeason { season, .. } => {
-            let tvdb_season = season.parse().ok()?;
-            let scene_season = show_map.scene_season_for_tvdb(tvdb_season)?;
-            (scene_season != tvdb_season).then_some(SceneNumbering {
-                tvdb_season,
-                tvdb_episode: None,
+        nats_jobs::MediaWant::TvSeason {
+            season,
+            episodes_needed,
+            ..
+        } => {
+            let want_season = season.parse().ok()?;
+            let absolutes: Vec<u32> = episodes_needed
+                .iter()
+                .flatten()
+                .filter_map(|ep| ep.absolute)
+                .collect();
+            let scene_season = show_map.scene_season_for_absolutes(&absolutes)?;
+            (scene_season != want_season).then_some(SceneNumbering {
+                want_season,
+                want_episode: None,
                 season: scene_season,
                 episode: None,
             })
@@ -197,13 +209,13 @@ fn xem_targets(media_want: &nats_jobs::MediaWant, show_map: &XemShowMap) -> Vec<
     ) else {
         return Vec::new();
     };
-    match (scene.episode, scene.tvdb_episode) {
-        (Some(episode), Some(tvdb_episode)) => xem_match_targets(
+    match (scene.episode, scene.want_episode) {
+        (Some(episode), Some(want_episode)) => xem_match_targets(
             show_name,
             scene.season,
             episode,
-            scene.tvdb_season,
-            tvdb_episode,
+            scene.want_season,
+            want_episode,
         ),
         _ => xem_season_match_targets(show_name, scene.season),
     }
@@ -459,6 +471,7 @@ mod tests {
     #[test]
     fn episode_want_gets_episode_shaped_alias_targets() {
         let media_want = nats_jobs::MediaWant::TvEpisode {
+            absolute: None,
             show_name: "The Block".to_string(),
             season: "22".to_string(),
             episode: "6".to_string(),

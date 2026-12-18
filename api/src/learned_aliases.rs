@@ -417,6 +417,7 @@ mod tests {
     #[test]
     fn a_tv_alias_stored_by_tvdb_id_reaches_alternate_titles_once() {
         let mut want = MediaWant::TvEpisode {
+            absolute: None,
             show_name: "Kitsune Days".into(),
             season: "1".into(),
             episode: "2".into(),
