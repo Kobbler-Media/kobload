@@ -231,6 +231,7 @@ pub fn episode_want(
             tmdb_id: None,
             tvdb_id: Some(id.to_string()),
             imdb_id: None,
+            tvmaze_id: None,
         }),
         alternate_titles: None,
         episode_title: None,

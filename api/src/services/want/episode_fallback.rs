@@ -151,8 +151,8 @@ pub(super) async fn run_episode_fallback(
                 // Extract episode identifier from the MatchedTarget
                 let ep_id = match &matched_target {
                     Some(nats_jobs::MatchedTarget::Episode { episode, .. }) => episode.clone(),
-                    Some(nats_jobs::MatchedTarget::SceneEpisode { tvdb_episode, .. }) => {
-                        tvdb_episode.to_string()
+                    Some(nats_jobs::MatchedTarget::SceneEpisode { want_episode, .. }) => {
+                        want_episode.to_string()
                     }
                     _ => continue, // skip non-episode targets
                 };
@@ -577,8 +577,8 @@ async fn reserve_episode_match(
                 let ep: u32 = episode.parse().ok()?;
                 Some(format!("S{:02}E{:02}", s_num, ep))
             }
-            Some(nats_jobs::MatchedTarget::SceneEpisode { tvdb_episode, .. }) => {
-                Some(format!("S{:02}E{:02}", s_num, tvdb_episode))
+            Some(nats_jobs::MatchedTarget::SceneEpisode { want_episode, .. }) => {
+                Some(format!("S{:02}E{:02}", s_num, want_episode))
             }
             _ => None,
         }

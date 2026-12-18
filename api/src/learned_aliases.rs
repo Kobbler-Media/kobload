@@ -427,6 +427,7 @@ mod tests {
                 tmdb_id: None,
                 tvdb_id: Some("42".into()),
                 imdb_id: None,
+                tvmaze_id: None,
             }),
             alternate_titles: Some(vec!["Renard Days".into()]),
             episode_title: None,

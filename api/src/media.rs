@@ -838,6 +838,12 @@ fn extract_tv_ids(
                 id: tvdb.clone(),
             });
         }
+        if let Some(ref tvmaze) = idents.tvmaze_id {
+            ids.push(ExternalId {
+                source: ExternalIdSource::TvMaze,
+                id: tvmaze.clone(),
+            });
+        }
     }
 }
 
@@ -920,14 +926,14 @@ pub fn xem_match_targets(
         semantic_target: Some(MatchedTarget::SceneEpisode {
             scene_season,
             scene_episode,
-            tvdb_season: want_season,
-            tvdb_episode: want_episode,
+            want_season,
+            want_episode,
         }),
     }]
 }
 
 /// Generate additional match targets for XEM scene numbering at the season level.
-/// Used when a show has scene numbering that differs from TMDB/TVDB.
+/// Used when a show has scene numbering that differs from the want's own.
 pub fn xem_season_match_targets(show_name: &str, scene_season: u32) -> Vec<MatchTarget> {
     let st = Some(MatchedTarget::Season {
         season: scene_season.to_string(),
@@ -1406,6 +1412,7 @@ mod tests {
                 tmdb_id: Some("12345".to_string()),
                 tvdb_id: Some("67890".to_string()),
                 imdb_id: Some("tt1234567".to_string()),
+                tvmaze_id: Some("526".to_string()),
             }),
             alternate_titles: None,
             episode_title: None,
@@ -1416,7 +1423,11 @@ mod tests {
         };
 
         let ids = external_ids_from_media_want(&want);
-        assert_eq!(ids.len(), 3);
+        assert_eq!(ids.len(), 4);
+        assert!(
+            ids.iter()
+                .any(|id| id.source == ExternalIdSource::TvMaze && id.id == "526")
+        );
         assert!(
             ids.iter()
                 .any(|id| id.source == ExternalIdSource::Imdb && id.id == "tt1234567")

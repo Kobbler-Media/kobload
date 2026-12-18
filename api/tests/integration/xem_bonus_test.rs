@@ -1,8 +1,8 @@
 //! Every path that scores a TV episode want must apply the XEM scene-numbering
 //! bonus.
 //!
-//! The want is TVDB S01E13, which the scene numbers S02E01. Scene S01E13 is a
-//! different episode (TVDB S01E14), so a release labelled S01E13 is a
+//! The want is S01E13 (absolute 13), which the scene numbers S02E01. Scene
+//! S01E13 is a different episode (absolute 14), so a release labelled S01E13 is a
 //! numbering collision and XEM withholds its +0.5 episode bonus. Without XEM
 //! the collision keeps the bonus and outscores an unambiguous 2160p release
 //! numbered 13 absolute, and the 720p collision is picked.
@@ -302,7 +302,7 @@ fn captured_patterns_replay_with_the_xem_bonus() {
         "match_config": {
             "patterns": ["Kitsune Days S01E13"],
             "match_targets": [
-                target("tvdb", "Kitsune Days S01E13"),
+                target("want", "Kitsune Days S01E13"),
                 target("scene", "Kitsune Days S02E01"),
             ],
             "match_mode": "fuzzy",
