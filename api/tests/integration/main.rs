@@ -1,6 +1,7 @@
 mod common;
 
 mod absolute_season_test;
+mod admin_bootstrap_test;
 mod alias_eval_test;
 mod apostrophe_title_test;
 mod auth_test;

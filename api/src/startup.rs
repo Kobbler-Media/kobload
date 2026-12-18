@@ -8,24 +8,27 @@ use crate::repositories::{
     auth as auth_repo, media_types as media_types_repo, quality_profiles as quality_repo,
 };
 
+/// Creates the first admin when there are no users. Returns the password only when it had to
+/// generate one, so a password someone chose never reaches the log.
 pub async fn bootstrap_admin(
     pool: &PgPool,
     email: &str,
     password: Option<String>,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<String>, sqlx::Error> {
     let existing = auth_repo::user_count(pool).await.map_err(|e| match e {
         crate::repositories::RepositoryError::Database(e) => e,
         _ => sqlx::Error::RowNotFound,
     })?;
     if existing > 0 {
-        return Ok(());
+        return Ok(None);
     }
 
-    let password = password.unwrap_or_else(|| {
+    let generated = password.is_none().then(|| {
         let mut raw = [0u8; 18];
         rand::rng().fill(&mut raw[..]);
         general_purpose::URL_SAFE_NO_PAD.encode(raw)
     });
+    let password = password.or_else(|| generated.clone()).unwrap_or_default();
 
     let password_hash =
         hash_password(&password).map_err(|_| sqlx::Error::Protocol("password hash".into()))?;
@@ -37,11 +40,11 @@ pub async fn bootstrap_admin(
             _ => sqlx::Error::RowNotFound,
         })?;
 
-    info!(
-        "Kobload admin created: email={} password={}",
-        email, password
-    );
-    Ok(())
+    match &generated {
+        Some(p) => info!("Kobload admin created: email={email} password={p}"),
+        None => info!("Kobload admin created: email={email}"),
+    }
+    Ok(generated)
 }
 
 // Gap-fill each default rather than bailing when the table is non-empty: a
