@@ -1,0 +1,591 @@
+{
+  "$comment": "Usenet accounts kobload knows. prefill and limits hold only facts read on the provider's own pages (see sources, checked 2026-12-18). Anything not confirmed there sits in unverified with verify: true and is never sent to the UI.",
+  "entries": [
+    {
+      "id": "newshosting",
+      "name": "Newshosting",
+      "blurb": "Plans from 30 connections (Lite) to 100 (Unlimited). 6,699 days of retention.",
+      "prefill": {
+        "host": "news.newshosting.com",
+        "port": 563,
+        "tls": true,
+        "retention_days": 6699
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Newshosting usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 100
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://support.newshosting.com/kb/article/1540-troubleshooting-usenet-connection-issues/",
+        "https://www.newshosting.com/",
+        "https://www.newshosting.com/usenet-network/"
+      ]
+    },
+    {
+      "id": "eweka",
+      "name": "Eweka",
+      "blurb": "50 connections on every plan. 6,695 days of retention.",
+      "prefill": {
+        "host": "news.eweka.nl",
+        "port": 563,
+        "tls": true,
+        "connections": 50,
+        "retention_days": 6695
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Eweka usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 50
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://help.eweka.nl/kb/article/730-how-do-you-use-ssl-on-usenet/",
+        "https://www.eweka.nl/en"
+      ]
+    },
+    {
+      "id": "usenetserver",
+      "name": "UsenetServer",
+      "blurb": "20 connections, or 50 on the yearly plan. 6,698 days of retention.",
+      "prefill": {
+        "host": "news.usenetserver.com",
+        "port": 563,
+        "tls": true,
+        "retention_days": 6698
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your UsenetServer usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 50
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://support.usenetserver.com/kb/article/1556-fixing-error-11001-usenetserver-connection-help/",
+        "https://www.usenetserver.com/pricing/"
+      ]
+    },
+    {
+      "id": "easynews",
+      "name": "Easynews",
+      "blurb": "60 connections on every plan. 6,699 days of retention.",
+      "prefill": {
+        "host": "news.easynews.com",
+        "port": 563,
+        "tls": true,
+        "connections": 60,
+        "retention_days": 6699
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Easynews usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 60
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://help.easynews.com/kb/article/21-what-is-unlimited-nntp/",
+        "https://signup.easynews.com/"
+      ]
+    },
+    {
+      "id": "newsgroupninja",
+      "name": "Newsgroup Ninja",
+      "blurb": "50 connections. 6,699 days of retention. Encrypted on port 563; its port 443 is unencrypted.",
+      "prefill": {
+        "host": "news.newsgroup.ninja",
+        "port": 563,
+        "tls": true,
+        "connections": 50,
+        "retention_days": 6699
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Newsgroup Ninja usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 50
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://support.newsgroup.ninja/kb/article/515-other-newsreaders/",
+        "https://www.newsgroup.ninja/en"
+      ]
+    },
+    {
+      "id": "tweaknews",
+      "name": "Tweaknews",
+      "blurb": "30, 40 or 60 connections depending on the plan. 6,000 days of retention.",
+      "prefill": {
+        "host": "news.tweaknews.eu",
+        "port": 563,
+        "tls": true,
+        "retention_days": 6000
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Tweaknews usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 60
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://support.tweaknews.eu/kb/article/1772-add-a-usenet-server-in-sabnzbd/",
+        "https://www.tweaknews.eu/en/usenet-plans"
+      ]
+    },
+    {
+      "id": "frugalusenet",
+      "name": "Frugal Usenet",
+      "blurb": "Resells other providers’ servers, plus a bonus server limited to 50 connections. 5,000+ days of retention.",
+      "prefill": {
+        "host": "news.frugalusenet.com",
+        "port": 563,
+        "tls": true,
+        "retention_days": 5000
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Frugal Usenet usenet login, from your welcome email or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "connections": 200,
+        "note": "Signup page says up to 200 connections, the homepage says 250."
+      },
+      "sources": [
+        "https://frugalusenet.com/faq-support/",
+        "https://billing.frugalusenet.com/signup/neQeZxl",
+        "https://frugalusenet.com/"
+      ]
+    },
+    {
+      "id": "usenetexpress",
+      "name": "UsenetExpress",
+      "network": "UsenetExpress",
+      "blurb": "Runs its own network. 50 connections, or 150 for an extra fee.",
+      "prefill": {
+        "host": "news.usenetexpress.com",
+        "port": 563,
+        "tls": true,
+        "connections": 50
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your UsenetExpress usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 50
+      },
+      "sources": [
+        "https://www.usenetexpress.com/support/",
+        "https://usenetexpress.com/faq/"
+      ]
+    },
+    {
+      "id": "giganews",
+      "name": "Giganews",
+      "network": "Giganews",
+      "blurb": "Runs its own network.",
+      "prefill": {
+        "host": "news.giganews.com",
+        "port": 563,
+        "tls": true
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Giganews usenet login, from your welcome email or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "connections": 100,
+        "note": "Connection counts per plan are not published consistently."
+      },
+      "sources": [
+        "https://support.giganews.com/hc/en-us/articles/360039684831-What-is-the-Giganews-configuration-information",
+        "https://www.giganews.com/"
+      ]
+    },
+    {
+      "id": "blocknews",
+      "name": "Blocknews",
+      "blurb": "Up to 200 connections. Encrypted on port 563; its port 443 is unencrypted.",
+      "prefill": {
+        "host": "usnews.blocknews.net",
+        "port": 563,
+        "tls": true
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Blocknews usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 200
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Abavia"
+      },
+      "sources": [
+        "https://blocknews.net/faq-items/which-servers-do-i-have-access-to-ipv4-and-ipv6/",
+        "https://blocknews.net/faq-items/which-ports-do-i-have-access-to/",
+        "https://blocknews.net/faqs/"
+      ]
+    },
+    {
+      "id": "usenetfarm",
+      "name": "Usenet.Farm",
+      "network": "Usenet.Farm",
+      "blurb": "Runs its own platform. 40 connections, or 50 on blocks.",
+      "prefill": {
+        "host": "news.usenet.farm"
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Usenet.Farm usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 50
+      },
+      "verify": true,
+      "unverified": {
+        "port": 563,
+        "tls": true
+      },
+      "sources": [
+        "https://usenet.farm/faq.html"
+      ]
+    },
+    {
+      "id": "newsdemon",
+      "name": "NewsDemon",
+      "blurb": "50 connections on every plan. 5,971 days of retention.",
+      "prefill": {
+        "host": "news.newsdemon.com",
+        "port": 563,
+        "tls": true,
+        "connections": 50,
+        "retention_days": 5971
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your NewsDemon usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 50
+      },
+      "verify": true,
+      "unverified": {
+        "network": "NewsDemon (own, per the provider)"
+      },
+      "sources": [
+        "https://www.newsdemon.com/faq",
+        "https://www.newsdemon.com/usenet-access"
+      ]
+    },
+    {
+      "id": "pureusenet",
+      "name": "Pure Usenet",
+      "blurb": "8, 12 or 20 connections depending on the plan. 4,100 days of retention.",
+      "prefill": {
+        "host": "news.pureusenet.nl",
+        "port": 563,
+        "tls": true,
+        "retention_days": 4100
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Pure Usenet usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 20
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Omicron"
+      },
+      "sources": [
+        "https://support.pureusenet.nl/kb/article/390-where-can-i-find-the-server-details/",
+        "https://www.pureusenet.nl/en/features"
+      ]
+    },
+    {
+      "id": "supernews",
+      "name": "Supernews",
+      "blurb": "30 connections.",
+      "prefill": {
+        "host": "news.supernews.com",
+        "port": 563,
+        "tls": true,
+        "connections": 30
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Supernews usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 30
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Giganews"
+      },
+      "sources": [
+        "https://www.supernews.com/support/config.html",
+        "https://www.supernews.com/"
+      ]
+    },
+    {
+      "id": "vipernews",
+      "name": "ViperNews",
+      "network": "ViperNews",
+      "blurb": "Runs its own platform. 5, 20 or 40 connections depending on the plan. 4,500+ days of retention.",
+      "prefill": {
+        "host": "news.vipernews.com",
+        "port": 563,
+        "tls": true,
+        "retention_days": 4500
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your ViperNews usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 40
+      },
+      "sources": [
+        "https://www.vipernews.com/usenet/clients/nzbget/",
+        "https://www.vipernews.com/",
+        "https://www.vipernews.com/faq/"
+      ]
+    },
+    {
+      "id": "thecubenet",
+      "name": "TheCubeNet",
+      "blurb": "Up to 100 connections on the unlimited plan. 5,912 days of retention. Encrypted on port 563; its port 443 is unencrypted.",
+      "prefill": {
+        "host": "news.thecubenet.com",
+        "port": 563,
+        "tls": true,
+        "retention_days": 5912
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your TheCubeNet usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 100
+      },
+      "sources": [
+        "https://www.thecubenet.com/clients/knowledgebase.php?action=displayarticle&id=1",
+        "https://www.thecubenet.com/"
+      ]
+    },
+    {
+      "id": "bulknews",
+      "name": "Bulknews",
+      "blurb": "10 to 40 connections depending on the plan. 2,800+ days of retention.",
+      "prefill": {
+        "host": "news.bulknews.eu",
+        "port": 563,
+        "tls": true,
+        "retention_days": 2800
+      },
+      "needs": [
+        {
+          "key": "username",
+          "label": "Username",
+          "secret": false
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "secret": true,
+          "help": "The password for your Bulknews usenet login, from your welcome email or account page."
+        }
+      ],
+      "limits": {
+        "connections": 40
+      },
+      "verify": true,
+      "unverified": {
+        "network": "Abavia"
+      },
+      "sources": [
+        "https://www.bulknews.eu/support/",
+        "https://www.bulknews.eu/"
+      ]
+    }
+  ]
+}

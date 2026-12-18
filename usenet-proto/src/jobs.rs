@@ -24,6 +24,7 @@ impl std::fmt::Debug for JobRequest {
 #[serde(rename_all = "snake_case")]
 pub enum JobState {
     Queued,
+    Paused,
     Downloading,
     Verifying,
     Repairing,
@@ -53,4 +54,16 @@ pub struct JobStatus {
     pub error: Option<String>,
     #[serde(default)]
     pub failure: Option<JobFailure>,
+    #[serde(default)]
+    pub speed_bps: Option<u64>,
+    #[serde(default)]
+    pub providers: Vec<JobProvider>,
+}
+
+/// Decoded bytes one account delivered for a job. `server_id` is kobload's usenet server id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobProvider {
+    pub server_id: String,
+    pub host: String,
+    pub bytes: u64,
 }

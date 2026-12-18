@@ -14,6 +14,13 @@ pub struct DownloadListOptions {
     pub cursor: Option<String>,
     pub status: Option<Vec<String>>,
     pub search: Option<String>,
+    /// Stored `media_kind` values to keep.
+    pub media_kinds: Option<Vec<String>>,
+    /// Also keep downloads whose `media_kind` is none of `known_kinds`.
+    pub other_kinds: bool,
+    pub known_kinds: Vec<String>,
+    /// Failed, or finished but stuck before Kobbler.
+    pub problems: bool,
 }
 
 /// Response for paginated download list.
@@ -336,6 +343,17 @@ where
           AND ($1::timestamptz IS NULL OR (d.created_at, d.id) < ($1, $2))
           AND ($3::text[] IS NULL OR d.status = ANY($3))
           AND ($5::text IS NULL OR d.name ILIKE '%' || $5 || '%')
+          AND (
+              ($6::text[] IS NULL AND NOT $7)
+              OR d.media_kind = ANY($6)
+              OR ($7 AND (d.media_kind IS NULL OR d.media_kind <> ALL($8)))
+          )
+          AND (
+              NOT $9
+              OR d.status = 'failed'
+              OR (d.status = 'completed' AND d.callback_sent_at IS NULL AND d.callback_error IS NOT NULL)
+              OR (d.files_scan_error IS NOT NULL AND d.files_scan_error <> '')
+          )
         ORDER BY d.created_at DESC, d.id DESC
         LIMIT $4
         "#,
@@ -344,6 +362,10 @@ where
         status_filter as Option<&Vec<String>>,
         fetch_limit,
         search_filter,
+        options.media_kinds.as_deref() as Option<&[String]>,
+        options.other_kinds,
+        &options.known_kinds,
+        options.problems,
     )
     .fetch_all(exec)
     .await?;

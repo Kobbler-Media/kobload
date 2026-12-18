@@ -46,6 +46,7 @@ fn activity(phase: JobPhase, waiting: Option<WaitReason>) -> JobActivity {
         speed_bps: None,
         eta_seconds: None,
         waiting,
+        providers: Vec::new(),
     }
 }
 
@@ -66,6 +67,9 @@ fn watching(kind: StreamKind) -> StreamActivity {
         kind,
         position_percent: Some(10),
         speed_bps: None,
+        release_key: "release".to_owned(),
+        output: 0,
+        sent_bytes: 0,
     }
 }
 
@@ -349,6 +353,38 @@ async fn a_client_disconnect_over_a_real_socket_ends_the_entry() {
     drop(response);
     drop(client);
     until_no_streams(|| status(&harness)).await;
+}
+
+#[tokio::test]
+async fn the_status_counts_account_traffic_by_purpose_and_ties_streams_to_their_release() {
+    let fixture = Fixture::feature();
+    let nntp = LoopbackServer::start(fixture.articles()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let harness = Harness::new(dir.path(), &nntp).await;
+    assert!(status(&harness).await.started_at > 0);
+    let release = harness.import(&fixture, "idx:feature").await;
+    let index = output(&release, "Feature.2026.mkv");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = harness.app.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let play = token(&release.release_key, index, Purpose::Play);
+    let mut response = reqwest::get(format!("{url}/stream/{play}")).await.unwrap();
+    response.chunk().await.unwrap().expect("a first chunk");
+
+    let shown = status(&harness).await;
+    assert_eq!(shown.streams[0].release_key, release.release_key);
+    assert_eq!(shown.streams[0].output, index);
+    assert!(shown.streams[0].sent_bytes > 0, "{shown:?}");
+    while response.chunk().await.unwrap().is_some() {}
+
+    let after = status(&harness).await;
+    assert_eq!(after.traffic.len(), 1, "{after:?}");
+    assert!(after.traffic[0].stream_bytes > 0, "{after:?}");
+    assert_eq!(after.traffic[0].download_bytes, 0);
+    assert!(after.traffic[0].quota_used_bytes > 0, "{after:?}");
+    assert!(!after.traffic[0].server_id.is_empty());
 }
 
 #[tokio::test]

@@ -12,7 +12,8 @@ use super::debrid::DebridHandler;
 use super::usenet::UsenetHandler;
 use super::{
     DownloadClientError, PollResult, add_sabnzbd, add_transmission_bytes, add_transmission_url,
-    poll_sabnzbd, poll_transmission, remove_sabnzbd, remove_transmission,
+    pause_sabnzbd, pause_transmission, poll_sabnzbd, poll_transmission, remove_sabnzbd,
+    remove_transmission,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -61,6 +62,18 @@ pub trait DownloadClientHandler: Send + Sync {
         external_id: &str,
         delete_data: bool,
     ) -> Result<(), DownloadClientError>;
+
+    /// Debrid downloads keep the default: they pause by not being polled, since polling is
+    /// what fetches them.
+    async fn set_paused(
+        &self,
+        _http_client: &reqwest::Client,
+        _client: &DownloadClientConfig,
+        _external_id: &str,
+        _paused: bool,
+    ) -> Result<(), DownloadClientError> {
+        Ok(())
+    }
 
     async fn test_connection(
         &self,
@@ -169,6 +182,16 @@ impl DownloadClientHandler for TransmissionHandler {
         remove_transmission(http_client, client, external_id, delete_data).await
     }
 
+    async fn set_paused(
+        &self,
+        http_client: &reqwest::Client,
+        client: &DownloadClientConfig,
+        external_id: &str,
+        paused: bool,
+    ) -> Result<(), DownloadClientError> {
+        pause_transmission(http_client, client, external_id, paused).await
+    }
+
     async fn test_connection(
         &self,
         http_client: &reqwest::Client,
@@ -229,6 +252,16 @@ impl DownloadClientHandler for SabnzbdHandler {
         delete_data: bool,
     ) -> Result<(), DownloadClientError> {
         remove_sabnzbd(http_client, client, external_id, delete_data).await
+    }
+
+    async fn set_paused(
+        &self,
+        http_client: &reqwest::Client,
+        client: &DownloadClientConfig,
+        external_id: &str,
+        paused: bool,
+    ) -> Result<(), DownloadClientError> {
+        pause_sabnzbd(http_client, client, external_id, paused).await
     }
 
     async fn test_connection(

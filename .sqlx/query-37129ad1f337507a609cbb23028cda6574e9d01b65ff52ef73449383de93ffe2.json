@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE watch_patterns\n           SET excluded_releases = (\n                   SELECT COALESCE(jsonb_agg(e), '[]'::jsonb)\n                   FROM jsonb_array_elements(excluded_releases) e\n                   WHERE e->>'release_title' IS DISTINCT FROM $2\n                     AND e->>'info_hash' IS DISTINCT FROM $2),\n               updated_at = NOW()\n           WHERE id = $1 AND jsonb_typeof(excluded_releases) = 'array'\n             AND EXISTS (SELECT 1 FROM jsonb_array_elements(excluded_releases) e\n                         WHERE e->>'release_title' = $2 OR e->>'info_hash' = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37129ad1f337507a609cbb23028cda6574e9d01b65ff52ef73449383de93ffe2"
+}

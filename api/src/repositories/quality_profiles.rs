@@ -168,15 +168,15 @@ pub async fn update_quality_profile<'e, E>(
 where
     E: Executor<'e, Database = Postgres>,
 {
-    let min_resolution = input.min_resolution.flatten();
-    let max_resolution = input.max_resolution.flatten();
+    let min_resolution = input.min_resolution.clone().flatten();
+    let max_resolution = input.max_resolution.clone().flatten();
     let result = sqlx::query!(
         r#"
         UPDATE quality_profiles SET
             name = COALESCE($2, name),
             media_kind = COALESCE($3, media_kind),
-            min_resolution = COALESCE($4, min_resolution),
-            max_resolution = COALESCE($5, max_resolution),
+            min_resolution = CASE WHEN $18 THEN $4 ELSE min_resolution END,
+            max_resolution = CASE WHEN $19 THEN $5 ELSE max_resolution END,
             preferred_sources = COALESCE($6, preferred_sources),
             preferred_codecs = COALESCE($7, preferred_codecs),
             preferred_audio = COALESCE($8, preferred_audio),
@@ -188,7 +188,7 @@ where
             reject_remux = COALESCE($14, reject_remux),
             use_trash_filters = COALESCE($15, use_trash_filters),
             is_default = COALESCE($16, is_default),
-            upgrade_cutoff_score = COALESCE($17, upgrade_cutoff_score),
+            upgrade_cutoff_score = CASE WHEN $20 THEN $17 ELSE upgrade_cutoff_score END,
             updated_at = NOW()
         WHERE id = $1
         "#,
@@ -209,6 +209,9 @@ where
         input.use_trash_filters as Option<bool>,
         input.is_default as Option<bool>,
         input.upgrade_cutoff_score.flatten(),
+        input.min_resolution.is_some(),
+        input.max_resolution.is_some(),
+        input.upgrade_cutoff_score.is_some(),
     )
     .execute(exec)
     .await?;

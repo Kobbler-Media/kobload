@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use kob_usenet::EngineConfig;
 use kobload_usenet::{
-    AppState, Booted, ConfigPull, Settings, init_logging, router, start_engine, watch_providers,
+    AppState, Booted, ConfigPull, Settings, init_logging, router, sample_every, start_engine,
+    watch_providers,
 };
 
 const PULL_EVERY: Duration = Duration::from_secs(60);
 const WATCH_EVERY: Duration = Duration::from_secs(30);
+const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -52,6 +54,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     tokio::spawn(pull.run(PULL_EVERY));
     tokio::spawn(watch_providers(engine, WATCH_EVERY));
+    tokio::spawn(sample_every(state.clone(), SAMPLE_EVERY));
     let app = router(state);
     let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, settings.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;

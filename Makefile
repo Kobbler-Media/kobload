@@ -5,7 +5,7 @@ TEST_DATABASE_URL ?= postgres://kobload:kobload@localhost:$(KOBLOAD_TEST_DB_PORT
 # Exported so docker-compose.test.yml sees the same port.
 export KOBLOAD_TEST_DB_PORT
 
-.PHONY: all quick web install up fmt fmt-api fmt-usenet fmt-web lint lint-api lint-usenet lint-web check check-web sqlx-check sqlx-prepare sqlx-migrate build build-api build-usenet build-web test test-api test-usenet test-db-up test-db-down docker-push tools
+.PHONY: all quick web install up fmt fmt-api fmt-usenet fmt-web lint lint-api lint-usenet lint-web check check-web check-web-v2 sqlx-check sqlx-prepare sqlx-migrate build build-api build-usenet build-web build-web-v2 test test-api test-usenet test-web-v2 test-db-up test-db-down docker-push tools
 
 # sqlx-cli is needed only by the sqlx-* targets. Fail with instructions rather
 # than cargo's opaque "no such subcommand".
@@ -22,12 +22,12 @@ all: fmt lint check build test
 quick: fmt lint check build
 
 # Web-only checks - for frontend-only changes
-web: fmt-web lint-web check-web build-web
+web: fmt-web lint-web check-web check-web-v2 build-web build-web-v2 test-web-v2
 
 fmt: fmt-api fmt-usenet fmt-web
 lint: lint-api lint-usenet lint-web
-check: check-web sqlx-check
-build: build-api build-usenet build-web
+check: check-web check-web-v2 sqlx-check
+build: build-api build-usenet build-web build-web-v2
 
 fmt-api:
 	cargo fmt --manifest-path api/Cargo.toml
@@ -76,18 +76,21 @@ sqlx-migrate: test-db-up
 build-api:
 	SQLX_OFFLINE=true cargo build --manifest-path api/Cargo.toml
 
-# Install web dependencies. Needs the koblibs sibling checkout — web/package.json
-# pulls @koblibs/ui from file:../../koblibs.
+# Install web dependencies. Needs the koblibs sibling checkout — both apps pull
+# @koblibs/ui from file:../../koblibs.
 install:
 	npm --prefix web ci
+	npm --prefix web-v2 ci
 
 # The web targets no-op with a notice on a fresh clone so `make` still works
 # before `make install`. Real npm failures still fail the build.
 fmt-web:
 	@if [ -d web/node_modules ]; then npm --prefix web run format; else echo "web: skipping format (run 'make install')"; fi
+	@if [ -d web-v2/node_modules ]; then npm --prefix web-v2 run format; else echo "web-v2: skipping format (run 'make install')"; fi
 
 lint-web:
 	@if [ -d web/node_modules ]; then npm --prefix web run lint; else echo "web: skipping lint (run 'make install')"; fi
+	@if [ -d web-v2/node_modules ]; then npm --prefix web-v2 run lint; else echo "web-v2: skipping lint (run 'make install')"; fi
 
 check-web:
 	@if [ -d web/node_modules ]; then npm --prefix web run check; else echo "web: skipping check (run 'make install')"; fi
@@ -95,7 +98,16 @@ check-web:
 build-web:
 	@if [ -d web/node_modules ]; then npm --prefix web run build; else echo "web: skipping build (run 'make install')"; fi
 
-test: test-api test-usenet
+check-web-v2:
+	@if [ -d web-v2/node_modules ]; then npm --prefix web-v2 run format:check && npm --prefix web-v2 run check; else echo "web-v2: skipping check (run 'make install')"; fi
+
+build-web-v2:
+	@if [ -d web-v2/node_modules ]; then npm --prefix web-v2 run build; else echo "web-v2: skipping build (run 'make install')"; fi
+
+test-web-v2:
+	@if [ -d web-v2/node_modules ]; then npm --prefix web-v2 test; else echo "web-v2: skipping tests (run 'make install')"; fi
+
+test: test-api test-usenet test-web-v2
 
 test-db-up:
 	docker compose -f docker-compose.test.yml up -d --wait

@@ -2,6 +2,7 @@
 //! decision tracing persisted to the database.
 
 pub mod collector;
+mod display;
 pub mod repository;
 pub mod types;
 

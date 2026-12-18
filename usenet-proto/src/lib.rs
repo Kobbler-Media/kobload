@@ -9,11 +9,11 @@ mod token;
 pub use config::{EngineConfigResponse, IpPreference, UsenetServer};
 pub use health::HealthSample;
 pub use import::{ImportMode, ImportRequest, ImportResponse, OutputInfo};
-pub use jobs::{JobFailure, JobRequest, JobState, JobStatus};
+pub use jobs::{JobFailure, JobProvider, JobRequest, JobState, JobStatus};
 pub use secret::{MIN_SECRET_BYTES, SecretError, check_secrets, keys_match};
 pub use status::{
-    EngineActivity, EngineStatus, JobActivity, JobPhase, ProviderActivity, StreamActivity,
-    StreamKind, WaitReason,
+    EngineActivity, EngineStatus, JobActivity, JobPhase, ProviderActivity, ProviderTraffic,
+    StreamActivity, StreamKind, WaitReason,
 };
 pub use token::{Purpose, StreamClaims, TokenError, sign, verify};
 

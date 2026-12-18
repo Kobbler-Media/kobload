@@ -389,32 +389,44 @@ pub async fn fetch_caps(
 ) -> Result<NewznabCaps, IndexerError> {
     let config: NewznabConfig = serde_json::from_value(source.handler_config.clone())
         .map_err(|e| IndexerError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let caps = fetch_caps_at(http_client, &config.base_url, config.api_key.as_deref()).await?;
+    debug!(source = %source.name, "fetched caps");
+    Ok(caps)
+}
 
-    if config.base_url.trim().is_empty() {
+/// Where a site's newznab API answers: its base URL, with `/api` added unless already there.
+pub fn api_url(base_url: &str) -> String {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.ends_with("/api") {
+        base.to_string()
+    } else {
+        format!("{base}/api")
+    }
+}
+
+pub async fn fetch_caps_at(
+    http_client: &reqwest::Client,
+    base_url: &str,
+    api_key: Option<&str>,
+) -> Result<NewznabCaps, IndexerError> {
+    if base_url.trim().is_empty() {
         return Err(IndexerError::new(
             StatusCode::BAD_REQUEST,
             "newznab base_url not configured",
         ));
     }
 
-    let base = config.base_url.trim_end_matches('/');
-    let url = if base.ends_with("/api") {
-        base.to_string()
-    } else {
-        format!("{}/api", base)
-    };
-
     let mut params = vec![("t".to_string(), "caps".to_string())];
-    if let Some(ref api_key) = config.api_key {
-        params.push(("apikey".to_string(), api_key.clone()));
+    if let Some(api_key) = api_key {
+        params.push(("apikey".to_string(), api_key.to_string()));
     }
 
     let resp = http_client
-        .get(&url)
+        .get(api_url(base_url))
         .query(&params)
         .send()
         .await
-        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.without_url().to_string()))?;
 
     if resp.status() == StatusCode::TOO_MANY_REQUESTS {
         let retry_after = resp
@@ -432,9 +444,7 @@ pub async fn fetch_caps(
     let body = resp
         .text()
         .await
-        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
-
-    debug!(source = %source.name, body_len = body.len(), "fetched caps XML");
+        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.without_url().to_string()))?;
 
     parse_caps_xml(&body)
         .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, format!("caps parse error: {e}")))

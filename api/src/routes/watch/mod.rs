@@ -1,6 +1,7 @@
 mod matches;
 mod patterns;
 mod sources;
+mod wanted;
 
 use axum::{
     Router,
@@ -16,8 +17,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/watch", post(patterns::create_watch_pattern))
         .route(
             "/api/v1/watch/{id}",
-            axum::routing::put(patterns::update_watch_pattern).patch(patterns::patch_watch_pattern),
+            axum::routing::put(patterns::update_watch_pattern)
+                .patch(patterns::patch_watch_pattern)
+                .get(wanted::get_by_id),
         )
+        .route("/api/v1/watch/{id}/unblock", post(wanted::unblock))
         .route(
             "/api/v1/watch/{source_system}/{source_id}/detail",
             get(patterns::get_pattern_detail),

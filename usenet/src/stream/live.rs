@@ -16,6 +16,8 @@ struct Group {
 
 pub struct LiveEntry {
     pub id: u64,
+    pub release: String,
+    pub output: usize,
     pub name: String,
     pub kind: StreamKind,
     pub position_percent: Option<u8>,
@@ -71,8 +73,10 @@ impl LiveStreams {
         let mut entries: Vec<LiveEntry> = guard
             .1
             .iter()
-            .map(|((_, _, kind), group)| LiveEntry {
+            .map(|((release, output, kind), group)| LiveEntry {
                 id: group.id,
+                release: release.clone(),
+                output: *output,
                 name: group.name.clone(),
                 kind: *kind,
                 position_percent: percent(group.at, group.len),

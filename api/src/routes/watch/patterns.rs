@@ -12,14 +12,15 @@ use std::convert::Infallible;
 use std::time::Duration;
 use tokio_stream::{StreamExt, wrappers::BroadcastStream};
 
+use super::wanted::{self, WantedItem, WantedList};
 use crate::auth::{require_auth, require_auth_with_token};
 use crate::repositories::{indexer_rss_cache, watch as watch_repo};
 use crate::scene_titles::TvNaming;
 use crate::state::AppState;
 use crate::types::WatchPatternStreamEvent;
 use crate::watch::{
-    EpisodeProgress, ListWatchPatternsResponse, WatchMatchResponse, WatchPatternDetailResponse,
-    WatchPatternResponse, WatchPatternUpdateRequest, compute_pattern_status, episode_key,
+    EpisodeProgress, WatchMatchResponse, WatchPatternDetailResponse, WatchPatternResponse,
+    WatchPatternUpdateRequest, compute_pattern_status, episode_key,
 };
 
 fn default_pattern_limit() -> i64 {
@@ -29,7 +30,7 @@ fn default_pattern_limit() -> i64 {
 /// `From<WatchPatternRow>` can't see downloads, so on its own it reports every
 /// pattern with an import as "searching". Responses that reach the UI (list,
 /// stream snapshot, stream updates) go through one of these instead.
-fn apply_download_state(
+pub(super) fn apply_download_state(
     resp: &mut WatchPatternResponse,
     ds: Option<&watch_repo::PatternDownloadState>,
 ) {
@@ -97,7 +98,7 @@ pub(super) async fn list_watch_patterns(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<WatchListQuery>,
-) -> Result<Json<ListWatchPatternsResponse>, (StatusCode, String)> {
+) -> Result<Json<WantedList>, (StatusCode, String)> {
     if require_auth(&state, &headers).await.is_err() {
         return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
     }
@@ -127,14 +128,8 @@ pub(super) async fn list_watch_patterns(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let items = with_download_states(
-        &state.pool,
-        list_response.items.into_iter().map(Into::into).collect(),
-    )
-    .await;
-
-    Ok(Json(ListWatchPatternsResponse {
-        items,
+    Ok(Json(WantedList {
+        items: wanted::items(&state, list_response.items).await,
         next_cursor: list_response.next_cursor,
     }))
 }
@@ -613,79 +608,94 @@ pub(super) async fn patch_watch_pattern(
     headers: HeaderMap,
     Path(id): Path<uuid::Uuid>,
     Json(request): Json<WatchPatternPatch>,
-) -> Result<Json<WatchPatternResponse>, (StatusCode, String)> {
+) -> Result<Json<WantedItem>, (StatusCode, String)> {
     if require_auth(&state, &headers).await.is_err() {
         return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
     }
+    let internal = |e: crate::repositories::RepositoryError| {
+        (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    };
+    let not_found = || (StatusCode::NOT_FOUND, "Watch pattern not found".to_string());
+    if watch_repo::get_pattern_by_id(&state.pool, id)
+        .await
+        .map_err(internal)?
+        .is_none()
+    {
+        return Err(not_found());
+    }
+    if let Some(Some(hours)) = request.search_interval_hours
+        && !(1..=24 * 90).contains(&hours)
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Check between every hour and every 90 days".to_string(),
+        ));
+    }
 
     if let Some(enabled) = request.enabled {
-        let updated = watch_repo::set_pattern_enabled(&state.pool, id, enabled)
+        watch_repo::set_pattern_enabled(&state.pool, id, enabled)
             .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        if !updated {
-            return Err((StatusCode::NOT_FOUND, "Watch pattern not found".to_string()));
+            .map_err(internal)?;
+    }
+    match request.upgrade_until {
+        Some(Some(until)) => {
+            watch_repo::set_upgrade_until(&state.pool, id, until)
+                .await
+                .map_err(internal)?;
         }
+        Some(None) => {
+            watch_repo::clear_upgrade_until(&state.pool, id)
+                .await
+                .map_err(internal)?;
+        }
+        None => {}
+    }
+    if let Some(hours) = request.search_interval_hours {
+        watch_repo::set_search_interval(&state.pool, id, hours)
+            .await
+            .map_err(internal)?;
     }
 
     let pattern = watch_repo::get_pattern_by_id(&state.pool, id)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Pattern not found after update".to_string(),
-            )
-        })?;
-
-    let response = with_download_state(&state.pool, pattern.into()).await;
+        .map_err(internal)?
+        .ok_or_else(not_found)?;
+    let item = wanted::item(&state, pattern).await;
     let _ = state
         .watch_pattern_events
         .send(WatchPatternStreamEvent::Updated {
-            watch_pattern: Box::new(response.clone()),
+            watch_pattern: Box::new(item.pattern.clone()),
         });
 
-    Ok(Json(response))
+    Ok(Json(item))
+}
+
+fn present_time<'de, D>(deserializer: D) -> Result<Option<Option<time::OffsetDateTime>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    time::serde::rfc3339::option::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
 pub(super) struct WatchPatternPatch {
     pub enabled: Option<bool>,
+    #[serde(default, deserialize_with = "present_time")]
+    pub upgrade_until: Option<Option<time::OffsetDateTime>>,
+    #[serde(default, deserialize_with = "crate::routes::patch::present")]
+    pub search_interval_hours: Option<Option<i32>>,
 }
 
-/// Get pattern detail with computed status and recent matches.
-pub(super) async fn get_pattern_detail(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((source_system, source_id)): Path<(String, String)>,
-) -> Result<Json<WatchPatternDetailResponse>, (StatusCode, String)> {
-    if require_auth(&state, &headers).await.is_err() {
-        return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
-    }
-
-    let pattern = watch_repo::get_pattern_by_source(&state.pool, &source_system, &source_id)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "Watch pattern not found".to_string()))?;
-
-    let matches = watch_repo::list_matches_by_pattern(&state.pool, pattern.id, 50)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let has_active = watch_repo::pattern_has_active_download(&state.pool, pattern.id)
-        .await
-        .unwrap_or(false);
-    let has_imported = watch_repo::pattern_has_imported_download(&state.pool, pattern.id)
-        .await
-        .unwrap_or(false);
-    let has_held = watch_repo::pattern_has_held_match(&state.pool, pattern.id)
-        .await
-        .unwrap_or(false);
-
-    // Compute episode progress for TvSeason patterns
-    let episode_progress = if let Some(ref mw) = pattern.media_want
+/// Seasons count the episodes already held, in the library or imported, against those wanted.
+pub(super) async fn episode_progress(
+    pool: &sqlx::PgPool,
+    pattern: &watch_repo::WatchPatternRow,
+    has_active: bool,
+) -> Option<EpisodeProgress> {
+    if let Some(ref mw) = pattern.media_want
         && let Some(episodes_needed) = episode_key::get_episodes_needed(mw)
     {
-        let mut covered_keys = watch_repo::get_imported_episode_keys(&state.pool, pattern.id)
+        let mut covered_keys = watch_repo::get_imported_episode_keys(pool, pattern.id)
             .await
             .unwrap_or_default();
         // Episodes already in the library count as covered
@@ -714,7 +724,45 @@ pub(super) async fn get_pattern_detail(
         })
     } else {
         None
-    };
+    }
+}
+
+/// Get pattern detail with computed status and recent matches.
+pub(super) async fn get_pattern_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((source_system, source_id)): Path<(String, String)>,
+) -> Result<Json<WatchPatternDetailResponse>, (StatusCode, String)> {
+    if require_auth(&state, &headers).await.is_err() {
+        return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
+    }
+
+    let pattern = watch_repo::get_pattern_by_source(&state.pool, &source_system, &source_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "Watch pattern not found".to_string()))?;
+    pattern_detail(&state, pattern).await.map(Json)
+}
+
+pub(super) async fn pattern_detail(
+    state: &AppState,
+    pattern: watch_repo::WatchPatternRow,
+) -> Result<WatchPatternDetailResponse, (StatusCode, String)> {
+    let matches = watch_repo::list_matches_by_pattern(&state.pool, pattern.id, 50)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let has_active = watch_repo::pattern_has_active_download(&state.pool, pattern.id)
+        .await
+        .unwrap_or(false);
+    let has_imported = watch_repo::pattern_has_imported_download(&state.pool, pattern.id)
+        .await
+        .unwrap_or(false);
+    let has_held = watch_repo::pattern_has_held_match(&state.pool, pattern.id)
+        .await
+        .unwrap_or(false);
+
+    let episode_progress = episode_progress(&state.pool, &pattern, has_active).await;
 
     let is_season_partial = episode_progress
         .as_ref()
@@ -768,10 +816,10 @@ pub(super) async fn get_pattern_detail(
     let match_responses: Vec<WatchMatchResponse> =
         matches.into_iter().map(WatchMatchResponse::from).collect();
 
-    Ok(Json(WatchPatternDetailResponse {
+    Ok(WatchPatternDetailResponse {
         pattern: pattern_response,
         matches: match_responses,
-    }))
+    })
 }
 
 /// Trigger an immediate search for a pattern.

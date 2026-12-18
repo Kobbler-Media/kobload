@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO download_samples (download_id, at, bytes_done, rate_bps)\n           VALUES ($1, $2, $3, $4)\n           ON CONFLICT (download_id, at) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2cf866ecc2ad0fb5abdc024107c958e368f70822aca13cf93a1ece7c03877640"
+}

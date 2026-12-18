@@ -7,6 +7,8 @@ mod continuity;
 pub(crate) mod flight;
 mod indexer_search;
 pub mod outcomes;
+pub mod play_speed;
+pub mod plays;
 mod rank_key;
 mod ranking;
 mod release_fit;

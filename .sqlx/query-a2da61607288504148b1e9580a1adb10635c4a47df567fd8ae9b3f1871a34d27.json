@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads\n           SET callback_attempts = 0, callback_last_attempt_at = NULL,\n               callback_idempotency_key = NULL, updated_at = NOW()\n           WHERE status IN ('completed', 'failed') AND callback_sent_at IS NULL\n             AND COALESCE(callback_url, '') <> '' AND callback_attempts >= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a2da61607288504148b1e9580a1adb10635c4a47df567fd8ae9b3f1871a34d27"
+}

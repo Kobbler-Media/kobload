@@ -143,7 +143,7 @@ async fn decision_log_stores_the_explanation() {
         .unwrap()
         .releases
         .into_iter()
-        .map(|r| (r.release_title, r.match_explanation))
+        .map(|r| (r.row.release_title, r.row.match_explanation))
         .collect();
     assert_eq!(
         stored,

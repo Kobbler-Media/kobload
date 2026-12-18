@@ -1,0 +1,479 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT d.id AS \"id!\", d.name AS \"name!\", d.status AS \"status!\",\n               d.protocol AS \"protocol!\", d.media_kind,\n               d.created_at AS \"created_at!\", d.updated_at AS \"updated_at!\",\n               d.started_at, d.finished_at, d.avg_rate_bps, d.peak_rate_bps, d.bytes_total,\n               d.progress, d.error, d.callback_url AS \"callback_url!\", d.callback_sent_at,\n               d.callback_error, d.import_confirmed_at, d.pause_state, d.paused_at, d.release_payload,\n               d.release_interpretation_json, d.client_data, d.provider_shares, d.files_json,\n               d.source AS \"source!\",\n               qp.name AS \"quality_profile_name?\",\n               dc.client_type AS \"client_type?\",\n               dc.name AS \"client_name?\",\n               wm.watch_pattern_id AS \"watch_pattern_id?\",\n               COALESCE(wp.metadata->>'title', wp.patterns[1]) AS \"want_title?\",\n               wp.source_system AS \"want_source?\",\n               wm.match_score AS \"match_score?\",\n               wm.quality_score AS \"quality_score?\",\n               wp.upgrade_until AS \"upgrade_until?\",\n               NULLIF(wm.release_data->>'replaces_download_id', '')::uuid AS \"upgrade_of?\",\n               rb.id AS \"replaced_by?\",\n               rep.latest AS \"repeat_latest?\",\n               rep.copies AS \"repeat_count!\",\n               EXISTS (\n                   SELECT 1 FROM download_events e\n                   WHERE e.download_id = d.id\n                     AND e.event_type IN ('import_failed', 'import_retry_exhausted')\n               ) AS \"turned_down!\",\n               EXISTS (\n                   SELECT 1 FROM download_events e\n                   WHERE e.download_id = d.id AND e.event_type = 'research_triggered'\n               ) AS \"researched!\"\n        FROM downloads d\n        LEFT JOIN quality_profiles qp ON qp.id = d.quality_profile_id\n        LEFT JOIN download_clients dc ON dc.id = d.download_client_id\n        LEFT JOIN LATERAL (\n            SELECT m.watch_pattern_id, m.match_score, m.quality_score, m.release_data\n            FROM watch_matches m WHERE m.download_id = d.id\n            ORDER BY m.created_at DESC LIMIT 1\n        ) wm ON true\n        LEFT JOIN watch_patterns wp ON wp.id = wm.watch_pattern_id\n        LEFT JOIN LATERAL (\n            SELECT n.id FROM watch_matches m\n            JOIN downloads n ON n.id = m.download_id\n            WHERE m.release_data->>'replaces_download_id' = d.id::text\n              AND n.import_confirmed_at IS NOT NULL\n            ORDER BY n.created_at DESC LIMIT 1\n        ) rb ON true\n        LEFT JOIN LATERAL (\n            SELECT COUNT(*) AS copies,\n                   (array_agg(o.id ORDER BY o.created_at DESC, o.id DESC))[1] AS latest\n            FROM downloads o\n            WHERE o.name = d.name\n              AND NOT o.hidden\n              AND o.status <> 'cancelled'\n              AND o.created_at BETWEEN d.created_at - make_interval(hours => $2)\n                                   AND d.created_at + make_interval(hours => $2)\n              AND (\n                  SELECT m.watch_pattern_id FROM watch_matches m\n                  WHERE m.download_id = o.id ORDER BY m.created_at DESC LIMIT 1\n              ) IS NOT DISTINCT FROM wm.watch_pattern_id\n        ) rep ON true\n        WHERE d.id = ANY($1)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "protocol!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "media_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "media_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "avg_rate_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "avg_rate_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "peak_rate_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "peak_rate_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "bytes_total",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "bytes_total"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "progress",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "callback_url!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "callback_url"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "callback_sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "callback_sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "callback_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "callback_error"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "import_confirmed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "import_confirmed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "pause_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "pause_state"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "paused_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "paused_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "release_payload",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "release_payload"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "release_interpretation_json",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "release_interpretation_json"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "client_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "client_data"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "provider_shares",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "provider_shares"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "files_json",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "files_json"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "source!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "quality_profile_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quality_profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "client_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_clients",
+            "name": "client_type"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "client_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_clients",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "watch_pattern_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "watch_matches",
+            "name": "watch_pattern_id"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "want_title?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 31,
+        "name": "want_source?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "watch_patterns",
+            "name": "source_system"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "match_score?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "watch_matches",
+            "name": "match_score"
+          }
+        }
+      },
+      {
+        "ordinal": 33,
+        "name": "quality_score?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "watch_matches",
+            "name": "quality_score"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "upgrade_until?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "watch_patterns",
+            "name": "upgrade_until"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
+        "name": "upgrade_of?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 36,
+        "name": "replaced_by?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 37,
+        "name": "repeat_latest?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 38,
+        "name": "repeat_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 39,
+        "name": "turned_down!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 40,
+        "name": "researched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      null,
+      true,
+      true,
+      true,
+      true,
+      null,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "60372d0c2a5d89141b4398072b777682a329c59c73cc72e0bceed74758e0a86e"
+}

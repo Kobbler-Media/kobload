@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads\n           SET finished_at = $2,\n               started_at = COALESCE(started_at, GREATEST($3, created_at)),\n               avg_rate_bps = $4::bigint,\n               peak_rate_bps = GREATEST(COALESCE(peak_rate_bps, 0), COALESCE($4::bigint, 0)),\n               bytes_total = COALESCE($5, bytes_total),\n               provider_shares = COALESCE($6, provider_shares)\n           WHERE id = $1 AND finished_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "445a40fb62bc992c049a96ef9b4e76fa7df03d2e0f99af7250ec9044b1221ed7"
+}

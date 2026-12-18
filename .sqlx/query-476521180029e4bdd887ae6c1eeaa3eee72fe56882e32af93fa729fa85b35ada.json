@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads\n           SET started_at = COALESCE(started_at, GREATEST($2, created_at)),\n               peak_rate_bps = GREATEST(COALESCE(peak_rate_bps, 0), $3),\n               bytes_total = COALESCE($4, bytes_total)\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "476521180029e4bdd887ae6c1eeaa3eee72fe56882e32af93fa729fa85b35ada"
+}

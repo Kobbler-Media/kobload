@@ -13,6 +13,7 @@ pub struct Holds {
 pub const fn job_phase(state: JobState) -> Option<JobPhase> {
     match state {
         JobState::Queued => Some(JobPhase::Queued),
+        JobState::Paused => Some(JobPhase::Paused),
         JobState::Downloading => Some(JobPhase::Downloading),
         JobState::Verifying => Some(JobPhase::Verifying),
         JobState::Repairing => Some(JobPhase::Repairing),
@@ -47,6 +48,7 @@ pub fn job_activity(job: &JobStatus, speed: Option<u64>, holds: Holds) -> Option
         speed_bps,
         eta_seconds,
         waiting: wait_reason(speed_bps, holds),
+        providers: Vec::new(),
     })
 }
 

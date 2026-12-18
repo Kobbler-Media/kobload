@@ -107,6 +107,7 @@ async fn create_media_type(
 struct UpdateMediaType {
     name: Option<String>,
     protocol_priority: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "crate::routes::patch::present")]
     protocol_delay_minutes: Option<Option<i32>>,
 }
 

@@ -124,6 +124,37 @@ pub async fn remember_name(
     Ok(remember(&state.pool, &want, scope, alias).await?)
 }
 
+/// "Yes, that's right" on a doubtful grab: closes the item, and remembers the words the matcher
+/// couldn't place as a name for the want, so the next release like it isn't doubted.
+pub async fn confirm(state: &AppState, id: Uuid) -> Result<Vec<LearnedAliasRow>, ActionError> {
+    let item = open_item(state, id).await?;
+    let grab = item
+        .detail
+        .grab
+        .as_ref()
+        .filter(|_| item.row.kind == ItemKind::Doubtful.as_str())
+        .ok_or(ActionError::UnknownRelease)?;
+    let alias = grab
+        .suggested_alias
+        .clone()
+        .or_else(|| (!grab.unexplained.is_empty()).then(|| grab.unexplained.join(" ")));
+    let want: Option<MediaWant> = item
+        .pattern
+        .media_want
+        .clone()
+        .and_then(|v| serde_json::from_value(v).ok());
+    let mut remembered = Vec::new();
+    if let (Some(alias), Some(want)) = (alias, want)
+        && let Some(target) = crate::learned_aliases::scope_targets(&want)
+            .into_iter()
+            .next()
+    {
+        remembered.push(remember(&state.pool, &want, target.scope, &alias).await?);
+    }
+    repo::close(&state.pool, id, "resolved").await?;
+    Ok(remembered)
+}
+
 pub async fn dismiss(state: &AppState, id: Uuid) -> Result<(), ActionError> {
     match repo::close(&state.pool, id, "dismissed").await? {
         true => Ok(()),

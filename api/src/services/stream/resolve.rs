@@ -48,6 +48,16 @@ pub async fn stream_resolve(
     ctx: &StreamResolveContext<'_>,
     request: &StreamResolveRequest,
 ) -> Result<StreamResolveResponse, StreamSearchError> {
+    let play = super::plays::begin(ctx.pool, request).await;
+    let result = resolve_any(ctx, request).await;
+    super::plays::finish(ctx.pool, play, &result).await;
+    result
+}
+
+async fn resolve_any(
+    ctx: &StreamResolveContext<'_>,
+    request: &StreamResolveRequest,
+) -> Result<StreamResolveResponse, StreamSearchError> {
     let provider_config = load_provider_config(ctx.pool, request.debrid_provider_id).await?;
 
     let provider_type =

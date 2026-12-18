@@ -327,6 +327,30 @@ pub async fn remove_transmission(
     Ok(())
 }
 
+pub async fn pause_transmission(
+    http_client: &reqwest::Client,
+    client: &DownloadClientConfig,
+    hash: &str,
+    paused: bool,
+) -> Result<(), DownloadClientError> {
+    let method = if paused {
+        "torrent-stop"
+    } else {
+        "torrent-start"
+    };
+    let payload = json!({ "method": method, "arguments": { "ids": [hash] } });
+    transmission_rpc(
+        http_client,
+        &client.base_url,
+        client.username.as_deref(),
+        client.password.as_deref(),
+        None,
+        payload,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Convert Transmission's file list to ScannedFile structs
 fn scan_transmission_files(download_dir: &str, files: &[serde_json::Value]) -> Vec<ScannedFile> {
     files

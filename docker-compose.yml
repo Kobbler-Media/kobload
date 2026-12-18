@@ -101,6 +101,7 @@ services:
       context: ./web
       additional_contexts:
         koblibs: ${KOBLIBS_DIR:-../koblibs}
+        web-v2: ./web-v2
     logging: *default-logging
     restart: unless-stopped
     ports:

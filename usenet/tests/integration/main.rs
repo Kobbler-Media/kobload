@@ -7,6 +7,7 @@ mod health;
 mod import;
 mod jobs;
 mod no_servers;
+mod pause;
 mod providers;
 mod pull;
 mod purpose;

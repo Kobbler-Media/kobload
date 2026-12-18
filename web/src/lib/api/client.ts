@@ -764,7 +764,7 @@ export interface DebridProvider {
   id: string;
   name: string;
   provider_type: string;
-  api_key: string;
+  last4: string | null;
   enabled: boolean;
   priority: number;
   created_at: string;

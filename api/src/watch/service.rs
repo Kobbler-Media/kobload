@@ -433,6 +433,21 @@ async fn dispatch_match_locked(
         let dl_id = create_download_for_match(state, pattern, release).await;
         if let Some(id) = dl_id {
             let _ = watch_repo::update_match_download_id(&state.pool, match_id, id).await;
+            crate::services::story::events::picked(
+                &state.pool,
+                id,
+                &crate::services::story::events::Picked {
+                    release: &release.title,
+                    indexer: Some(release.indexer.as_str()).filter(|i| !i.is_empty()),
+                    match_score: Some(match_score),
+                    quality_score,
+                    by: "want",
+                    session_id: None,
+                    rank: None,
+                    of: None,
+                },
+            )
+            .await;
             let cancelled = watch_repo::cancel_held_matches_for_pattern(
                 &state.pool,
                 pattern.id,

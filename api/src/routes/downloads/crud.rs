@@ -122,6 +122,30 @@ pub async fn create_download(
 
     match result {
         Ok(outcome) => {
+            let indexer = payload
+                .release
+                .as_ref()
+                .and_then(|r| r.get("indexer"))
+                .and_then(|v| v.as_str());
+            crate::services::story::events::picked(
+                &state.pool,
+                outcome.id,
+                &crate::services::story::events::Picked {
+                    release: &payload.name,
+                    indexer,
+                    match_score: None,
+                    quality_score: None,
+                    by: if payload.callback_url.is_empty() {
+                        "manual"
+                    } else {
+                        "api"
+                    },
+                    session_id: None,
+                    rank: None,
+                    of: None,
+                },
+            )
+            .await;
             // Log manual download in decision log (fire-and-forget)
             let collector =
                 crate::decision_log::DecisionCollector::new("manual", None, None, false);
@@ -148,7 +172,7 @@ pub async fn get_download(
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    match downloads_repo::get_download_detail(&state.pool, id).await {
+    match super::history::detail(&state.pool, id).await {
         Ok(Some(item)) => Json(item).into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "not found").into_response(),
         Err(err) => {
@@ -170,6 +194,10 @@ pub struct ListDownloadsQuery {
     pub status: Option<String>,
     /// Text search filter (matches against name)
     pub search: Option<String>,
+    /// now | finished | problems
+    pub view: Option<String>,
+    /// Comma-separated kinds: movie, tv, sport, book, audiobook, music, game, software, other
+    pub kind: Option<String>,
 }
 
 fn default_limit() -> i64 {
@@ -179,7 +207,7 @@ fn default_limit() -> i64 {
 /// Response for paginated download list.
 #[derive(Debug, serde::Serialize)]
 pub struct ListDownloadsResponse {
-    pub items: Vec<crate::types::DownloadListItem>,
+    pub items: Vec<crate::services::story::view::Row>,
     pub next_cursor: Option<String>,
 }
 
@@ -198,20 +226,23 @@ pub async fn list_downloads(
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
     });
-
-    let options = downloads_repo::DownloadListOptions {
+    let mut options = downloads_repo::DownloadListOptions {
         limit: query.limit,
         cursor: query.cursor,
         status: status_filter,
         search: query.search,
+        ..Default::default()
     };
+    if let Err(message) =
+        super::history::apply_filters(&mut options, query.view.as_deref(), query.kind.as_deref())
+    {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
 
-    match downloads_repo::fetch_download_list(&state.pool, options).await {
-        Ok(response) => Json(ListDownloadsResponse {
-            items: response.items,
-            next_cursor: response.next_cursor,
-        })
-        .into_response(),
+    match super::history::list(&state.pool, options).await {
+        Ok((items, next_cursor)) => {
+            Json(ListDownloadsResponse { items, next_cursor }).into_response()
+        }
         Err(err) => {
             warn!(error = %err, "Failed to list downloads");
             (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()

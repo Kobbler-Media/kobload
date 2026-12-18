@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT d.id FROM downloads d\n        WHERE d.id <> $2 AND NOT d.hidden\n          AND EXISTS (SELECT 1 FROM watch_matches m\n                      WHERE m.download_id = d.id AND m.watch_pattern_id = $1)\n        ORDER BY d.created_at DESC\n        LIMIT $3\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "10976139123a7ac89b318c9cc719d99a5793bc80f1f7a6836dc5a36a5bc58f1d"
+}

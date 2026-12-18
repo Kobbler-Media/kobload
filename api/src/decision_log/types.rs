@@ -229,9 +229,9 @@ pub struct ProviderCallDetail {
     pub duration_ms: Option<i32>,
 }
 
-/// Release evaluation in session detail response.
+/// A logged release evaluation as stored, on the raw score scale.
 #[derive(Debug, Serialize)]
-pub struct ReleaseDetail {
+pub struct ReleaseRow {
     pub id: Uuid,
     pub provider_call_id: Option<Uuid>,
     pub release_title: String,
@@ -253,6 +253,23 @@ pub struct ReleaseDetail {
     pub episode_key: Option<String>,
     pub is_best: bool,
     pub release_data: Option<serde_json::Value>,
+}
+
+/// A logged release with its scores out of 100 for display; the raw fields stay for the breakdown.
+#[derive(Debug, Serialize)]
+pub struct ReleaseDetail {
+    #[serde(flatten)]
+    pub row: ReleaseRow,
+    pub score: i32,
+    pub match_percent: Option<i32>,
+    pub score_parts: Vec<ScorePart>,
+}
+
+/// One line of how `score` was built: `match`, a quality breakdown key, or `tie_breakers`.
+#[derive(Debug, Serialize)]
+pub struct ScorePart {
+    pub key: String,
+    pub points: i32,
 }
 
 /// Export format — full session tree as a single JSON blob.

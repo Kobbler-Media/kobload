@@ -7,6 +7,7 @@ mod import;
 mod jobs;
 mod logging;
 mod metrics;
+mod pause;
 mod pull;
 mod routes;
 mod servers;
@@ -24,5 +25,8 @@ pub use pull::{ConfigPull, PullError, Pulled};
 pub use routes::router;
 pub use settings::{Settings, SettingsError};
 pub use state::{AppState, BYTE_GAP, Configured, DEFAULT_DOWNLOAD_DIR};
-pub use status::{Holds, ProviderHosts, RateWindow, engine_activity, job_activity, job_phase};
+pub use status::{
+    Holds, JobTraffic, ProviderHosts, RateWindow, engine_activity, job_activity, job_phase,
+    sample_every,
+};
 pub use watch::watch_providers;

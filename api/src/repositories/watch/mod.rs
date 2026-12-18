@@ -3,6 +3,9 @@
 mod matches;
 mod patterns;
 mod sources;
+mod wanted;
+
+pub use wanted::{remove_excluded_release, set_search_interval};
 
 // Re-export pattern types and functions
 pub use patterns::{

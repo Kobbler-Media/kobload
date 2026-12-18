@@ -204,6 +204,8 @@ impl JobHandler for MetadataExtractionHandler {
             None,
         )
         .await;
+        crate::services::story::events::files_checked(&self.pool, download_id, &enriched_files)
+            .await;
 
         // Check if the download actually contains valid content for its media kind.
         // Fake/premature releases (e.g. .exe bundles with no actual video) should be

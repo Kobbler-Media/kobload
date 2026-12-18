@@ -3,6 +3,7 @@
 mod backlog_search;
 pub(crate) mod bitmagnet_sync;
 mod cache_cleanup;
+mod debrid_account_refresh;
 mod definition_update;
 mod grab_held_match;
 pub(crate) mod hash_index_bootstrap;
@@ -26,6 +27,7 @@ pub use backlog_search::BacklogSearchHandler;
 pub use backlog_search::{SearchGates, backlog_search_pattern, get_patterns_due_for_backlog};
 pub use bitmagnet_sync::BitmagnetSyncHandler;
 pub use cache_cleanup::CacheCleanupHandler;
+pub use debrid_account_refresh::DebridAccountRefreshHandler;
 pub use definition_update::DefinitionUpdateHandler;
 pub use grab_held_match::GrabHeldMatchHandler;
 pub(crate) use grab_held_match::grab_held_match_core;

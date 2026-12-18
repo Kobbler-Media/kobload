@@ -52,7 +52,9 @@ pub struct QualityProfileCreate {
 pub struct QualityProfileUpdate {
     pub name: Option<String>,
     pub media_kind: Option<String>,
+    #[serde(default, deserialize_with = "crate::routes::patch::present")]
     pub min_resolution: Option<Option<String>>,
+    #[serde(default, deserialize_with = "crate::routes::patch::present")]
     pub max_resolution: Option<Option<String>>,
     pub preferred_sources: Option<Vec<String>>,
     pub preferred_codecs: Option<Vec<String>>,
@@ -65,6 +67,7 @@ pub struct QualityProfileUpdate {
     pub reject_remux: Option<bool>,
     pub use_trash_filters: Option<bool>,
     pub is_default: Option<bool>,
+    #[serde(default, deserialize_with = "crate::routes::patch::present")]
     pub upgrade_cutoff_score: Option<Option<f64>>,
 }
 

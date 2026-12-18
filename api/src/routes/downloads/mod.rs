@@ -1,5 +1,7 @@
 mod crud;
+mod history;
 mod lifecycle;
+mod pause;
 mod streaming;
 
 use axum::{
@@ -11,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::state::AppState;
 
 pub use crud::*;
+pub use history::get_download_story;
 pub use lifecycle::*;
+pub use pause::*;
 pub use streaming::*;
 
 #[derive(Debug, Deserialize)]
@@ -50,6 +54,7 @@ pub fn routes() -> Router<AppState> {
             get(get_download).delete(delete_download),
         )
         .route("/api/v1/downloads/{id}/events", get(get_download_events))
+        .route("/api/v1/downloads/{id}/story", get(get_download_story))
         .route("/api/v1/downloads/{id}/complete", post(complete_download))
         .route("/api/v1/downloads/{id}/imported", post(confirm_import))
         .route("/api/v1/downloads/{id}/import-failed", post(import_failed))
@@ -67,4 +72,8 @@ pub fn routes() -> Router<AppState> {
             get(download_file_by_id),
         )
         .route("/api/v1/downloads/stream", get(stream_downloads))
+        .route("/api/v1/downloads/pause", get(get_pause).post(pause_all))
+        .route("/api/v1/downloads/resume", post(resume_all))
+        .route("/api/v1/downloads/{id}/pause", post(pause_download))
+        .route("/api/v1/downloads/{id}/resume", post(resume_download))
 }

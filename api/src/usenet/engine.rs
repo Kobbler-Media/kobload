@@ -237,6 +237,20 @@ impl UsenetEngine {
         Err(error_of(resp).await)
     }
 
+    pub async fn set_job_paused(&self, id: &str, paused: bool) -> Result<JobStatus, EngineError> {
+        let action = if paused { "pause" } else { "resume" };
+        let resp = self
+            .http
+            .post(format!("{}/{id}/{action}", self.jobs_url()))
+            .bearer_auth(&self.settings.control_key)
+            .send()
+            .await?;
+        decode(resp).await.map_err(|e| match e {
+            EngineError::NotCached => EngineError::UnknownJob(id.to_string()),
+            e => e,
+        })
+    }
+
     fn jobs_url(&self) -> String {
         format!("{}/v1/jobs", self.settings.engine_url)
     }

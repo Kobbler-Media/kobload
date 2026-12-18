@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE debrid_providers\n         SET account_premium = $2, account_expires_at = $3, account_checked_at = NOW(),\n             account_error = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0338fd05697325bd2fccd6315e5886edb32e03c98873f8efc1a50c326437b13"
+}

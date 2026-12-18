@@ -50,9 +50,17 @@ impl From<EngineError> for DownloadClientError {
 }
 
 fn client_data(job: &JobStatus) -> serde_json::Value {
+    let left = job.total_bytes.saturating_sub(job.downloaded_bytes);
+    let eta_time = job.speed_bps.filter(|&s| s > 0 && left > 0).and_then(|s| {
+        let at = time::OffsetDateTime::now_utc()
+            + time::Duration::seconds(i64::try_from(left.div_ceil(s)).ok()?);
+        at.format(&time::format_description::well_known::Rfc3339)
+            .ok()
+    });
     serde_json::json!({
-        "eta_time": None::<String>,
-        "download_rate": None::<i64>,
+        "eta_time": eta_time,
+        "download_rate": job.speed_bps,
+        "providers": job.providers,
         "total_size": job.total_bytes,
         "job_id": job.id,
         "state": job.state,
@@ -170,6 +178,17 @@ impl DownloadClientHandler for UsenetHandler {
         delete_data: bool,
     ) -> Result<(), DownloadClientError> {
         Ok(self.engine()?.delete_job(external_id, delete_data).await?)
+    }
+
+    async fn set_paused(
+        &self,
+        _http_client: &reqwest::Client,
+        _client: &DownloadClientConfig,
+        external_id: &str,
+        paused: bool,
+    ) -> Result<(), DownloadClientError> {
+        self.engine()?.set_job_paused(external_id, paused).await?;
+        Ok(())
     }
 
     async fn test_connection(

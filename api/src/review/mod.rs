@@ -6,6 +6,7 @@ pub mod actions;
 mod doubtful;
 mod missed;
 mod similarity;
+pub mod spans;
 mod want;
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use crate::services::want::scoring::MatchExplanation;
 use crate::state::AppState;
 use crate::watch::Release;
 
-pub use want::want_label;
+pub use want::{due_at, want_label};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

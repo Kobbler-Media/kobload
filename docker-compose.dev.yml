@@ -101,6 +101,26 @@ services:
       - default
       - kob_dev
 
+  # The redesign beside the classic UI; same API, same sign-in (both keep the token under one key).
+  web-v2:
+    image: node:26-alpine
+    container_name: kobload-web-v2
+    working_dir: /app
+    command: ["sh", "-c", "npm install --no-audit --prefer-offline && npm run dev -- --host 0.0.0.0"]
+    environment:
+      VITE_API_PROXY_TARGET: http://api:7080
+    ports:
+      - "${KOBLOAD_WEB_V2_PORT:-5197}:5197"
+    volumes:
+      - ./web-v2:/app
+      - ${KOBLIBS_DIR:-../koblibs}:/koblibs
+      - kobload_web_v2_node_modules:/app/node_modules
+    depends_on:
+      - api
+    networks:
+      - default
+      - kob_dev
+
   bitmagnet:
     image: ghcr.io/bitmagnet-io/bitmagnet:v0.10.1
     container_name: kobload-bitmagnet
@@ -129,4 +149,5 @@ volumes:
   kobload_pg:
   kobload_api_target:
   kobload_web_node_modules:
+  kobload_web_v2_node_modules:
   kobload_definitions:

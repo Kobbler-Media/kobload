@@ -116,6 +116,12 @@ pub async fn get_api_key_id(state: &AppState, headers: &HeaderMap) -> Option<Uui
         .flatten()
 }
 
+/// What lists show of a stored secret: never the whole thing.
+pub fn last4(secret: &str) -> Option<String> {
+    let chars: Vec<char> = secret.chars().collect();
+    (!chars.is_empty()).then(|| chars[chars.len().saturating_sub(4)..].iter().collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

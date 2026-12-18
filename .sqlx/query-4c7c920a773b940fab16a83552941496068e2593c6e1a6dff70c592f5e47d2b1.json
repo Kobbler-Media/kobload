@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE stream_plays SET\n             title = $2, kind = $3, provider = $4, quality = $5, release_key = $6, file_id = $7,\n             search_id = COALESCE($8, search_id),\n             options_ranked = COALESCE($9, options_ranked),\n             options_tried = CASE WHEN $10 THEN 1 ELSE options_tried + 1 END,\n             plays = plays + CASE WHEN $10 THEN 1 ELSE 0 END,\n             played_at = CASE WHEN $10 THEN played_at || NOW() ELSE played_at END,\n             play_started_at = CASE WHEN $10 THEN NOW() ELSE play_started_at END,\n             started_in_ms = CASE WHEN $10 THEN NULL ELSE started_in_ms END,\n             outcome = 'starting', reason = NULL, updated_at = NOW()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Uuid",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c7c920a773b940fab16a83552941496068e2593c6e1a6dff70c592f5e47d2b1"
+}

@@ -21,6 +21,7 @@
   } from '#lib/stores/ui.svelte.js';
   import { showToast, getToastMessage } from '#lib/stores/toast.svelte.js';
   import { refreshReviewCount } from '#lib/stores/review.svelte.js';
+  import { followSavedLook } from '#lib/look.js';
 
   const REVIEW_COUNT_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -45,6 +46,7 @@
     try {
       const resp = await login(email, password);
       setAuthToken(resp.token);
+      void followSavedLook();
       showToast('Signed in');
       goto('/dashboard', { replace: true });
     } finally {
@@ -107,6 +109,8 @@
       await validateToken();
       if (auth.isAuthed) {
         await checkDevMode();
+        const savedTheme = await followSavedLook();
+        if (savedTheme && savedTheme !== ui.theme) setTheme(savedTheme);
       }
     }
 

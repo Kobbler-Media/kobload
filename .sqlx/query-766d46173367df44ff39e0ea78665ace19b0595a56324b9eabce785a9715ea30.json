@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO stream_plays\n             (id, fold_key, title, kind, source, provider, quality, release_key, file_id, search_id,\n              options_ranked, outcome, played_at, play_started_at)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'starting', ARRAY[NOW()], NOW())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "766d46173367df44ff39e0ea78665ace19b0595a56324b9eabce785a9715ea30"
+}

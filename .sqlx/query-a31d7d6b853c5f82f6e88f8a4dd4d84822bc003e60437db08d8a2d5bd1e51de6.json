@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT at, bytes_done, rate_bps FROM download_samples WHERE download_id = $1 ORDER BY at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "download_samples",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes_done",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "download_samples",
+            "name": "bytes_done"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "rate_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "download_samples",
+            "name": "rate_bps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a31d7d6b853c5f82f6e88f8a4dd4d84822bc003e60437db08d8a2d5bd1e51de6"
+}

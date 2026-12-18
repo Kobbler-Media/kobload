@@ -51,6 +51,78 @@ struct ServerEntry {
     enable: serde_json::Value,
 }
 
+/// A SABnzbd server as its settings page holds it, for copying into kobload. SAB only ever
+/// hands out a masked password, so the copy needs the user to type it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SabServerSettings {
+    pub name: String,
+    pub host: String,
+    pub port: i32,
+    pub tls: bool,
+    pub verify_cert: bool,
+    pub username: String,
+    pub connections: i32,
+    pub priority: i32,
+    pub retention_days: Option<i32>,
+    pub expires_on: Option<String>,
+    pub enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct SettingsReply {
+    config: AllServers,
+}
+
+#[derive(Deserialize)]
+struct AllServers {
+    #[serde(default)]
+    servers: Vec<serde_json::Value>,
+}
+
+fn settings_of(raw: &serde_json::Value) -> SabServerSettings {
+    let text = |key: &str| raw[key].as_str().unwrap_or_default().trim().to_string();
+    let num = |key: &str| number(&raw[key]);
+    let host = text("host");
+    let tls = num("ssl").unwrap_or(0) != 0;
+    let name = [text("displayname"), text("name"), host.clone()]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
+    SabServerSettings {
+        name,
+        port: num("port")
+            .map(|p| p as i32)
+            .unwrap_or(if tls { 563 } else { 119 }),
+        tls,
+        verify_cert: num("ssl_verify").unwrap_or(2) != 0,
+        username: text("username"),
+        connections: num("connections").unwrap_or(1).clamp(1, 1000) as i32,
+        priority: num("priority").unwrap_or(0).max(0) as i32,
+        retention_days: num("retention").filter(|d| *d > 0).map(|d| d as i32),
+        expires_on: Some(text("expire_date")).filter(|d| !d.is_empty()),
+        enabled: num("enable").unwrap_or(1) != 0,
+        host,
+    }
+}
+
+pub async fn server_settings(
+    http: &reqwest::Client,
+    sab: &DownloadClientConfig,
+) -> Result<Vec<SabServerSettings>, String> {
+    let reply: SettingsReply = api(http, sab, &[("mode", "get_config"), ("section", "servers")])
+        .await?
+        .json()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    Ok(reply
+        .config
+        .servers
+        .iter()
+        .map(settings_of)
+        .filter(|s| !s.host.is_empty())
+        .collect())
+}
+
 #[derive(Deserialize)]
 struct QueueReply {
     queue: Queue,

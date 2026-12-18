@@ -4,12 +4,13 @@ use std::collections::HashMap;
 use std::path::Path as StdPath;
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::{Json, Router, routing::get};
 use serde::Serialize;
 use tracing::{error, info};
 
+use crate::auth::require_auth;
 use crate::indexers::cardigann::reload_definitions;
 use crate::state::AppState;
 
@@ -52,7 +53,13 @@ struct SettingSummary {
     info_description: Option<String>,
 }
 
-async fn list_definitions(State(state): State<AppState>) -> impl IntoResponse {
+async fn list_definitions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    if require_auth(&state, &headers).await.is_err() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let mut defs: Vec<DefinitionSummary> = state
         .definitions
         .iter()
@@ -80,7 +87,7 @@ async fn list_definitions(State(state): State<AppState>) -> impl IntoResponse {
         })
         .collect();
     defs.sort_by(|a, b| a.name.cmp(&b.name));
-    Json(defs)
+    Json(defs).into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -91,9 +98,16 @@ struct TestRequest {
 
 async fn test_definition(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(name): Path<String>,
     Json(body): Json<TestRequest>,
 ) -> impl IntoResponse {
+    if require_auth(&state, &headers).await.is_err() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "unauthorized"})),
+        );
+    }
     let def = match state.definitions.get(&name) {
         Some(d) => d.value().clone(),
         None => {
@@ -115,7 +129,16 @@ async fn test_definition(
 }
 
 /// Download the latest Prowlarr/Indexers definitions from GitHub and reload the cache.
-async fn update_definitions(State(state): State<AppState>) -> impl IntoResponse {
+async fn update_definitions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if require_auth(&state, &headers).await.is_err() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"error": "unauthorized"})),
+        );
+    }
     let definitions_dir = std::env::var("CARDIGANN_DEFINITIONS_DIR")
         .unwrap_or_else(|_| "/data/definitions".to_string());
     let override_dir = std::env::var("CARDIGANN_DEFINITIONS_OVERRIDE_DIR").ok();

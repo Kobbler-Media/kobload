@@ -52,6 +52,7 @@ struct MockState {
     refused_adds: u32,
     active_limit: Option<usize>,
     served_as: HashMap<String, (String, String)>,
+    account: Option<DebridAccountStatus>,
 }
 
 /// A stateful in-memory debrid account. Every call is logged with the hash it concerns.
@@ -259,6 +260,11 @@ impl MockDebrid {
             .values()
             .filter(|t| t.hash == hash)
             .count()
+    }
+
+    /// What the account check answers; `None` refuses the key.
+    pub fn set_account(&self, account: Option<DebridAccountStatus>) {
+        self.state.lock().unwrap().account = account;
     }
 
     pub fn resolver(self: &Arc<Self>) -> Arc<dyn DebridProviderResolver> {
@@ -661,7 +667,13 @@ impl DebridProvider for MockDebrid {
         _: &reqwest::Client,
         _: &str,
     ) -> Result<DebridAccountStatus, DebridError> {
-        Err(DebridError::UnsupportedOperation)
+        self.call("account_status", String::new()).await;
+        self.state
+            .lock()
+            .unwrap()
+            .account
+            .clone()
+            .ok_or(DebridError::UnsupportedOperation)
     }
 }
 

@@ -273,7 +273,8 @@ pub async fn submit_download(
     }
 
     let (external_id, status, error, submission_error) =
-        match fetch_release_payload(&download_url, &protocol, &input.url_context).await {
+        // Boxed: inline, this future overflows the 2 MB test-thread stack in debug builds.
+        match Box::pin(fetch_unless_paused(ctx.pool, &download_url, &protocol, &input.url_context)).await {
             Ok(release_payload) => {
                 let handler = ctx
                     .download_clients
@@ -377,6 +378,8 @@ pub async fn submit_download(
             })),
         )
         .await;
+    } else if submission_error.as_deref() == Some(crate::services::pause::HELD) {
+        crate::services::pause::mark_held(ctx.pool, id).await;
     } else if let Some(ref err) = submission_error {
         log_event(
             ctx.pool,
@@ -675,6 +678,21 @@ async fn get_payload(
 enum ReleasePayload {
     Bytes(Vec<u8>),
     Url(String),
+}
+
+/// A grab made while downloads are paused waits as pending_retry until they resume.
+async fn fetch_unless_paused(
+    pool: &PgPool,
+    download_url: &str,
+    protocol: &str,
+    url_context: &DownloadUrlContext,
+) -> Result<ReleasePayload, DownloadClientError> {
+    if crate::services::pause::holds_new(pool).await {
+        return Err(DownloadClientError::Transient(
+            crate::services::pause::HELD.to_string(),
+        ));
+    }
+    fetch_release_payload(download_url, protocol, url_context).await
 }
 
 async fn fetch_release_payload(

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET preferences = preferences || $2, updated_at = NOW()\n           WHERE id = $1 RETURNING preferences",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "preferences",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "preferences"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "526f83ac79d15677fe7804f740e2f06f7a8627e7b2c96802373a4ee103722cab"
+}

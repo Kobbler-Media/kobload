@@ -355,12 +355,16 @@ async fn send_failed_callback(state: &AppState, download: &PendingDownload) {
 pub async fn poll_downloads(state: AppState) {
     loop {
         poll_once(&state).await;
-        sleep(Duration::from_secs(15)).await;
+        for _ in 0..3 {
+            sleep(Duration::from_secs(5)).await;
+            crate::services::speed::sample_engine(&state).await;
+        }
     }
 }
 
 pub async fn poll_once(state: &AppState) {
     crate::usenet::reconcile_jobs(state).await;
+    let paused = crate::services::pause::apply(state).await;
 
     let pending = downloads_repo::fetch_pending_downloads(&state.pool)
         .await
@@ -456,6 +460,9 @@ pub async fn poll_once(state: &AppState) {
             continue;
         }
 
+        if paused.contains(&download.id) {
+            continue;
+        }
         let Some(client_id) = download.download_client_id else {
             continue;
         };
@@ -511,6 +518,14 @@ pub async fn poll_once(state: &AppState) {
                 } else {
                     let _ = downloads_repo::mark_failed(&state.pool, download.id, &err.to_string())
                         .await;
+                    crate::services::speed::finish(
+                        &state.pool,
+                        download.id,
+                        true,
+                        None,
+                        time::OffsetDateTime::now_utc(),
+                    )
+                    .await;
                     log_event(
                         &state.pool,
                         download.id,
@@ -530,6 +545,13 @@ pub async fn poll_once(state: &AppState) {
             download.id,
             poll_result.error.as_deref(),
             poll_result.progress,
+        )
+        .await;
+        crate::services::speed::after_poll(
+            &state.pool,
+            download.id,
+            &download.status,
+            &poll_result,
         )
         .await;
 
@@ -759,8 +781,12 @@ async fn retry_pending_submissions(state: &AppState) {
             error!(error = %e, "failed to fetch pending retry downloads");
             Vec::new()
         });
+    let held = crate::repositories::download_pause::held(&state.pool).await;
 
     for download in pending {
+        if held.contains(&download.id) {
+            continue;
+        }
         let new_attempts = download.submission_attempts + 1;
 
         // Get download client

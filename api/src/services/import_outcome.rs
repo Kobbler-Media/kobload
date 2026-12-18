@@ -28,6 +28,7 @@ pub async fn confirm_import(state: &AppState, download_id: Uuid) -> Result<bool>
         None,
     )
     .await;
+    crate::services::story::events::upgrade_replaced(&state.pool, download_id).await;
 
     release_from_client(
         &state.pool,

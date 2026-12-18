@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auth_tokens SET revoked = TRUE WHERE user_id = $1 AND revoked = FALSE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f3c7dfd0c585b3911cf58355aeba356c3f35fcdf30462e3924478bc3a52fbc1"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE stream_plays SET\n             outcome = 'playing', reason = NULL, updated_at = NOW(),\n             release_key = COALESCE($2, release_key),\n             started_in_ms = COALESCE(\n               started_in_ms,\n               (EXTRACT(EPOCH FROM (clock_timestamp() - play_started_at)) * 1000)::BIGINT)\n           WHERE id = $1 RETURNING started_in_ms",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "started_in_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "started_in_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "842b24cb5ff67d29e6480f4b35ccdc50104584e73696212b953c24ea21a527cd"
+}

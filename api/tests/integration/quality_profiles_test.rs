@@ -257,3 +257,45 @@ async fn test_seeded_defaults_are_1080p() {
 
     server.cleanup().await;
 }
+
+#[tokio::test]
+async fn patch_clears_nullable_fields_with_null_and_keeps_them_when_absent() {
+    let server = TestServer::start().await;
+    let id = create_profile(&server, "Clearable", "movie", false).await;
+    let client = server.admin_client();
+    let path = format!("/api/v1/admin/quality-profiles/{id}");
+    let fields = ["min_resolution", "max_resolution", "upgrade_cutoff_score"];
+    let read = |profiles: Vec<Value>| {
+        let p = find_profile(&profiles, &id).clone();
+        fields.map(|f| p[f].clone())
+    };
+
+    client
+        .patch_json(
+            &path,
+            &json!({ "min_resolution": "720p", "max_resolution": "1080p", "upgrade_cutoff_score": 1.05 }),
+        )
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    let set = [json!("720p"), json!("1080p"), json!(1.05)];
+    assert_eq!(read(list_profiles(&server).await), set);
+
+    client
+        .patch_json(&path, &json!({ "name": "Renamed" }))
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(read(list_profiles(&server).await), set, "absent keeps");
+
+    client
+        .patch_json(
+            &path,
+            &json!({ "min_resolution": null, "max_resolution": null, "upgrade_cutoff_score": null }),
+        )
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(
+        read(list_profiles(&server).await),
+        [Value::Null, Value::Null, Value::Null]
+    );
+    server.cleanup().await;
+}

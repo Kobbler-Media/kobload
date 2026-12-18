@@ -11,8 +11,9 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::auth::require_auth;
-use crate::debrid::{DebridAccountStatus, DebridProviderType};
+use crate::debrid::{DebridAccountStatus, DebridProviderType, accounts};
 use crate::jobs;
+use crate::repositories::debrid_accounts::{self, AccountStatus};
 use crate::repositories::{hash_index, watch as watch_repo};
 use crate::state::AppState;
 
@@ -21,13 +22,14 @@ pub struct DebridProviderRow {
     pub id: Uuid,
     pub name: String,
     pub provider_type: String,
-    pub api_key: String,
+    pub last4: Option<String>,
     pub enabled: bool,
     pub priority: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    pub account: AccountStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,16 +111,36 @@ async fn list_providers(State(state): State<AppState>, headers: HeaderMap) -> im
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    match sqlx::query_as!(
-        DebridProviderRow,
-        "SELECT id, name, provider_type, api_key, enabled, priority, created_at, updated_at
+    match sqlx::query!(
+        "SELECT id, name, provider_type, api_key, enabled, priority, created_at, updated_at,
+                account_premium, account_expires_at, account_checked_at, account_error
          FROM debrid_providers
          ORDER BY priority DESC, name"
     )
     .fetch_all(&state.pool)
     .await
     {
-        Ok(rows) => Json(rows).into_response(),
+        Ok(rows) => Json(
+            rows.into_iter()
+                .map(|r| DebridProviderRow {
+                    id: r.id,
+                    name: r.name,
+                    provider_type: r.provider_type,
+                    last4: crate::auth::last4(&r.api_key),
+                    enabled: r.enabled,
+                    priority: r.priority,
+                    created_at: r.created_at,
+                    updated_at: r.updated_at,
+                    account: AccountStatus {
+                        premium: r.account_premium,
+                        expires_at: r.account_expires_at,
+                        checked_at: r.account_checked_at,
+                        error: r.account_error,
+                    },
+                })
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
         Err(err) => {
             warn!(error = %err, "Failed to list debrid providers");
             (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()
@@ -277,7 +299,7 @@ async fn test_provider_config(
     }
 }
 
-/// Re-test an existing saved debrid provider.
+/// Re-test an existing saved debrid provider, and keep what it says about the account.
 async fn test_provider_connection(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -287,13 +309,7 @@ async fn test_provider_connection(
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    let row = match sqlx::query!(
-        "SELECT provider_type, api_key FROM debrid_providers WHERE id = $1",
-        id
-    )
-    .fetch_optional(&state.pool)
-    .await
-    {
+    let row = match debrid_accounts::get(&state.pool, id).await {
         Ok(Some(row)) => row,
         Ok(None) => {
             return Json(TestDebridProviderResult {
@@ -314,21 +330,13 @@ async fn test_provider_connection(
         }
     };
 
-    let handler = match state.debrid_providers.get_by_str(&row.provider_type) {
-        Some(h) => h,
-        None => {
-            return Json(TestDebridProviderResult {
-                success: false,
-                message: format!("Unknown provider type: {}", row.provider_type),
-                account: None,
-            })
-            .into_response();
-        }
-    };
-
-    match handler
-        .get_account_status(&state.http_client, &row.api_key)
-        .await
+    match accounts::refresh(
+        &state.pool,
+        state.debrid_providers.as_ref(),
+        &state.http_client,
+        &row,
+    )
+    .await
     {
         Ok(status) => Json(TestDebridProviderResult {
             success: true,

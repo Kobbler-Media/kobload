@@ -15,6 +15,7 @@ use crate::repositories::review as repo;
 use crate::repositories::watch as watch_repo;
 use crate::review::Detail;
 use crate::review::actions::{self, ActionError};
+use crate::review::spans::{self, Span};
 use crate::state::AppState;
 
 type ApiError = (StatusCode, String);
@@ -27,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/review/{id}/not-it", post(not_it))
         .route("/api/v1/review/{id}/remember", post(remember))
         .route("/api/v1/review/{id}/dismiss", post(dismiss))
+        .route("/api/v1/review/{id}/confirm", post(confirm))
 }
 
 async fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -73,6 +75,7 @@ pub struct ReviewItemResponse {
     pub created_at: OffsetDateTime,
     pub detail: Detail,
     pub scopes: Vec<ScopeOption>,
+    pub spans: Vec<Span>,
 }
 
 #[derive(Debug, Serialize)]
@@ -96,9 +99,11 @@ async fn list_items(
         let Ok(detail) = serde_json::from_value::<Detail>(row.detail) else {
             continue;
         };
-        let scopes = pattern
+        let want = pattern
             .media_want
-            .and_then(|v| serde_json::from_value::<nats_jobs::MediaWant>(v).ok())
+            .and_then(|v| serde_json::from_value::<nats_jobs::MediaWant>(v).ok());
+        let spans = spans::for_item(&detail, want.as_ref());
+        let scopes = want
             .map(|want| {
                 scope_targets(&want)
                     .into_iter()
@@ -118,6 +123,7 @@ async fn list_items(
             created_at: row.created_at,
             detail,
             scopes,
+            spans,
         });
     }
     Ok(Json(ReviewList { items }))
@@ -200,4 +206,19 @@ async fn dismiss(
     authorize(&state, &headers).await?;
     actions::dismiss(&state, id).await.map_err(action_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConfirmResponse {
+    pub remembered: Vec<LearnedAliasRow>,
+}
+
+async fn confirm(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ConfirmResponse>, ApiError> {
+    authorize(&state, &headers).await?;
+    let remembered = actions::confirm(&state, id).await.map_err(action_error)?;
+    Ok(Json(ConfirmResponse { remembered }))
 }

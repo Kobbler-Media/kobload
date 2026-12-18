@@ -5,6 +5,7 @@
     createDebridProvider,
     updateDebridProvider,
     testDebridProvider,
+    testDebridProviderById,
     type DebridProvider,
     type DebridTestResult
   } from '#lib/api/client.js';
@@ -33,7 +34,7 @@
     untrack(() => ({
       name: provider?.name ?? providerDisplayNames['real_debrid'] ?? '',
       provider_type: provider?.provider_type ?? 'real_debrid',
-      api_key: provider?.api_key ?? '',
+      api_key: '',
       enabled: provider?.enabled ?? true,
       priority: provider?.priority ?? 0
     }))
@@ -46,6 +47,8 @@
   let showApiKey = $state(false);
 
   const needsApiKey = $derived(form.provider_type !== 'usenet');
+  // The server never sends a saved key back, so a blank key on an existing provider keeps it.
+  const keepsSavedKey = $derived(!!provider && !form.api_key.trim());
 
   const canClose = discardGuard(form);
   const cancel = () => {
@@ -62,7 +65,7 @@
   });
 
   const save = async () => {
-    if (!form.name.trim() || (needsApiKey && !form.api_key.trim())) {
+    if (!form.name.trim() || (needsApiKey && !keepsSavedKey && !form.api_key.trim())) {
       formError = needsApiKey ? 'Name and API key are required.' : 'Name is required.';
       return;
     }
@@ -77,7 +80,11 @@
         priority: form.priority
       };
       if (provider) {
-        await updateDebridProvider(provider.id, payload);
+        const { api_key, ...rest } = payload;
+        await updateDebridProvider(
+          provider.id,
+          needsApiKey && keepsSavedKey ? rest : { ...rest, api_key }
+        );
       } else {
         await createDebridProvider(payload);
       }
@@ -90,6 +97,21 @@
   };
 
   const test = async () => {
+    if (provider && needsApiKey && keepsSavedKey) {
+      testing = true;
+      testResult = null;
+      try {
+        testResult = await testDebridProviderById(provider.id);
+      } catch (err) {
+        testResult = {
+          success: false,
+          message: err instanceof Error ? err.message : 'Test failed'
+        };
+      } finally {
+        testing = false;
+      }
+      return;
+    }
     if (!form.provider_type || (needsApiKey && !form.api_key.trim())) {
       testResult = { success: false, message: 'Provider type and API key are required' };
       return;
@@ -155,14 +177,18 @@
               <input
                 type="text"
                 bind:value={form.api_key}
-                placeholder="Paste your API key"
+                placeholder={provider?.last4
+                  ? `Saved, ending ${provider.last4}. Paste a new one to replace it`
+                  : 'Paste your API key'}
                 autocomplete="one-time-code"
               />
             {:else}
               <input
                 type="password"
                 bind:value={form.api_key}
-                placeholder="Paste your API key"
+                placeholder={provider?.last4
+                  ? `Saved, ending ${provider.last4}. Paste a new one to replace it`
+                  : 'Paste your API key'}
                 autocomplete="one-time-code"
               />
             {/if}
@@ -217,7 +243,9 @@
       class="btn compact alt"
       type="button"
       onclick={test}
-      disabled={testing || !form.provider_type || (needsApiKey && !form.api_key.trim())}
+      disabled={testing ||
+        !form.provider_type ||
+        (needsApiKey && !keepsSavedKey && !form.api_key.trim())}
     >
       {testing ? 'Testing...' : 'Test Connection'}
     </button>

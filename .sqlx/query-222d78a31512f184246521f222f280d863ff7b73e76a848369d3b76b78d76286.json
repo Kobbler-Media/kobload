@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT minute, bytes, active_seconds, peak_rate_bps FROM throughput_minutes WHERE minute >= $1 ORDER BY minute",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "minute",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "throughput_minutes",
+            "name": "minute"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "throughput_minutes",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "active_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "throughput_minutes",
+            "name": "active_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "peak_rate_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "throughput_minutes",
+            "name": "peak_rate_bps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "222d78a31512f184246521f222f280d863ff7b73e76a848369d3b76b78d76286"
+}

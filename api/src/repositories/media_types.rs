@@ -113,13 +113,14 @@ where
         UPDATE media_type_config SET
             name = COALESCE($2, name),
             protocol_priority = COALESCE($3, protocol_priority),
-            protocol_delay_minutes = COALESCE($4, protocol_delay_minutes),
+            protocol_delay_minutes = CASE WHEN $4 THEN $5 ELSE protocol_delay_minutes END,
             updated_at = NOW()
         WHERE id = $1
         "#,
         id,
         input.name as Option<String>,
         input.protocol_priority.as_deref() as Option<&[String]>,
+        input.protocol_delay_minutes.is_some(),
         input.protocol_delay_minutes.flatten() as Option<i32>,
     )
     .execute(exec)

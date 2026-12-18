@@ -41,22 +41,31 @@ pub async fn add(
         category = status.category,
         "job added"
     );
-    Ok(Json(wire(status)))
+    Ok(Json(wire(&state, status)))
 }
 
 pub async fn list(State(state): State<AppState>) -> Json<Vec<JobStatus>> {
-    Json(state.engine.jobs().into_iter().map(wire).collect())
+    crate::status::sample(&state);
+    Json(
+        state
+            .engine
+            .jobs()
+            .into_iter()
+            .map(|j| wire(&state, j))
+            .collect(),
+    )
 }
 
 pub async fn get(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<JobStatus>, ApiError> {
+    crate::status::sample(&state);
     let status = state
         .engine
         .job(&id)
         .ok_or(kob_usenet::Error::UnknownJob(id))?;
-    Ok(Json(wire(status)))
+    Ok(Json(wire(&state, status)))
 }
 
 #[derive(Deserialize)]
@@ -87,6 +96,7 @@ const fn wire_state(state: kob_usenet::JobState) -> JobState {
     use kob_usenet::JobState as S;
     match state {
         S::Queued => JobState::Queued,
+        S::Paused => JobState::Paused,
         S::Downloading => JobState::Downloading,
         S::Verifying => JobState::Verifying,
         S::Repairing => JobState::Repairing,
@@ -96,10 +106,21 @@ const fn wire_state(state: kob_usenet::JobState) -> JobState {
     }
 }
 
-fn wire(status: kob_usenet::JobStatus) -> JobStatus {
+pub(crate) fn wire(app: &AppState, status: kob_usenet::JobStatus) -> JobStatus {
     let progress = status.progress();
     let state = wire_state(status.state);
+    let rates = app
+        .rates
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let speed_bps = (state == JobState::Downloading)
+        .then(|| rates.job_speed(&status.id))
+        .flatten();
+    let providers = rates.job_providers(&status.id, &app.hosts);
+    drop(rates);
     JobStatus {
+        speed_bps,
+        providers,
         storage: (state == JobState::Completed).then(|| status.path.to_string_lossy().into_owned()),
         id: status.id,
         name: status.name,

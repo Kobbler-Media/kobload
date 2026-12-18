@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(jsonb_agg(to_jsonb(e) ORDER BY e.created_at DESC), '[]'::jsonb) AS \"rows!\"\n           FROM (SELECT id, download_id, event_type, message, details, created_at\n                 FROM download_events ORDER BY created_at DESC LIMIT $1) e",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rows!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "41d9bd892f47b93b8d96c1be692841a64677b0d3928e83db83cc49cfecf49612"
+}

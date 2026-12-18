@@ -11,12 +11,12 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 use crate::jobs::handlers::{
-    BacklogSearchHandler, BitmagnetSyncHandler, CacheCleanupHandler, DefinitionUpdateHandler,
-    GrabHeldMatchHandler, HashIndexBootstrapHandler, HashIndexImportHandler, IndexerSyncHandler,
-    JobCleanupHandler, MetadataExtractionHandler, RefreshIndexerCapsHandler, ReviewQueueHandler,
-    SearchPatternNowHandler, SearchRequestHandler, TrashFilterSyncHandler, UpgradeCleanupHandler,
-    WantRequestHandler, WatchDirectoryNotifyHandler, WatchDirectoryScanCheckHandler,
-    WatchDirectoryScanHandler, WatchPatternDeleteHandler,
+    BacklogSearchHandler, BitmagnetSyncHandler, CacheCleanupHandler, DebridAccountRefreshHandler,
+    DefinitionUpdateHandler, GrabHeldMatchHandler, HashIndexBootstrapHandler,
+    HashIndexImportHandler, IndexerSyncHandler, JobCleanupHandler, MetadataExtractionHandler,
+    RefreshIndexerCapsHandler, ReviewQueueHandler, SearchPatternNowHandler, SearchRequestHandler,
+    TrashFilterSyncHandler, UpgradeCleanupHandler, WantRequestHandler, WatchDirectoryNotifyHandler,
+    WatchDirectoryScanCheckHandler, WatchDirectoryScanHandler, WatchPatternDeleteHandler,
 };
 use crate::jobs::worker::JobHandler;
 
@@ -180,6 +180,11 @@ pub async fn start_nats_worker(
         state.pool.clone(),
         state.http_client.clone(),
     )));
+    worker.register_handler(HandlerAdapter::new(DebridAccountRefreshHandler::new(
+        state.pool.clone(),
+        state.http_client.clone(),
+        state.debrid_providers.clone(),
+    )));
 
     // Watch directory handlers
     worker.register_handler(HandlerAdapter::new(WatchDirectoryScanCheckHandler::new(
@@ -284,6 +289,16 @@ pub async fn start_scheduler(nats: NatsClient, shutdown_rx: watch::Receiver<bool
         "refresh_indexer_caps",
         std::time::Duration::from_secs(24 * 3600), // daily
     ));
+
+    scheduler.register(
+        ScheduledJob::new(
+            "debrid-account-refresh",
+            "kobload",
+            "debrid_account_refresh",
+            std::time::Duration::from_secs(24 * 3600),
+        )
+        .run_immediately(),
+    );
 
     // Job cleanup hourly — reset orphaned running jobs, delete old records
     scheduler.register(

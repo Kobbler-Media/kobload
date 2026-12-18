@@ -105,6 +105,7 @@ async fn stream_outcome_handler(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     log_playback(&state, &report).await;
+    crate::services::stream::plays::reported(&state.pool, &report).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

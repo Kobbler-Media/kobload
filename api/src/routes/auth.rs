@@ -63,7 +63,8 @@ pub struct UpdateUserResponse {
 pub struct ApiKeySummary {
     id: Uuid,
     name: String,
-    key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last4: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     last_used_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
@@ -88,8 +89,15 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/admin/users", get(list_users).post(create_user))
         .route(
             "/api/v1/admin/users/{id}",
-            axum::routing::patch(update_user),
+            axum::routing::patch(update_user).delete(delete_user),
         )
+        .route("/api/v1/admin/me", get(me))
+        .route(
+            "/api/v1/admin/me/preferences",
+            axum::routing::put(update_preferences),
+        )
+        .route("/api/v1/admin/logout", post(logout))
+        .route("/api/v1/admin/logout-everywhere", post(logout_everywhere))
         .route(
             "/api/v1/admin/api-keys",
             get(list_api_keys).post(create_api_key),
@@ -277,6 +285,187 @@ async fn update_user(
     .into_response()
 }
 
+fn bearer(headers: &HeaderMap) -> &str {
+    headers
+        .get("authorization")
+        .and_then(|val| val.to_str().ok())
+        .and_then(|auth| auth.strip_prefix("Bearer "))
+        .map(str::trim)
+        .unwrap_or("")
+}
+
+/// The signed-in person's session, or the response to send instead. API keys have no person.
+async fn session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<auth_repo::Session, axum::response::Response> {
+    if require_auth(state, headers).await.is_err() {
+        return Err(StatusCode::UNAUTHORIZED.into_response());
+    }
+    match auth_repo::session_by_token(&state.pool, bearer(headers)).await {
+        Ok(Some(session)) => Ok(session),
+        Ok(None) => Err((
+            StatusCode::NOT_FOUND,
+            "this token is an API key, not a signed-in person",
+        )
+            .into_response()),
+        Err(err) => {
+            warn!(error = %err, "Failed to look up session");
+            Err((StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response())
+        }
+    }
+}
+
+fn with_default_ui(mut preferences: serde_json::Value) -> serde_json::Value {
+    if let Some(map) = preferences.as_object_mut() {
+        map.entry("ui").or_insert_with(|| "classic".into());
+    }
+    preferences
+}
+
+#[derive(Debug, Serialize)]
+struct Me {
+    id: Uuid,
+    email: String,
+    preferences: serde_json::Value,
+}
+
+async fn me(State(state): State<AppState>, headers: HeaderMap) -> axum::response::Response {
+    let session = match session(&state, &headers).await {
+        Ok(session) => session,
+        Err(resp) => return resp,
+    };
+    match auth_repo::get_user_profile(&state.pool, session.user_id).await {
+        Ok(Some(user)) => Json(Me {
+            id: user.id,
+            email: user.email,
+            preferences: with_default_ui(user.preferences),
+        })
+        .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "user not found").into_response(),
+        Err(err) => {
+            warn!(error = %err, "Failed to load user");
+            (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreferenceChanges {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ui: Option<UiChoice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme: Option<Theme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advanced: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum UiChoice {
+    Classic,
+    V2,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Theme {
+    Dark,
+    Light,
+}
+
+async fn update_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    let session = match session(&state, &headers).await {
+        Ok(session) => session,
+        Err(resp) => return resp,
+    };
+    let changes: PreferenceChanges = match serde_json::from_slice(&body) {
+        Ok(changes) => changes,
+        Err(err) => return (StatusCode::BAD_REQUEST, err.to_string()).into_response(),
+    };
+    let changes = serde_json::to_value(&changes).unwrap_or_default();
+    match auth_repo::merge_user_preferences(&state.pool, session.user_id, &changes).await {
+        Ok(Some(preferences)) => Json(serde_json::json!({
+            "preferences": with_default_ui(preferences)
+        }))
+        .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "user not found").into_response(),
+        Err(err) => {
+            warn!(error = %err, "Failed to save preferences");
+            (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()
+        }
+    }
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> axum::response::Response {
+    let session = match session(&state, &headers).await {
+        Ok(session) => session,
+        Err(resp) => return resp,
+    };
+    match auth_repo::revoke_auth_token(&state.pool, session.token_id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => {
+            warn!(error = %err, "Failed to revoke session");
+            (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()
+        }
+    }
+}
+
+async fn logout_everywhere(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
+    let session = match session(&state, &headers).await {
+        Ok(session) => session,
+        Err(resp) => return resp,
+    };
+    match auth_repo::revoke_user_tokens(&state.pool, session.user_id).await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => {
+            warn!(error = %err, "Failed to revoke sessions");
+            (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()
+        }
+    }
+}
+
+async fn delete_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(user_id): Path<Uuid>,
+) -> axum::response::Response {
+    if require_auth(&state, &headers).await.is_err() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match auth_repo::session_by_token(&state.pool, bearer(&headers)).await {
+        Ok(Some(session)) if session.user_id == user_id => {
+            return (StatusCode::CONFLICT, "you can't delete yourself").into_response();
+        }
+        Ok(_) => {}
+        Err(err) => {
+            warn!(error = %err, "Failed to look up session");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response();
+        }
+    }
+    match auth_repo::delete_user(&state.pool, user_id).await {
+        Ok(auth_repo::UserDeletion::Deleted) => StatusCode::NO_CONTENT.into_response(),
+        Ok(auth_repo::UserDeletion::NotFound) => {
+            (StatusCode::NOT_FOUND, "user not found").into_response()
+        }
+        Ok(auth_repo::UserDeletion::LastUser) => {
+            (StatusCode::CONFLICT, "the last person can't be deleted").into_response()
+        }
+        Err(err) => {
+            warn!(error = %err, "Failed to delete user");
+            (StatusCode::INTERNAL_SERVER_ERROR, "database error").into_response()
+        }
+    }
+}
+
 async fn list_api_keys(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     if require_auth(&state, &headers).await.is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -289,7 +478,7 @@ async fn list_api_keys(State(state): State<AppState>, headers: HeaderMap) -> imp
                 .map(|k| ApiKeySummary {
                     id: k.id,
                     name: k.name,
-                    key: k.key,
+                    last4: k.key.as_deref().and_then(crate::auth::last4),
                     last_used_at: k.last_used_at,
                     created_at: k.created_at,
                     revoked: k.revoked,

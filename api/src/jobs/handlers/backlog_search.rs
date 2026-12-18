@@ -756,7 +756,7 @@ pub async fn backlog_search_pattern(
                 // Early exit only when quality meets upgrade cutoff (target quality).
                 // Without this, a DVDRip stops the cascade when user wants 1080p.
                 match profile_for_check.and_then(|p| p.upgrade_cutoff_score) {
-                    Some(cutoff) => quality.score >= cutoff / 100.0,
+                    Some(cutoff) => quality.score >= cutoff,
                     None => true,
                 }
             })

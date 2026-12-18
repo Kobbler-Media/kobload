@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH m AS (\n            INSERT INTO throughput_minutes (minute, bytes, active_seconds, peak_rate_bps)\n            VALUES (date_trunc('minute', $1::timestamptz), $2, $3, $4)\n            ON CONFLICT (minute) DO UPDATE\n                SET bytes = throughput_minutes.bytes + EXCLUDED.bytes,\n                    active_seconds = LEAST(60, throughput_minutes.active_seconds + EXCLUDED.active_seconds),\n                    peak_rate_bps = GREATEST(throughput_minutes.peak_rate_bps, EXCLUDED.peak_rate_bps)\n        )\n        INSERT INTO throughput_days (day, bytes, active_seconds)\n        VALUES (($1::timestamptz AT TIME ZONE 'UTC')::date, $2, $3)\n        ON CONFLICT (day) DO UPDATE\n            SET bytes = throughput_days.bytes + EXCLUDED.bytes,\n                active_seconds = throughput_days.active_seconds + EXCLUDED.active_seconds\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d417e4883ec2d68e3dde1ef84adab9d68408367ebe9cd43742712f7be944e54f"
+}

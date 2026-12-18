@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -69,6 +69,8 @@ async fn add(
         storage: None,
         error: None,
         failure: None,
+        speed_bps: None,
+        providers: Vec::new(),
     };
     engine
         .jobs
@@ -121,6 +123,40 @@ async fn engine_status(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(engine.status_reply.lock().unwrap().clone()).into_response()
+}
+
+async fn set_paused(
+    engine: &EngineJobs,
+    headers: &HeaderMap,
+    id: &str,
+    state: JobState,
+) -> axum::response::Response {
+    if !engine.authorized(headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match engine.jobs.lock().unwrap().get_mut(id) {
+        Some(job) => {
+            job.state = state;
+            Json(job.clone()).into_response()
+        }
+        None => unknown_job(),
+    }
+}
+
+async fn pause(
+    State(engine): State<Arc<EngineJobs>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> axum::response::Response {
+    set_paused(&engine, &headers, &id, JobState::Paused).await
+}
+
+async fn resume(
+    State(engine): State<Arc<EngineJobs>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> axum::response::Response {
+    set_paused(&engine, &headers, &id, JobState::Queued).await
 }
 
 fn unknown_job() -> axum::response::Response {
@@ -189,6 +225,8 @@ impl EngineFixture {
         let app = Router::new()
             .route("/v1/jobs", get(list).post(add))
             .route("/v1/jobs/{id}", get(status).delete(delete))
+            .route("/v1/jobs/{id}/pause", post(pause))
+            .route("/v1/jobs/{id}/resume", post(resume))
             .route("/v1/status", get(engine_status))
             .route("/healthz", get(|| async { "ok" }))
             .with_state(engine.clone());
@@ -356,6 +394,8 @@ impl EngineFixture {
                 storage: None,
                 error: None,
                 failure: None,
+                speed_bps: None,
+                providers: Vec::new(),
             },
         );
     }

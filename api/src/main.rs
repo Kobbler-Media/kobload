@@ -72,14 +72,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api_key = std::env::var("KOBLOAD_API_KEY").ok();
     let admin_email =
         std::env::var("ADMIN_EMAIL").unwrap_or_else(|_| "admin@localhost".to_string());
-    let admin_password = std::env::var("ADMIN_PASSWORD").ok().and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    });
+    // Check ADMIN_PASSWORD first, fall back to DEV_ADMIN_PASSWORD for dev env consistency
+    let admin_password = std::env::var("ADMIN_PASSWORD")
+        .or_else(|_| std::env::var("DEV_ADMIN_PASSWORD"))
+        .ok()
+        .and_then(|value| {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        });
     let public_base_url =
         std::env::var("KOBLOAD_PUBLIC_URL").unwrap_or_else(|_| "http://localhost:7080".to_string());
     // Archive tool paths (for extracting rar/7z files)
@@ -130,7 +134,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let _ = startup::bootstrap_admin(&pool, &admin_email, admin_password).await?;
+    startup::bootstrap_admin(&pool, &admin_email, admin_password).await?;
     startup::ensure_default_media_types(&pool).await?;
     startup::ensure_default_quality_profiles(&pool).await?;
 
@@ -325,6 +329,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/health", get(health))
         .merge(routes::admin::routes())
         .merge(routes::auth::routes())
+        .merge(routes::catalog::routes())
+        .merge(routes::connect::routes())
+        .merge(routes::diagnostics::routes())
+        .merge(routes::health::routes())
+        .merge(routes::settings_summary::routes())
         .merge(routes::config::routes())
         .merge(routes::dashboard::routes())
         .merge(routes::decision_logs::routes())
@@ -332,6 +341,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::debrid::routes())
         .merge(routes::download_clients::routes())
         .merge(routes::downloads::routes())
+        .merge(routes::overview::routes())
         .merge(routes::filesystem::routes())
         .merge(routes::indexer_category_mappings::routes())
         .merge(routes::indexer_rss_cache::routes())
@@ -345,6 +355,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::search_download::routes())
         .merge(routes::stream::routes())
         .merge(routes::stream_attempts::routes())
+        .merge(routes::stream_plays::routes())
         .merge(routes::want::routes())
         .merge(routes::watch::routes())
         .merge(routes::watch_directories::routes())

@@ -236,7 +236,12 @@ impl DownloadClientHandler for DebridHandler {
                     } else {
                         0.5
                     };
-                    Ok(PollResult::downloading(Some(progress)))
+                    let mut result = PollResult::downloading(Some(progress));
+                    result.client_data = Some(serde_json::json!({
+                        "downloaded_bytes": completed_bytes,
+                        "total_size": total_bytes,
+                    }));
+                    Ok(result)
                 }
                 DebridDownloadProgress::Completed { files } => {
                     let files = files.clone();

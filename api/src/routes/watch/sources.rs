@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::require_auth;
+use crate::indexers::newznab::fetch_caps;
 use crate::indexers::{IndexerContext, IndexerSearchRequest};
 use crate::jobs::{self, JobContext};
 use crate::newznab::{
@@ -80,19 +81,7 @@ pub(super) async fn create_indexer_source(
         });
     }
 
-    // Auto-fetch caps for newznab/torznab sources
-    if handler_type == "newznab" || handler_type == "torznab" {
-        let _ = jobs::enqueue_optional(
-            &state.pool,
-            &state.nats.publisher,
-            "refresh_indexer_caps",
-            serde_json::json!({}),
-            JobContext::new("Refresh indexer capabilities"),
-        )
-        .await;
-    }
-
-    let source = watch_repo::get_indexer_source_by_id(&state.pool, id)
+    let mut source = watch_repo::get_indexer_source_by_id(&state.pool, id)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or_else(|| {
@@ -101,6 +90,31 @@ pub(super) async fn create_indexer_source(
                 "Source not found after creation".to_string(),
             )
         })?;
+
+    // Searches are shaped by caps, so a new site learns them now rather than at the next daily
+    // refresh. A site that doesn't answer yet is left for that refresh.
+    if handler_type == "newznab" || handler_type == "torznab" {
+        let fetched = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            fetch_caps(&state.http_client, &source),
+        )
+        .await;
+        match fetched {
+            Ok(Ok(caps)) => {
+                let caps_json = serde_json::to_value(&caps)
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                watch_repo::update_indexer_caps(&state.pool, id, &caps_json)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                source.capabilities = Some(caps_json);
+                source.caps_fetched_at = Some(time::OffsetDateTime::now_utc());
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(source = %source.name, error = %e, "Could not fetch caps for a new source");
+            }
+            Err(_) => tracing::warn!(source = %source.name, "Caps for a new source took too long"),
+        }
+    }
 
     Ok(Json(source.into()))
 }

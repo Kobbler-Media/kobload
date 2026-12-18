@@ -1,0 +1,259 @@
+{
+  "$comment": "Newznab indexes kobload knows. prefill holds API addresses confirmed from the site's own caps answer and Prowlarr's built-in presets (checked 2026-12-18). Daily limits are only listed where the site publishes them; otherwise kobload reads them from the site's own apilimits answer when it checks the key. Unconfirmed facts sit in unverified with verify: true and never reach the UI.",
+  "entries": [
+    {
+      "id": "nzbgeek",
+      "name": "NZBgeek",
+      "blurb": "A large general index. Limits depend on your membership.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://api.nzbgeek.info"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "api_key_location": "not public"
+      },
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://api.nzbgeek.info/api?t=caps"
+      ]
+    },
+    {
+      "id": "nzbfinder",
+      "name": "NZBFinder",
+      "blurb": "Basic allows 5,000 searches a day, Pro 20,000, Elite unlimited.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://nzbfinder.ws"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, your API key is on your profile page.",
+          "help_url": "https://nzbfinder.ws/profile"
+        }
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://nzbfinder.ws/llms.txt"
+      ]
+    },
+    {
+      "id": "drunkenslug",
+      "name": "DrunkenSlug",
+      "blurb": "A general index. Registration is usually by invite.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://drunkenslug.com"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "api_daily_free": "25 to 100 (third-party, conflicting)"
+      },
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://drunkenslug.com/api?t=caps"
+      ]
+    },
+    {
+      "id": "althub",
+      "name": "altHUB",
+      "blurb": "Free to start; paid plans raise the daily limits.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://api.althub.co.za"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "api_daily_free": 100
+      },
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://althub.co.za/",
+        "https://api.althub.co.za/api?t=caps"
+      ]
+    },
+    {
+      "id": "abnzb",
+      "name": "abNZB",
+      "blurb": "A general index. Limits depend on your membership.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://abnzb.com"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "api_daily_free": 10
+      },
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://abnzb.com/api?t=caps"
+      ]
+    },
+    {
+      "id": "nzbplanet",
+      "name": "NZBPlanet",
+      "blurb": "Free to browse; downloading needs a paid membership.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://api.nzbplanet.net"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://nzbplanet.net/register"
+      ]
+    },
+    {
+      "id": "dognzb",
+      "name": "DOGnzb",
+      "blurb": "A long-running general index. Limits depend on your membership.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://api.dognzb.cr"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://api.dognzb.cr/api?t=caps"
+      ]
+    },
+    {
+      "id": "ninjacentral",
+      "name": "NinjaCentral",
+      "blurb": "A general index. Registration is closed to new members.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://ninjacentral.co.za"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://ninjacentral.co.za/"
+      ]
+    },
+    {
+      "id": "nzblife",
+      "name": "NZB.life",
+      "blurb": "Formerly nzb.su; old accounts and keys carry over. Searching and downloading need VIP.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://api.nzb.life"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://nzb.su",
+        "https://www.nzb.life/register"
+      ]
+    },
+    {
+      "id": "tabularasa",
+      "name": "Tabula Rasa",
+      "blurb": "A general index. Registration is closed to new members.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://www.tabula-rasa.pw/api/v1/api"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://www.tabula-rasa.pw/register"
+      ]
+    },
+    {
+      "id": "miatrix",
+      "name": "Miatrix",
+      "blurb": "A general index with VIP and lifetime memberships.",
+      "prefill": {
+        "handler_type": "newznab",
+        "base_url": "https://www.miatrix.com"
+      },
+      "needs": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "help": "Signed in, newznab sites show your API key on your profile or account page."
+        }
+      ],
+      "verify": true,
+      "unverified": {
+        "api_daily_vip": 1000
+      },
+      "sources": [
+        "https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/NzbDrone.Core/Indexers/Definitions/Newznab/Newznab.cs",
+        "https://www.miatrix.com/"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads SET pause_state = NULL WHERE pause_state = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d1afa5687a68ed0129488e5d7da1e020bae0d783c0f038ada65174e4132b4eb8"
+}

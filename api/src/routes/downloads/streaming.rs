@@ -254,9 +254,7 @@ pub async fn stream_downloads(
     // Fetch initial snapshot (recent downloads for SSE), filtered by API key if applicable
     let options = downloads_repo::DownloadListOptions {
         limit: 100, // Reasonable limit for SSE snapshot
-        cursor: None,
-        status: None,
-        search: None,
+        ..Default::default()
     };
     let initial_downloads = match downloads_repo::fetch_download_list(&state.pool, options).await {
         Ok(response) => {

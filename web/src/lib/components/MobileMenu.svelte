@@ -32,6 +32,7 @@
     webhooks: ['hooks', 'notifications', 'callbacks', 'events'],
     'watch directories': ['watch', 'folder', 'directory', 'scan', 'monitor'],
     'system health': ['status', 'health', 'indexers', 'errors'],
+    'look and feel': ['interface', 'theme', 'dark', 'light', 'new look', 'appearance', 'v2'],
     'koblem (llm)': ['llm', 'ai', 'review', 'koblem', 'local model'],
     'dev tools': ['development', 'debug', 'snapshot'],
     patterns: ['watch', 'wanted', 'monitor'],
@@ -196,6 +197,11 @@
       href: '/settings/watch-directories',
       label: 'Watch Directories',
       icon: 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'
+    },
+    {
+      href: '/settings/interface',
+      label: 'Look and Feel',
+      icon: 'M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z'
     },
     {
       href: '/settings/health',

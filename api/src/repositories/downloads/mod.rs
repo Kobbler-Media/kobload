@@ -1,9 +1,12 @@
 //! Downloads repository: downloads table, lifecycle, polling state.
 
 mod crud;
+pub mod history;
 mod lifecycle;
 mod polling;
 mod reconcile;
+pub mod story;
+pub mod throughput;
 
 use time::OffsetDateTime;
 use uuid::Uuid;

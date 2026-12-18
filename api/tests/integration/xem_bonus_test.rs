@@ -121,9 +121,9 @@ async fn backlog_search_logs_the_quality_breakdown_it_scored() {
     let grabbed = detail
         .releases
         .iter()
-        .find(|r| r.release_guid.as_deref() == Some(ABSOLUTE_GUID))
+        .find(|r| r.row.release_guid.as_deref() == Some(ABSOLUTE_GUID))
         .expect("grabbed release logged");
-    assert!(grabbed.quality_score_breakdown.is_some());
+    assert!(grabbed.row.quality_score_breakdown.is_some());
     tv.server.cleanup().await;
 }
 

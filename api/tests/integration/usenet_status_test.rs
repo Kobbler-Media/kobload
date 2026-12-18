@@ -18,6 +18,10 @@ async fn admin_status(fx: &EngineFixture) -> Value {
 
 fn engine_reply() -> Value {
     json!({
+        "started_at": 1_765_000_000,
+        "traffic": [{ "server_id": "a", "host": "news.host.test", "download_bytes": 10,
+                      "stream_bytes": 20, "background_bytes": 0,
+                      "quota_used_bytes": 30 }],
         "activity": { "kind": "provider_failing", "host": "news.host.test" },
         "speed_bps": 1048576,
         "password": "hunter2-leaked",
@@ -32,7 +36,8 @@ fn engine_reply() -> Value {
         }],
         "streams": [{
             "id": 1, "name": "Feature.mkv", "kind": "caching_ahead", "position_percent": 42,
-            "speed_bps": 2048, "url": "http://engine.test/stream/token-leaked"
+            "speed_bps": 2048, "release_key": "rk", "output": 0, "sent_bytes": 4096,
+            "url": "http://engine.test/stream/token-leaked"
         }]
     })
 }

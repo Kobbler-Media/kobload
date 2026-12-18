@@ -8,27 +8,24 @@ use crate::repositories::{
     auth as auth_repo, media_types as media_types_repo, quality_profiles as quality_repo,
 };
 
-/// Creates the first admin when there are no users. Returns the password only when it had to
-/// generate one, so a password someone chose never reaches the log.
 pub async fn bootstrap_admin(
     pool: &PgPool,
     email: &str,
     password: Option<String>,
-) -> Result<Option<String>, sqlx::Error> {
+) -> Result<(), sqlx::Error> {
     let existing = auth_repo::user_count(pool).await.map_err(|e| match e {
         crate::repositories::RepositoryError::Database(e) => e,
         _ => sqlx::Error::RowNotFound,
     })?;
     if existing > 0 {
-        return Ok(None);
+        return Ok(());
     }
 
-    let generated = password.is_none().then(|| {
+    let password = password.unwrap_or_else(|| {
         let mut raw = [0u8; 18];
         rand::rng().fill(&mut raw[..]);
         general_purpose::URL_SAFE_NO_PAD.encode(raw)
     });
-    let password = password.or_else(|| generated.clone()).unwrap_or_default();
 
     let password_hash =
         hash_password(&password).map_err(|_| sqlx::Error::Protocol("password hash".into()))?;
@@ -40,11 +37,11 @@ pub async fn bootstrap_admin(
             _ => sqlx::Error::RowNotFound,
         })?;
 
-    match &generated {
-        Some(p) => info!("Kobload admin created: email={email} password={p}"),
-        None => info!("Kobload admin created: email={email}"),
-    }
-    Ok(generated)
+    info!(
+        "Kobload admin created: email={} password={}",
+        email, password
+    );
+    Ok(())
 }
 
 // Gap-fill each default rather than bailing when the table is non-empty: a
@@ -151,7 +148,7 @@ const QUALITY_PRESETS: &[QualityPreset] = &[
         reject_hardcoded_subs: true,
         use_trash_filters: true,
         reject_remux: true,
-        upgrade_cutoff_score: Some(55.0),
+        upgrade_cutoff_score: Some(0.55),
     },
     QualityPreset {
         name: "TV - 1080p",
@@ -168,7 +165,7 @@ const QUALITY_PRESETS: &[QualityPreset] = &[
         reject_hardcoded_subs: true,
         use_trash_filters: true,
         reject_remux: true,
-        upgrade_cutoff_score: Some(70.0),
+        upgrade_cutoff_score: Some(0.70),
     },
     QualityPreset {
         name: "TV - 4K",
@@ -185,7 +182,7 @@ const QUALITY_PRESETS: &[QualityPreset] = &[
         reject_hardcoded_subs: true,
         use_trash_filters: true,
         reject_remux: false,
-        upgrade_cutoff_score: Some(85.0),
+        upgrade_cutoff_score: Some(0.85),
     },
     QualityPreset {
         name: "TV - Remux",
@@ -236,7 +233,7 @@ const QUALITY_PRESETS: &[QualityPreset] = &[
         reject_hardcoded_subs: true,
         use_trash_filters: true,
         reject_remux: true,
-        upgrade_cutoff_score: Some(55.0),
+        upgrade_cutoff_score: Some(0.55),
     },
     QualityPreset {
         name: "Movies - 1080p",
@@ -253,7 +250,7 @@ const QUALITY_PRESETS: &[QualityPreset] = &[
         reject_hardcoded_subs: true,
         use_trash_filters: true,
         reject_remux: true,
-        upgrade_cutoff_score: Some(70.0),
+        upgrade_cutoff_score: Some(0.70),
     },
     QualityPreset {
         name: "Movies - 4K",
@@ -270,7 +267,7 @@ const QUALITY_PRESETS: &[QualityPreset] = &[
         reject_hardcoded_subs: true,
         use_trash_filters: true,
         reject_remux: false,
-        upgrade_cutoff_score: Some(85.0),
+        upgrade_cutoff_score: Some(0.85),
     },
     QualityPreset {
         name: "Movies - Remux",

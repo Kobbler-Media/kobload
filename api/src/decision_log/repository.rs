@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::types::{
-    FlushPayload, ProviderCallDetail, ReleaseDetail, SessionDetail, SessionExport, SessionListItem,
+    FlushPayload, ProviderCallDetail, ReleaseRow, SessionDetail, SessionExport, SessionListItem,
 };
 
 /// Flush a complete session (with provider calls and releases) in one transaction.
@@ -296,7 +296,7 @@ pub async fn get_session_detail(
     .await?;
 
     let releases = sqlx::query_as!(
-        ReleaseDetail,
+        ReleaseRow,
         r#"
         SELECT
             id,
@@ -348,7 +348,7 @@ pub async fn get_session_detail(
         source_name: s.source_name,
         pattern_metadata: s.pattern_metadata,
         provider_calls,
-        releases,
+        releases: releases.into_iter().map(Into::into).collect(),
     }))
 }
 

@@ -147,6 +147,8 @@ pub struct DownloadRequest {
     pub name: String,
     pub download_url: String,
     pub download_client_id: Option<Uuid>,
+    /// Absent or empty: nothing asked for this download, so completion only goes out on NATS.
+    #[serde(default)]
     pub callback_url: String,
     pub auth_token: Option<String>,
     /// Arbitrary metadata blob - passed back to callback as-is

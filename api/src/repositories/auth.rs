@@ -197,6 +197,118 @@ where
     Ok(exists)
 }
 
+pub struct Session {
+    pub token_id: Uuid,
+    pub user_id: Uuid,
+}
+
+pub async fn session_by_token<'e, E>(exec: E, token: &str) -> Result<Option<Session>>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let token_hash = crate::auth::hash_api_key(token);
+    let row = sqlx::query_as!(
+        Session,
+        r#"SELECT id AS token_id, user_id FROM auth_tokens
+           WHERE token_hash = $1 AND revoked = FALSE AND expires_at > NOW()"#,
+        token_hash
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(row)
+}
+
+pub async fn revoke_auth_token<'e, E>(exec: E, token_id: Uuid) -> Result<()>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    sqlx::query!(
+        "UPDATE auth_tokens SET revoked = TRUE WHERE id = $1",
+        token_id
+    )
+    .execute(exec)
+    .await?;
+    Ok(())
+}
+
+pub async fn revoke_user_tokens<'e, E>(exec: E, user_id: Uuid) -> Result<u64>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let result = sqlx::query!(
+        "UPDATE auth_tokens SET revoked = TRUE WHERE user_id = $1 AND revoked = FALSE",
+        user_id
+    )
+    .execute(exec)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub struct UserProfile {
+    pub id: Uuid,
+    pub email: String,
+    pub preferences: serde_json::Value,
+}
+
+pub async fn get_user_profile<'e, E>(exec: E, user_id: Uuid) -> Result<Option<UserProfile>>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let row = sqlx::query_as!(
+        UserProfile,
+        "SELECT id, email, preferences FROM users WHERE id = $1",
+        user_id
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(row)
+}
+
+/// Shallow-merges `changes` into the stored preferences and returns the result.
+pub async fn merge_user_preferences<'e, E>(
+    exec: E,
+    user_id: Uuid,
+    changes: &serde_json::Value,
+) -> Result<Option<serde_json::Value>>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let merged = sqlx::query_scalar!(
+        r#"UPDATE users SET preferences = preferences || $2, updated_at = NOW()
+           WHERE id = $1 RETURNING preferences"#,
+        user_id,
+        changes
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(merged)
+}
+
+pub enum UserDeletion {
+    Deleted,
+    NotFound,
+    LastUser,
+}
+
+pub async fn delete_user(pool: &sqlx::PgPool, user_id: Uuid) -> Result<UserDeletion> {
+    let mut tx = pool.begin().await?;
+    // Locking every row serialises concurrent deletes, so two of them can't empty the table.
+    let ids = sqlx::query_scalar!("SELECT id FROM users FOR UPDATE")
+        .fetch_all(&mut *tx)
+        .await?;
+    if !ids.contains(&user_id) {
+        return Ok(UserDeletion::NotFound);
+    }
+    if ids.len() <= 1 {
+        return Ok(UserDeletion::LastUser);
+    }
+    sqlx::query!("DELETE FROM users WHERE id = $1", user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(UserDeletion::Deleted)
+}
+
 // =============================================================================
 // API Keys
 // =============================================================================

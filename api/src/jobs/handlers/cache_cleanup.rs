@@ -6,8 +6,8 @@
 use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
 use crate::repositories::{
-    release_sightings, search_cache, stream_attempts, stream_searches, stream_torrents,
-    usenet_releases, xem_cache,
+    release_sightings, search_cache, stream_attempts, stream_plays, stream_searches,
+    stream_torrents, usenet_releases, xem_cache,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -106,6 +106,14 @@ impl JobHandler for CacheCleanupHandler {
             .await
             .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
 
+        let stream_plays_deleted = stream_plays::prune(&self.pool, stream_plays::RETENTION_DAYS)
+            .await
+            .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
+
+        crate::repositories::engine_traffic::prune_minutes(&self.pool)
+            .await
+            .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
+
         let stream_torrents_deleted = stream_torrents::prune(&self.pool, STREAM_TORRENT_DAYS)
             .await
             .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
@@ -134,6 +142,7 @@ impl JobHandler for CacheCleanupHandler {
             "stream_attempts_abandoned": attempts_abandoned,
             "stream_attempts_deleted": attempts_deleted,
             "stream_searches_deleted": searches_deleted,
+            "stream_plays_deleted": stream_plays_deleted,
             "stream_torrents_deleted": stream_torrents_deleted,
             "usenet_listings_deleted": usenet_listings_deleted,
             "stream_probes_ingested": probes_ingested

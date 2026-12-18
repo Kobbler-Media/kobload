@@ -24,10 +24,11 @@ pub async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     })
 }
 
-const JOB_STATES: [(kob_usenet::JobState, &str); 7] = {
+const JOB_STATES: [(kob_usenet::JobState, &str); 8] = {
     use kob_usenet::JobState as S;
     [
         (S::Queued, "queued"),
+        (S::Paused, "paused"),
         (S::Downloading, "downloading"),
         (S::Verifying, "verifying"),
         (S::Repairing, "repairing"),

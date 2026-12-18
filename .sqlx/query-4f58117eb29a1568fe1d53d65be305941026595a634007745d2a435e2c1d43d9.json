@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT created_at, started_at, finished_at, avg_rate_bps, peak_rate_bps, bytes_total\n           FROM downloads WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "avg_rate_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "avg_rate_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "peak_rate_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "peak_rate_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "bytes_total",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "bytes_total"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4f58117eb29a1568fe1d53d65be305941026595a634007745d2a435e2c1d43d9"
+}

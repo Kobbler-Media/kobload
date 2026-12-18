@@ -128,7 +128,7 @@ async fn pattern_test_page_previews_the_scene_numbered_target() {
     }
     let release = &detail.expect("test session logged").releases[0];
     assert_eq!(
-        release.matched_pattern.as_deref(),
+        release.row.matched_pattern.as_deref(),
         Some("Kitsune Days S01E13")
     );
     tv.server.cleanup().await;

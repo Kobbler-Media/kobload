@@ -169,6 +169,7 @@ Point the proxy at `kobload-web:80` (host port `5174` by default) and set `KOBLO
 | `api/migrations/` | SQL migrations |
 | `cardigann/` | Cardigann YAML indexer definition engine |
 | `web/` | SvelteKit admin UI |
+| `web-v2/` | The redesigned admin UI on `@koblibs/ui`, served beside `web/` from the same image; see [web-v2/README.md](web-v2/README.md) |
 | `docker/` | Base tooling image, bitmagnet classifier, DB init |
 | `scripts/` | Dev helper scripts |
 | `docker-compose.yml` | Example production-shaped stack |

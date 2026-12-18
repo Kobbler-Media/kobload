@@ -76,6 +76,39 @@ jobs:
         working-directory: kobload/web
         run: npm run build
 
+  web-v2:
+    name: web-v2 (svelte)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: kobload
+      - uses: actions/checkout@v5
+        with:
+          repository: Kobbler-Media/koblibs
+          path: koblibs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: install
+        working-directory: kobload/web-v2
+        run: npm ci --no-audit --no-fund
+      - name: format
+        working-directory: kobload/web-v2
+        run: npm run format:check
+      - name: lint
+        working-directory: kobload/web-v2
+        run: npm run lint
+      - name: check
+        working-directory: kobload/web-v2
+        run: npm run check
+      - name: test
+        working-directory: kobload/web-v2
+        run: npm test
+      - name: build
+        working-directory: kobload/web-v2
+        run: npm run build
+
   docker:
     name: docker build (smoke test)
     # main is built and pushed by release.yml.

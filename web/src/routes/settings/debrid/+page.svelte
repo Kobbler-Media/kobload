@@ -264,10 +264,10 @@
             <span class="label">Priority</span>
             <span>{provider.priority}</span>
           </div>
-          {#if provider.api_key}
+          {#if provider.last4}
             <div>
               <span class="label">API Key</span>
-              <span class="masked-key">{provider.api_key.slice(0, 8)}...</span>
+              <span class="masked-key">…{provider.last4}</span>
             </div>
           {/if}
         </div>

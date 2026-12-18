@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT s.id AS session_id, s.trigger_type,\n               (SELECT COUNT(*) FROM decision_log_releases r\n                WHERE r.session_id = s.id AND r.decision <> 'rejected_no_match') AS \"considered!\",\n               1 + (SELECT COUNT(*) FROM decision_log_releases r\n                    WHERE r.session_id = s.id\n                      AND r.decision IN ('candidate', 'best')\n                      AND r.total_score > COALESCE(best.total_score, 'Infinity'::float8)) AS \"rank!\",\n               best.total_score AS \"best_total?\"\n        FROM decision_log_sessions s\n        LEFT JOIN LATERAL (\n            SELECT r.total_score FROM decision_log_releases r\n            WHERE r.session_id = s.id AND r.is_best LIMIT 1\n        ) best ON true\n        WHERE s.download_id = $1\n        ORDER BY s.created_at DESC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "decision_log_sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "trigger_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "decision_log_sessions",
+            "name": "trigger_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "considered!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "rank!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "best_total?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "decision_log_releases",
+            "name": "total_score"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "f568a093ccff16e46432e7812f53fc1261062cda6ab8aa7989a61017c035d606"
+}

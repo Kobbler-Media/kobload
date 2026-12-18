@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads\n           SET paused_at = CASE WHEN $2 THEN NOW() END,\n               paused_external_id = CASE WHEN $2 THEN $3 END,\n               submission_last_attempt_at = CASE\n                   WHEN NOT $2 AND status = 'pending_retry' THEN NULL\n                   ELSE submission_last_attempt_at END\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "631b339852b67b6dfe2c3c1bbad541870d0e17f559629bfc5a80882e415b62d5"
+}

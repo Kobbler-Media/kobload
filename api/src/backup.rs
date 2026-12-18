@@ -96,6 +96,14 @@ pub const TABLES_IN_ORDER: &[&str] = &[
     "usenet_servers",
     // Two weeks of what the RSS poll saw (independent)
     "release_sightings",
+    // Download totals per day (kept forever) and per minute (30 days); independent.
+    // download_samples go with downloads, which are transient.
+    "throughput_days",
+    "throughput_minutes",
+    // The usenet engine's traffic per account and day (forever) and per minute (30 days);
+    // independent. engine_traffic_marks only make sense to the engine run that wrote them.
+    "engine_traffic_days",
+    "engine_traffic_minutes",
     // Torrent hash index (independent, large — may be slow to backup)
     "torrent_hash_index",
     // Per-file metadata for multi-file torrents (depends on torrent_hash_index)

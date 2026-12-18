@@ -17,6 +17,7 @@ pub struct MockSab {
     pub history: Mutex<Vec<Value>>,
     pub deleted: Mutex<Vec<String>>,
     pub answer: Mutex<Option<axum::http::StatusCode>>,
+    pub queue_calls: Mutex<Vec<(String, String)>>,
 }
 
 async fn sab_api(
@@ -32,6 +33,13 @@ async fn sab_api(
 
 fn sab_answer(sab: &MockSab, q: &HashMap<String, String>) -> Json<Value> {
     let mode = q.get("mode").map(String::as_str).unwrap_or_default();
+    if mode == "queue"
+        && let Some(name @ ("pause" | "resume")) = q.get("name").map(String::as_str)
+    {
+        let id = q.get("value").cloned().unwrap_or_default();
+        sab.queue_calls.lock().unwrap().push((name.to_string(), id));
+        return Json(json!({ "status": true }));
+    }
     if q.get("name").map(String::as_str) == Some("delete") {
         let id = q.get("value").cloned().unwrap_or_default();
         if mode == "history" {

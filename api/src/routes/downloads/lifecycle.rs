@@ -49,6 +49,17 @@ pub async fn complete_download(
         }
     };
 
+    if matches!(payload.status.as_str(), "completed" | "failed") {
+        crate::services::speed::finish(
+            &state.pool,
+            id,
+            payload.status == "failed",
+            None,
+            time::OffsetDateTime::now_utc(),
+        )
+        .await;
+    }
+
     let (callback_url, metadata, auth_token) = (
         callback_info.callback_url,
         callback_info.metadata,
@@ -72,14 +83,16 @@ pub async fn complete_download(
         release_info: None, // Manual completion has no release data
     };
 
-    let mut request = state.http_client.post(callback_url).json(&payload);
-    if let Some(token) = auth_token {
-        request = request.header("Authorization", format!("Bearer {}", token));
-    }
-    if let Ok(resp) = request.send().await
-        && resp.status().is_success()
-    {
-        let _ = downloads_repo::mark_callback_sent(&state.pool, id).await;
+    if !callback_url.is_empty() {
+        let mut request = state.http_client.post(callback_url).json(&payload);
+        if let Some(token) = auth_token {
+            request = request.header("Authorization", format!("Bearer {}", token));
+        }
+        if let Ok(resp) = request.send().await
+            && resp.status().is_success()
+        {
+            let _ = downloads_repo::mark_callback_sent(&state.pool, id).await;
+        }
     }
 
     // Broadcast download updated event
@@ -205,6 +218,13 @@ pub async fn reingest_download(
     }
     if let Some(new_token) = &payload.auth_token {
         auth_token = Some(new_token.clone());
+    }
+    if callback_url.is_empty() {
+        return Json(ReingestResponse {
+            success: false,
+            message: "Nothing asked for this download, so there is no one to tell.".to_string(),
+        })
+        .into_response();
     }
 
     // Update the database with new values and reset callback tracking

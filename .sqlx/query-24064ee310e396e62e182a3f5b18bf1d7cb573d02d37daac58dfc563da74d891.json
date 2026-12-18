@@ -1,0 +1,245 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT * FROM stream_plays WHERE fold_key = $1 AND source = $2\n         ORDER BY updated_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fold_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "fold_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "provider",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "quality",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "quality"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "release_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "release_key"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "file_id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "file_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "search_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "search_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "options_ranked",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "options_ranked"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "options_tried",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "options_tried"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "started_in_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "started_in_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "plays",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "plays"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "played_at",
+        "type_info": "TimestamptzArray",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "played_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "play_started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "play_started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stream_plays",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "24064ee310e396e62e182a3f5b18bf1d7cb573d02d37daac58dfc563da74d891"
+}

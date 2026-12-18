@@ -127,6 +127,43 @@ async fn a_job_reports_fractional_progress_and_completes_into_the_category_folde
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_reports_its_speed_and_which_account_delivered_it() {
+    let fixture = Fixture::feature();
+    let nntp = LoopbackServer::start(fixture.articles()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let harness = Harness::new(dir.path(), &nntp).await;
+    let (arrived, release) = nntp.hold_article(fixture.message_id(0, 30));
+    // Stands in for the engine's sampling tick, which has seen the accounts before any job.
+    harness.control("GET", "/v1/jobs", None).await;
+
+    harness.add_job("dl-speed", &fixture).await;
+    arrived.await.unwrap();
+    let midway = harness.settled("dl-speed", |s| s.speed_bps.is_some()).await;
+    assert_eq!(midway.state, JobState::Downloading, "{midway:?}");
+    let shares = &midway.providers;
+    assert_eq!(shares.len(), 1, "{shares:?}");
+    assert_eq!(shares[0].server_id, "a");
+    assert!(shares[0].bytes > 0, "{shares:?}");
+    drop(release);
+
+    let done = harness.finished("dl-speed").await;
+    assert_eq!(done.state, JobState::Completed, "{done:?}");
+    assert_eq!(done.speed_bps, None, "a finished job has no live speed");
+    assert_eq!(done.providers.len(), 1, "{:?}", done.providers);
+    let delivered = done.providers[0].bytes;
+    assert!(
+        delivered >= midway.providers[0].bytes && delivered <= done.total_bytes * 2,
+        "{delivered} of {}",
+        done.total_bytes
+    );
+    assert!(
+        delivered * 10 >= done.downloaded_bytes * 9,
+        "nearly every byte is attributed: {delivered} of {}",
+        done.downloaded_bytes
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn deleting_a_job_keeps_or_removes_its_files() {
     let fixture = Fixture::feature();
     let nntp = LoopbackServer::start(fixture.articles()).await.unwrap();

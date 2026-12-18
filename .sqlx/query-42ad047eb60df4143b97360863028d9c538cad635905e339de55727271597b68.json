@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT name, account_premium AS premium, account_expires_at AS expires_at,\n               account_error AS error\n        FROM debrid_providers\n        WHERE enabled AND provider_type <> 'usenet'\n        ORDER BY priority, name\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "debrid_providers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "premium",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "debrid_providers",
+            "name": "account_premium"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "debrid_providers",
+            "name": "account_expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "debrid_providers",
+            "name": "account_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "42ad047eb60df4143b97360863028d9c538cad635905e339de55727271597b68"
+}

@@ -204,6 +204,7 @@ pub async fn poll_sabnzbd(
         "category": slot.get("category"),
         "fail_message": slot.get("fail_message"),
         "completed": slot.get("completed"),
+        "download_time": slot.get("download_time"),
     });
 
     if status_text.eq_ignore_ascii_case("Completed") {
@@ -472,6 +473,47 @@ pub async fn remove_sabnzbd(
         }
     }
 
+    Ok(())
+}
+
+pub async fn pause_sabnzbd(
+    http_client: &reqwest::Client,
+    client: &DownloadClientConfig,
+    nzo_id: &str,
+    paused: bool,
+) -> Result<(), DownloadClientError> {
+    let api_key = client
+        .api_key
+        .as_deref()
+        .ok_or(DownloadClientError::MissingApiKey)?;
+    let name = if paused { "pause" } else { "resume" };
+    for id in nzo_id.split(',') {
+        let resp = http_client
+            .get(format!("{}/api", client.base_url.trim_end_matches('/')))
+            .query(&[
+                ("mode", "queue"),
+                ("name", name),
+                ("value", id),
+                ("output", "json"),
+                ("apikey", api_key),
+            ])
+            .send()
+            .await
+            .map_err(DownloadClientError::Request)?;
+        if !resp.status().is_success() {
+            return Err(DownloadClientError::Status(resp.status()));
+        }
+        let payload: serde_json::Value = resp.json().await.map_err(DownloadClientError::Request)?;
+        if let Some(error) = payload
+            .get("error")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            return Err(DownloadClientError::Message(format!(
+                "SABnzbd {name} error: {error}"
+            )));
+        }
+    }
     Ok(())
 }
 

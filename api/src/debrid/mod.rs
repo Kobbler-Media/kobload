@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod alldebrid;
 pub mod magnet;
 pub mod premiumize;
