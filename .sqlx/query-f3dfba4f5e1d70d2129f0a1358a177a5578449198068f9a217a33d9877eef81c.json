@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads SET\n            hidden = TRUE,\n            status = CASE\n                WHEN status = 'pending_retry' THEN 'cancelled'\n                WHEN $2 AND protocol = 'usenet' AND status IN ('queued', 'downloading') THEN 'cancelled'\n                ELSE status\n            END,\n            updated_at = NOW()\n        WHERE id = $1 AND NOT hidden",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3dfba4f5e1d70d2129f0a1358a177a5578449198068f9a217a33d9877eef81c"
+}

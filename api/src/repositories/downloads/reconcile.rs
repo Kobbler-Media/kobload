@@ -68,7 +68,7 @@ pub async fn requeue_submission(
     let status = sqlx::query_scalar!(
         r#"
         UPDATE downloads SET
-            status = CASE WHEN ($3 OR lost_requeues >= $6) AND submission_attempts + 1 >= $5 THEN 'failed' ELSE 'pending_retry' END,
+            status = CASE WHEN hidden THEN 'cancelled' WHEN ($3 OR lost_requeues >= $6) AND submission_attempts + 1 >= $5 THEN 'failed' ELSE 'pending_retry' END,
             error = CASE WHEN ($3 OR lost_requeues >= $6) AND submission_attempts + 1 >= $5 THEN $4 ELSE error END,
             external_id = NULL,
             progress = NULL,

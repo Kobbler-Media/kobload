@@ -134,7 +134,7 @@ where
             files_scan_error = $5,
             client_data = COALESCE($6, client_data),
             updated_at = NOW()
-        WHERE id = $7"#,
+        WHERE id = $7 AND status <> 'cancelled'"#,
         input.status,
         input.file_path as Option<&str>,
         input.error as Option<&str>,
@@ -330,24 +330,25 @@ where
     Ok(())
 }
 
-/// Mark a pending_retry download as successfully submitted.
-pub async fn mark_submission_success<'e, E>(exec: E, id: Uuid, external_id: &str) -> Result<()>
+/// Mark a pending_retry download as successfully submitted. False when it was removed while
+/// it was being sent.
+pub async fn mark_submission_success<'e, E>(exec: E, id: Uuid, external_id: &str) -> Result<bool>
 where
     E: Executor<'e, Database = Postgres>,
 {
-    sqlx::query!(
+    let result = sqlx::query!(
         r#"UPDATE downloads SET
             status = 'downloading',
             external_id = $1,
             submission_error = NULL,
             updated_at = NOW()
-        WHERE id = $2"#,
+        WHERE id = $2 AND status = 'pending_retry'"#,
         external_id,
         id,
     )
     .execute(exec)
     .await?;
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 /// Mark a pending_retry download as permanently failed after max attempts.
@@ -360,7 +361,7 @@ where
             status = 'failed',
             error = $1,
             updated_at = NOW()
-        WHERE id = $2"#,
+        WHERE id = $2 AND status = 'pending_retry'"#,
         error,
         id,
     )
@@ -389,7 +390,7 @@ where
 {
     sqlx::query!(
         r#"UPDATE downloads SET
-            status = $1,
+            status = CASE WHEN hidden AND $1 = 'pending_retry' THEN 'cancelled' ELSE $1 END,
             external_id = $2,
             error = $3,
             submission_error = $4,

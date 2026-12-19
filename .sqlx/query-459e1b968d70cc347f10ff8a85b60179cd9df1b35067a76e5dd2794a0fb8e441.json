@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downloads SET\n            status = 'downloading',\n            external_id = $1,\n            submission_error = NULL,\n            updated_at = NOW()\n        WHERE id = $2 AND status = 'pending_retry'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "459e1b968d70cc347f10ff8a85b60179cd9df1b35067a76e5dd2794a0fb8e441"
+}

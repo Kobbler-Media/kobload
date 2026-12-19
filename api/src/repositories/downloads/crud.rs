@@ -243,13 +243,25 @@ where
 }
 
 /// Soft-delete a download (hide from UI, keep for watch system).
-pub async fn delete_download<'e, E>(exec: E, id: Uuid) -> Result<bool>
+///
+/// A download still waiting to be sent is cancelled, or the retry loop would send it. So is a
+/// usenet job taken from its client, which reconcile would otherwise requeue as lost.
+pub async fn delete_download<'e, E>(exec: E, id: Uuid, taken_from_client: bool) -> Result<bool>
 where
     E: Executor<'e, Database = Postgres>,
 {
     let result = sqlx::query!(
-        "UPDATE downloads SET hidden = TRUE, updated_at = NOW() WHERE id = $1 AND NOT hidden",
+        r#"UPDATE downloads SET
+            hidden = TRUE,
+            status = CASE
+                WHEN status = 'pending_retry' THEN 'cancelled'
+                WHEN $2 AND protocol = 'usenet' AND status IN ('queued', 'downloading') THEN 'cancelled'
+                ELSE status
+            END,
+            updated_at = NOW()
+        WHERE id = $1 AND NOT hidden"#,
         id,
+        taken_from_client,
     )
     .execute(exec)
     .await?;
@@ -262,7 +274,11 @@ where
     E: Executor<'e, Database = Postgres>,
 {
     let result = sqlx::query!(
-        "UPDATE downloads SET hidden = TRUE, updated_at = NOW() WHERE status NOT IN ('queued', 'downloading') AND NOT hidden"
+        r#"UPDATE downloads SET
+            hidden = TRUE,
+            status = CASE WHEN status = 'pending_retry' THEN 'cancelled' ELSE status END,
+            updated_at = NOW()
+        WHERE status NOT IN ('queued', 'downloading') AND NOT hidden"#
     )
     .execute(exec)
     .await?;

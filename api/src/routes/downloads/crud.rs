@@ -327,7 +327,7 @@ pub async fn delete_download(
     }
 
     // Soft-delete from database (hides from UI, keeps for watch system)
-    match downloads_repo::delete_download(&state.pool, id).await {
+    match downloads_repo::delete_download(&state.pool, id, query.cancel).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(err) => {

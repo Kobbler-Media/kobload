@@ -116,6 +116,28 @@ async fn cancel_and_clear_release_the_engine_job() {
 }
 
 #[tokio::test]
+async fn a_cancelled_download_is_not_taken_for_a_lost_job_and_sent_again() {
+    let fx = EngineFixture::start().await;
+    fx.add_usenet_client(true).await;
+    let id = fx.grab("g-cancel", None, json!({})).await;
+    assert_eq!(fx.added().len(), 1);
+
+    let resp = fx
+        .server
+        .admin_client()
+        .delete(&format!("/api/v1/downloads/{id}?cancel=true"))
+        .await;
+    assert_eq!(resp.status, 204);
+    fx.lose(&id.to_string());
+    fx.poll().await;
+    fx.poll().await;
+
+    assert_eq!(fx.added().len(), 1, "never sent again");
+    assert_eq!(fx.row(id).await.status, "cancelled");
+    fx.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_failed_job_maps_to_a_content_or_an_infrastructure_outcome() {
     struct Case {
         failure: Option<JobFailure>,

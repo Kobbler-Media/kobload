@@ -830,15 +830,25 @@ async fn retry_pending_submissions(state: &AppState) {
 
         match result {
             Ok(external_id) => {
+                if let Ok(false) =
+                    downloads_repo::mark_submission_success(&state.pool, download.id, &external_id)
+                        .await
+                {
+                    info!(download_id = %download.id, "Removed while it was being sent, taking it back");
+                    if let Err(e) = handler
+                        .remove(&state.http_client, &client, &external_id, true)
+                        .await
+                    {
+                        warn!(download_id = %download.id, error = %e, "Failed to take back a removed download");
+                    }
+                    continue;
+                }
                 info!(
                     download_id = %download.id,
                     external_id = %external_id,
                     attempt = new_attempts,
                     "Submission retry succeeded"
                 );
-                let _ =
-                    downloads_repo::mark_submission_success(&state.pool, download.id, &external_id)
-                        .await;
 
                 crate::helpers::log_event(
                     &state.pool,

@@ -569,3 +569,54 @@ async fn transmission_stops_and_starts_the_torrent() {
     assert_eq!(events(&server.pool, id).await, ["paused", "resumed"]);
     server.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_grab_removed_while_paused_never_starts() {
+    let fx = Fx::start().await;
+    fx.post("/api/v1/downloads/pause", json!({})).await;
+    let cancelled = fx.grab(1).await;
+    let removed = fx.grab(2).await;
+    let cleared = fx.grab(3).await;
+
+    let admin = fx.server.admin_client();
+    for path in [
+        format!("/api/v1/downloads/{cancelled}?cancel=true"),
+        format!("/api/v1/downloads/{removed}"),
+    ] {
+        assert_eq!(admin.delete(&path).await.status, 204, "{path}");
+    }
+    assert_eq!(admin.delete("/api/v1/downloads").await.status, 200);
+
+    fx.post("/api/v1/downloads/resume", json!({})).await;
+    fx.poll().await;
+
+    assert_eq!(fx.added(), 0, "nothing removed is sent to the client");
+    for (how, id) in [
+        ("cancelled", cancelled),
+        ("removed", removed),
+        ("cleared", cleared),
+    ] {
+        assert_eq!(fx.status(id).await, "cancelled", "{how}");
+    }
+    fx.grab(1).await;
+    assert_eq!(fx.added(), 1, "the same release can be asked for again");
+    fx.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_grab_removed_while_its_retry_is_being_sent_stays_removed() {
+    let fx = Fx::start().await;
+    fx.post("/api/v1/downloads/pause", json!({})).await;
+    let id = fx.grab(1).await;
+    let resp = fx
+        .server
+        .admin_client()
+        .delete(&format!("/api/v1/downloads/{id}?cancel=true"))
+        .await;
+    assert_eq!(resp.status, 204);
+
+    let _ = downloads_repo::mark_submission_success(&fx.server.pool, id, "ext-late").await;
+
+    assert_eq!(fx.status(id).await, "cancelled");
+    fx.server.cleanup().await;
+}
