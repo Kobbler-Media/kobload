@@ -26,6 +26,8 @@ enum Entry {
 
 fn movie(in_library: bool) -> nats_jobs::MediaWant {
     nats_jobs::MediaWant::Movie {
+        home_release_date: None,
+        runtime_minutes: None,
         title: "Spider-Man: Brand New Day".to_string(),
         year: Some(2026),
         release_date: Some("2026-07-31".to_string()),
@@ -201,6 +203,7 @@ fn season(missing: &[&str]) -> nats_jobs::MediaWant {
             ["1", "2", "3"]
                 .iter()
                 .map(|e| nats_jobs::EpisodeRef {
+                    runtime_minutes: None,
                     absolute: None,
                     season: "1".to_string(),
                     episode: e.to_string(),

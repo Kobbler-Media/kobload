@@ -13,10 +13,12 @@ use nats_jobs::types::{StreamPriority, StreamResolveRequest, StreamResolveRespon
 
 use super::attempt_log::{AttemptLog, Origin, Started, Step};
 use super::flight::{self, Acquired, FlightContext, Job, REFUSED_MESSAGE};
+use super::length_check::{self, Served};
 use super::service::StreamSearchError;
 use super::warm_cache::{self, WarmCacheEntry, WarmCacheKey};
 use crate::repositories::stream_attempts::Change;
 use crate::repositories::usenet_releases::{self, UsenetRelease};
+use crate::video_length::Expected;
 
 const USENET_KEY_PREFIX: &str = "nzb-";
 
@@ -87,7 +89,14 @@ async fn resolve_any(
             .lane()
             .is_user()
             .then(|| handler.gate().user_session());
-        resolve_usenet(ctx, &handler, &provider_config.api_key, release).await
+        resolve_usenet(
+            ctx,
+            &handler,
+            &provider_config.api_key,
+            release,
+            expected(request),
+        )
+        .await
     } else if let Some(release_key) = request
         .release_key
         .as_deref()
@@ -113,6 +122,10 @@ pub(super) fn lane(request: &StreamResolveRequest) -> Lane {
         StreamPriority::User => Lane::user(),
         StreamPriority::Warm => Lane::background(),
     }
+}
+
+pub(super) fn expected(request: &StreamResolveRequest) -> Expected {
+    Expected::for_stream(request.episode, request.runtime_minutes)
 }
 
 async fn resolve_torrent(
@@ -195,6 +208,7 @@ async fn resolve_torrent(
             .unwrap_or_else(|| format!("magnet:?xt=urn:btih:{info_hash}")),
         release_title: request.release_title.clone(),
         want_link: true,
+        expected: expected(request),
         log,
     };
     match flight::acquire(ctx, job, lane).await {
@@ -215,6 +229,13 @@ async fn resolve_torrent(
         }
         Acquired::Pending { torrent_id, .. } => {
             info!(torrent_id = %torrent_id, "Torrent not cached, returning for client-side polling");
+            length_check::awaiting(
+                request.debrid_provider_id,
+                &torrent_id,
+                info_hash,
+                request.release_title.as_deref(),
+                expected(request),
+            );
             Ok(StreamResolveResponse {
                 stream_url: String::new(),
                 filename: info_hash.to_string(),
@@ -242,6 +263,7 @@ async fn resolve_usenet(
     handler: &dyn DebridProvider,
     api_key: &str,
     release: UsenetRelease,
+    expected: Expected,
 ) -> Result<StreamResolveResponse, StreamSearchError> {
     info!("Adding NZB to debrid provider");
 
@@ -279,6 +301,19 @@ async fn resolve_usenet(
                             "Failed to unrestrict usenet link: {e}"
                         ))
                     })?;
+
+                let served = Served {
+                    release_key: release.release_key.as_deref().unwrap_or(&download_id),
+                    release_title: release.release_title.as_deref(),
+                    url: &unrestricted.url,
+                    filename: &unrestricted.filename,
+                    filesize: unrestricted.filesize,
+                };
+                if let Some(message) =
+                    length_check::refusal(ctx.pool, ctx.http_client, expected, &served).await
+                {
+                    return Err(StreamSearchError::DebridError(message));
+                }
 
                 let expires_at = unrestricted.expires_at.map(|t| {
                     t.format(&time::format_description::well_known::Rfc3339)

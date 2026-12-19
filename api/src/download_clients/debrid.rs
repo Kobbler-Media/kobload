@@ -170,6 +170,7 @@ impl DownloadClientHandler for DebridHandler {
             magnet: url.to_string(),
             release_title: None,
             want_link: false,
+            expected: crate::video_length::Expected::Exempt,
             log: AttemptLog::off(),
         };
         // Shares the account listing, the rate gate and any in-flight add of the same hash

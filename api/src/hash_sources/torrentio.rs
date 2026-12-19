@@ -236,6 +236,13 @@ pub fn parse_streams(
     let results = data
         .streams
         .into_iter()
+        .filter(|s| {
+            let filename = s
+                .behavior_hints
+                .as_ref()
+                .and_then(|h| h.filename.as_deref());
+            !filename.is_some_and(crate::parsing::file::is_decoy_video)
+        })
         .filter_map(|s| {
             // In debrid mode Torrentio omits `infoHash`/`fileIdx` entirely
             // and returns a pre-authenticated resolve URL instead, so fall

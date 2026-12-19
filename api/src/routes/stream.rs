@@ -15,6 +15,7 @@ use crate::debrid::{
 };
 use crate::repositories::stream_attempts::Change;
 use crate::services::stream::attempt_log::{AttemptLog, Step, raw_torrent_id};
+use crate::services::stream::length_check;
 use crate::services::stream::{
     StreamResolveContext, StreamSearchContext, load_provider_config, stream_resolve, stream_search,
 };
@@ -390,6 +391,26 @@ async fn resolve_status(
                         format!("Failed to unrestrict link: {e}"),
                     )
                 })?;
+
+            if let Some(message) = length_check::refusal_of_awaited(
+                &state.pool,
+                &state.http_client,
+                query.provider_id,
+                raw_torrent_id,
+                &unrestricted,
+            )
+            .await
+            {
+                return Ok(ResolveStatusResponse {
+                    status: "error".to_string(),
+                    stream_url: None,
+                    filename: None,
+                    filesize: None,
+                    progress: None,
+                    speed: None,
+                    message: Some(message),
+                });
+            }
 
             Ok(ResolveStatusResponse {
                 status: "ready".to_string(),

@@ -1004,6 +1004,7 @@ mod tests {
     #[test]
     fn test_tv_episode_terms() {
         let want = MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "Show".to_string(),
             season: "1".to_string(),
@@ -1025,6 +1026,7 @@ mod tests {
     #[test]
     fn test_tv_episode_daily_terms() {
         let want = MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "Daily Show".to_string(),
             season: "2024".to_string(),
@@ -1186,6 +1188,8 @@ mod tests {
         assert_eq!(parse_media_kind(&sport), "sports");
 
         let movie = MediaWant::Movie {
+            home_release_date: None,
+            runtime_minutes: None,
             title: "Inception".to_string(),
             year: Some(2010),
             identifiers: None,
@@ -1403,6 +1407,7 @@ mod tests {
         use crate::watch::ExternalIdSource;
 
         let want = MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "Test".to_string(),
             season: "1".to_string(),
@@ -1931,6 +1936,7 @@ mod tests {
     #[test]
     fn test_tv_episode_article_stripped_match_target() {
         let want = MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "The Flash".to_string(),
             season: "1".to_string(),
@@ -2005,6 +2011,7 @@ mod tests {
     #[test]
     fn test_tv_episode_article_stripped_search_terms() {
         let want = MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "The Flash".to_string(),
             season: "1".to_string(),

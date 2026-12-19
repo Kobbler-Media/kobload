@@ -6,6 +6,7 @@ mod binge;
 mod continuity;
 pub(crate) mod flight;
 mod indexer_search;
+pub mod length_check;
 pub mod outcomes;
 pub mod play_speed;
 pub mod plays;

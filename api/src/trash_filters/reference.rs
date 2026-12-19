@@ -26,6 +26,7 @@ impl ReferenceSet {
 struct CompiledCf {
     category: String,
     or_groups: HashSet<String>,
+    or_group_patterns: Vec<FancyRegex>,
     or_title_patterns: Vec<FancyRegex>,
     and_specs: Vec<CompiledSpec>,
 }
@@ -56,13 +57,20 @@ impl CompiledCf {
         }
 
         // 2. Evaluate optional (OR) specs — any must match.
-        let has_optional = !self.or_groups.is_empty() || !self.or_title_patterns.is_empty();
+        let has_optional = !self.or_groups.is_empty()
+            || !self.or_group_patterns.is_empty()
+            || !self.or_title_patterns.is_empty();
         if has_optional {
             let group_lower = release_group.map(|g| g.to_ascii_lowercase());
             if let Some(ref g) = group_lower
                 && self.or_groups.contains(g.as_str())
             {
                 return true;
+            }
+            for pat in &self.or_group_patterns {
+                if pat.is_match(release_group.unwrap_or("")).unwrap_or(false) {
+                    return true;
+                }
             }
             for pat in &self.or_title_patterns {
                 if pat.is_match(title).unwrap_or(false) {
@@ -120,6 +128,7 @@ pub(super) fn compile(rows: &[TrashFilterRow]) -> ReferenceSet {
         } else {
             // Blocklist category — build a CompiledCf.
             let mut or_groups = HashSet::new();
+            let mut or_group_patterns = Vec::new();
             let mut or_title_patterns = Vec::new();
             let mut and_specs = Vec::new();
 
@@ -151,16 +160,9 @@ pub(super) fn compile(rows: &[TrashFilterRow]) -> ReferenceSet {
                             or_groups.insert(name);
                         }
                     } else {
-                        // Fallback: compile as regex, but treat as an AND
-                        // spec with negate=false so it runs against the group.
-                        match compile_fancy(&row.pattern) {
-                            Ok(re) => {
-                                and_specs.push(CompiledSpec {
-                                    pattern: re,
-                                    is_group_spec: true,
-                                    negate: false,
-                                });
-                            }
+                        // Radarr and Sonarr ignore case, as the name set does.
+                        match compile_fancy(&format!("(?i){}", row.pattern)) {
+                            Ok(re) => or_group_patterns.push(re),
                             Err(e) => {
                                 warn!(
                                     pattern = row.pattern,
@@ -207,6 +209,7 @@ pub(super) fn compile(rows: &[TrashFilterRow]) -> ReferenceSet {
             blocklist.push(CompiledCf {
                 category: (*category).to_owned(),
                 or_groups,
+                or_group_patterns,
                 or_title_patterns,
                 and_specs,
             });

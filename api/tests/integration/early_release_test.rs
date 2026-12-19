@@ -59,6 +59,7 @@ fn season(episodes: &[(u32, Option<i64>)]) -> MediaWant {
             episodes
                 .iter()
                 .map(|(number, air_in)| EpisodeRef {
+                    runtime_minutes: None,
                     absolute: None,
                     season: "2".to_string(),
                     episode: number.to_string(),

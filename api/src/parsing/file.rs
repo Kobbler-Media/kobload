@@ -75,6 +75,17 @@ const METADATA_EXTENSIONS: &[&str] = &["nfo", "txt", "sfv", "md5", "par2", "srr"
 /// Archive extensions (usually indicates source, not main content)
 const ARCHIVE_EXTENSIONS: &[&str] = &["rar", "zip", "7z", "tar", "gz", "bz2", "xz"];
 
+/// Fake torrents hide malware behind a padded video named `readme`, often the only video
+/// in them. An executable is no such sign: RARBG put one in every genuine release.
+pub fn is_decoy_video(path: &str) -> bool {
+    let basename = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let Some((stem, ext)) = basename.rsplit_once('.') else {
+        return false;
+    };
+    let name: String = stem.chars().filter(|c| c.is_alphanumeric()).collect();
+    name.eq_ignore_ascii_case("readme") && VIDEO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+}
+
 /// Classify a filename (without needing a full ScannedFile).
 /// Returns the FileRole as a string for lightweight use in hash index ingest.
 /// Also extracts TV season/episodes from the filename.
@@ -211,7 +222,7 @@ pub fn classify_file(
     }
 
     // Name-based checks for videos/main content
-    if SAMPLE_PATTERNS.is_match(&lower) {
+    if SAMPLE_PATTERNS.is_match(&lower) || is_decoy_video(filename) {
         return FileClassification {
             role: FileRole::Sample,
             parsed: None,
@@ -648,6 +659,23 @@ mod tests {
         ];
 
         let class = classify_file(&files[1], None, &files, "movies");
+        assert_eq!(class.role, FileRole::Sample);
+    }
+
+    #[test]
+    fn test_readme_video_is_a_decoy() {
+        for (path, decoy) in [
+            ("readme.mkv", true),
+            ("readme/README.mp4", true),
+            ("Read Me!.avi", true),
+            ("readme.txt", false),
+            ("Show.S01E04.Read.Me.1080p.mkv", false),
+            ("readme/Show.S01E04.mkv", false),
+        ] {
+            assert_eq!(is_decoy_video(path), decoy, "{path}");
+        }
+        let files = vec![make_file("readme.mkv", 1_500_000_000)];
+        let class = classify_file(&files[0], None, &files, "movies");
         assert_eq!(class.role, FileRole::Sample);
     }
 

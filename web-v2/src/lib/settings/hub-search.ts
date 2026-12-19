@@ -200,6 +200,13 @@ export const HUB_INDEX: (HubHit & { aliases?: string[] })[] = [
 		label: 'Usenet or torrents first',
 		aliases: ['protocol defaults', 'protocol priority']
 	},
+	{
+		id: 'fakes',
+		section: 'rules',
+		label: 'Fakes',
+		help: 'Shortest video kobload accepts',
+		aliases: ['minimum length', 'runtime', 'short videos']
+	},
 	{ id: 'people', section: 'connections', label: 'People who can sign in', aliases: ['users'] },
 	{ id: 'keys', section: 'connections', label: 'API keys', aliases: ['kobbler key'] },
 	{ id: 'webhooks', section: 'connections', label: 'Webhooks' },

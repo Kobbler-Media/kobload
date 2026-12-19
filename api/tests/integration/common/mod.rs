@@ -18,6 +18,7 @@ pub mod stream_fixtures;
 pub mod tv_watch;
 pub mod usenet;
 pub mod usenet_jobs;
+pub mod video_host;
 
 pub use client::*;
 pub use mocks::*;

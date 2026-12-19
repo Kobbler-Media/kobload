@@ -32,6 +32,7 @@ fn release(title: &str) -> Release {
 
 fn want() -> MediaWant {
     MediaWant::TvEpisode {
+        runtime_minutes: None,
         absolute: None,
         show_name: "Grey's Anatomy".to_string(),
         season: "23".to_string(),

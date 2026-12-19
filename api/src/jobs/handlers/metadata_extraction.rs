@@ -21,8 +21,10 @@ use crate::helpers::{broadcast_download_updated, log_event};
 use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
 use crate::nats::NatsState;
+use crate::parsing::file::{VIDEO_EXTENSIONS, is_decoy_video};
 use crate::parsing::{FileRole, classify_file, extract_file_metadata, parse_release};
-use crate::repositories::downloads as downloads_repo;
+use crate::repositories::{app_settings, downloads as downloads_repo, watch as watch_repo};
+use crate::video_length::Expected;
 use nats_jobs::{DownloadCompletedEvent, DownloadFileInfo, FileGroupInfo, ReleaseInfo};
 use tokio_util::sync::CancellationToken;
 
@@ -210,15 +212,25 @@ impl JobHandler for MetadataExtractionHandler {
         // Check if the download actually contains valid content for its media kind.
         // Fake/premature releases (e.g. .exe bundles with no actual video) should be
         // failed here so Kobbler never sees them, and re-search can find a real release.
-        if !has_valid_content(&enriched_files, media_kind) {
-            let reason = format!(
+        let unusable = if has_valid_content(&enriched_files, media_kind) {
+            too_short(
+                &self.pool,
+                download_id,
+                &enriched_files,
+                &release_interpretation,
+            )
+            .await
+        } else {
+            Some(format!(
                 "No valid {media_kind} content files found (files: {})",
                 enriched_files
                     .iter()
                     .map(|f| f.extension.as_str())
                     .collect::<Vec<_>>()
                     .join(", ")
-            );
+            ))
+        };
+        if let Some(reason) = unusable {
             warn!(download_id = %download_id, %reason, "Marking download as failed — no usable content");
 
             downloads_repo::mark_failed(&self.pool, download_id, &reason)
@@ -615,11 +627,6 @@ async fn send_callback_for_download(
     }
 }
 
-/// Known video extensions for content validation.
-const VIDEO_EXTENSIONS: &[&str] = &[
-    "mkv", "mp4", "avi", "wmv", "webm", "m4v", "flv", "mov", "mpg", "mpeg", "ts", "m2ts", "vob",
-];
-
 fn is_video_ext(ext: &str) -> bool {
     VIDEO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
 }
@@ -634,14 +641,51 @@ const EBOOK_EXTENSIONS: &[&str] = &[
     "epub", "mobi", "azw", "azw3", "pdf", "cbz", "cbr", "cb7", "djvu", "fb2", "lit", "pdb",
 ];
 
+/// "The.Interview.2014.mkv" classifies as an extra, so only samples and trailers are out.
+fn holds_film(file: &ScannedFile) -> bool {
+    let ext = file.extension.to_lowercase();
+    let role = file.classification.as_ref().map(|c| &c.role);
+    ext == "iso"
+        || is_video_ext(&ext) && !matches!(role, Some(FileRole::Sample | FileRole::Trailer))
+}
+
+/// Why the longest video is a fake by its length, or `None`. Lets through anything holding
+/// a video whose length could not be read.
+async fn too_short(
+    pool: &PgPool,
+    download_id: Uuid,
+    files: &[ScannedFile],
+    release: &crate::parsing::ParsedRelease,
+) -> Option<String> {
+    let want = watch_repo::auto_grabbed_want(pool, download_id)
+        .await
+        .inspect_err(|e| warn!(%download_id, error = %e, "Failed to load the want of a download"))
+        .ok()??;
+    let want: nats_jobs::MediaWant = serde_json::from_value(want).ok()?;
+    let longest = files
+        .iter()
+        .filter(|f| is_video_ext(&f.extension) && !is_decoy_video(&f.relative_path))
+        .map(|f| f.file_metadata.as_ref().and_then(|m| m.duration_seconds))
+        .collect::<Option<Vec<f64>>>()?
+        .into_iter()
+        .max_by(f64::total_cmp)?;
+    let unlisted_minutes = app_settings::get_min_video_minutes(pool)
+        .await
+        .unwrap_or(app_settings::DEFAULT_MIN_VIDEO_MINUTES);
+    Expected::for_release(&want, release)
+        .too_short(longest, unlisted_minutes)
+        .map(|why| format!("Fake release: {why}"))
+}
+
 /// Check whether the enriched files contain at least one file that is valid
 /// content for the given media kind. Fake/premature releases typically contain
 /// .exe, .txt, .url, .html etc. but no actual video/audio/ebook files.
 fn has_valid_content(files: &[ScannedFile], media_kind: &str) -> bool {
     let dominated_extensions: &[&str] = match media_kind {
-        "movie" | "tv" => VIDEO_EXTENSIONS,
-        "audiobook" => AUDIO_EXTENSIONS,
-        "book" | "ebook" => EBOOK_EXTENSIONS,
+        "movies" => return files.iter().any(holds_film),
+        "tv" => VIDEO_EXTENSIONS,
+        "audiobooks" => AUDIO_EXTENSIONS,
+        "ebooks" => EBOOK_EXTENSIONS,
         _ => return true, // Unknown media kind — can't validate, allow through
     };
 
@@ -889,7 +933,7 @@ mod tests {
             make_file_with_role("movie.mkv", FileRole::MainContent),
             make_file_with_role("info.nfo", FileRole::Metadata),
         ];
-        assert!(has_valid_content(&files, "movie"));
+        assert!(has_valid_content(&files, "movies"));
     }
 
     #[test]
@@ -899,7 +943,7 @@ mod tests {
             make_file_with_role("readme.txt", FileRole::Metadata),
             make_file_with_role("movie.url", FileRole::Unknown),
         ];
-        assert!(!has_valid_content(&files, "movie"));
+        assert!(!has_valid_content(&files, "movies"));
     }
 
     #[test]
@@ -909,7 +953,17 @@ mod tests {
             make_file_with_role("sample.mkv", FileRole::Sample),
             make_file_with_role("info.nfo", FileRole::Metadata),
         ];
-        assert!(!has_valid_content(&files, "movie"));
+        assert!(!has_valid_content(&files, "movies"));
+    }
+
+    #[test]
+    fn valid_content_movie_named_like_an_extra_or_on_disc() {
+        for file in [
+            make_file_with_role("The.Interview.2014.mkv", FileRole::Extras),
+            make_file_with_role("Film.2014.iso", FileRole::Unknown),
+        ] {
+            assert!(has_valid_content(&[file], "movies"));
+        }
     }
 
     #[test]
@@ -921,13 +975,13 @@ mod tests {
     #[test]
     fn valid_content_book_with_epub() {
         let files = vec![make_file_with_role("book.epub", FileRole::MainContent)];
-        assert!(has_valid_content(&files, "book"));
+        assert!(has_valid_content(&files, "ebooks"));
     }
 
     #[test]
     fn valid_content_audiobook_with_m4b() {
         let files = vec![make_file_with_role("book.m4b", FileRole::MainContent)];
-        assert!(has_valid_content(&files, "audiobook"));
+        assert!(has_valid_content(&files, "audiobooks"));
     }
 
     #[test]
@@ -938,7 +992,7 @@ mod tests {
 
     #[test]
     fn no_valid_content_empty_files() {
-        assert!(!has_valid_content(&[], "movie"));
+        assert!(!has_valid_content(&[], "movies"));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 	import SettingsPage from '#lib/settings/SettingsPage.svelte';
 	import RulesCard from '#lib/settings/rules/RulesCard.svelte';
 	import ProtocolCard from '#lib/settings/rules/ProtocolCard.svelte';
+	import FakesCard from '#lib/settings/rules/FakesCard.svelte';
 	import TimingCard from '#lib/settings/rules/TimingCard.svelte';
 	import MediaTypesCard from '#lib/settings/rules/MediaTypesCard.svelte';
 	import { orderSentence } from '#lib/settings/rules.js';
@@ -15,6 +16,7 @@
 	<div class="cards">
 		<RulesCard profiles={data.profiles} />
 		<ProtocolCard defaults={data.protocol} />
+		<FakesCard length={data.length} />
 		<TimingCard upgrade={data.upgrade} />
 		<MediaTypesCard
 			types={data.types}

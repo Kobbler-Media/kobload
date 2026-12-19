@@ -145,6 +145,7 @@ async fn test_download_grab_reuses_a_torrent_a_stream_already_added() {
         debrid_providers: resolver.as_ref(),
     };
     let request = StreamResolveRequest {
+        runtime_minutes: None,
         debrid_provider_id: Uuid::parse_str(f.config.api_key.as_deref().unwrap()).unwrap(),
         release_key: Some(hash('a')),
         magnet_url: None,

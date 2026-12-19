@@ -5,8 +5,9 @@ use time::format_description::well_known::Rfc3339;
 use tracing::warn;
 
 use super::attempt_log::{AttemptLog, Origin, Started, Step};
+use super::length_check::{self, Served};
 use super::outcomes::record_report;
-use super::resolve::{StreamResolveContext, lane};
+use super::resolve::{StreamResolveContext, expected, lane};
 use super::service::StreamSearchError;
 use super::usenet_failure;
 use super::usenet_flight::{self, ImportJob};
@@ -128,6 +129,26 @@ pub async fn resolve(
         Purpose::Warm
     };
     let response = response(&engine, &imported, output, behind);
+    let served = Served {
+        release_key: &imported.release_key,
+        release_title: request
+            .release_title
+            .as_deref()
+            .or(release.release_title.as_deref()),
+        url: &response.stream_url,
+        filename: &response.filename,
+        filesize: response.filesize,
+    };
+    if let Some(message) =
+        length_check::refusal(ctx.pool, ctx.http_client, expected(request), &served).await
+    {
+        if outputs::videos(&imported.outputs) == 1 {
+            demote_no_video(ctx, request, &imported.release_key, &release).await;
+        }
+        log.record(Step::Failed, &message, Change::failed(&message))
+            .await;
+        return Err(failed(message));
+    }
     let sampled = Sampled {
         pool: ctx.pool.clone(),
         engine,

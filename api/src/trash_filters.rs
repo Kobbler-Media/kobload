@@ -179,6 +179,7 @@ pub struct TrashFilterSet {
 struct CompiledCf {
     category: String,
     or_groups: HashSet<String>,
+    or_group_patterns: Vec<Rule>,
     or_title_patterns: Vec<Rule>,
     and_specs: Vec<CompiledSpec>,
 }
@@ -236,13 +237,20 @@ impl CompiledCf {
             }
         }
 
-        let has_optional = !self.or_groups.is_empty() || !self.or_title_patterns.is_empty();
+        let has_optional = !self.or_groups.is_empty()
+            || !self.or_group_patterns.is_empty()
+            || !self.or_title_patterns.is_empty();
         if has_optional {
             let group_lower = release_group.map(|g| g.to_ascii_lowercase());
             if let Some(ref g) = group_lower
                 && self.or_groups.contains(g.as_str())
             {
                 return true;
+            }
+            for pat in &self.or_group_patterns {
+                if pat.is_match(release_group.unwrap_or(""), group_hits) {
+                    return true;
+                }
             }
             for pat in &self.or_title_patterns {
                 if pat.is_match(title, title_hits) {
@@ -748,6 +756,7 @@ fn compile_with(rows: &[TrashFilterRow], use_sets: bool) -> Result<TrashFilterSe
         } else {
             // Blocklist category — build a CompiledCf.
             let mut or_groups = HashSet::new();
+            let mut or_group_patterns = Vec::new();
             let mut or_title_patterns = Vec::new();
             let mut and_specs = Vec::new();
 
@@ -779,16 +788,9 @@ fn compile_with(rows: &[TrashFilterRow], use_sets: bool) -> Result<TrashFilterSe
                             or_groups.insert(name);
                         }
                     } else {
-                        // Fallback: compile as regex, but treat as an AND
-                        // spec with negate=false so it runs against the group.
-                        match rules.compile(&row.pattern, true) {
-                            Ok(re) => {
-                                and_specs.push(CompiledSpec {
-                                    pattern: re,
-                                    is_group_spec: true,
-                                    negate: false,
-                                });
-                            }
+                        // Radarr and Sonarr ignore case, as the name set does.
+                        match rules.compile(&format!("(?i){}", row.pattern), true) {
+                            Ok(re) => or_group_patterns.push(re),
                             Err(e) => {
                                 warn!(
                                     pattern = row.pattern,
@@ -835,6 +837,7 @@ fn compile_with(rows: &[TrashFilterRow], use_sets: bool) -> Result<TrashFilterSe
             blocklist.push(CompiledCf {
                 category: (*category).to_owned(),
                 or_groups,
+                or_group_patterns,
                 or_title_patterns,
                 and_specs,
             });
@@ -979,6 +982,7 @@ mod tests {
         let cf = CompiledCf {
             category: "lq".to_owned(),
             or_groups: HashSet::from(["yify".to_owned(), "yts".to_owned()]),
+            or_group_patterns: Vec::new(),
             or_title_patterns: Vec::new(),
             and_specs: Vec::new(),
         };
@@ -994,6 +998,7 @@ mod tests {
         let cf = CompiledCf {
             category: "lq_title".to_owned(),
             or_groups: HashSet::new(),
+            or_group_patterns: Vec::new(),
             or_title_patterns: vec![Rule::Fancy(FancyRegex::new(r"\b(CAMRip)\b").unwrap())],
             and_specs: Vec::new(),
         };
@@ -1007,6 +1012,7 @@ mod tests {
         let cf = CompiledCf {
             category: "x265_hd".to_owned(),
             or_groups: HashSet::new(),
+            or_group_patterns: Vec::new(),
             or_title_patterns: Vec::new(),
             and_specs: vec![
                 CompiledSpec {
@@ -1036,6 +1042,7 @@ mod tests {
         let cf = CompiledCf {
             category: "test".to_owned(),
             or_groups: HashSet::from(["badgrp".to_owned()]),
+            or_group_patterns: Vec::new(),
             or_title_patterns: Vec::new(),
             and_specs: vec![CompiledSpec {
                 pattern: Rule::Fancy(FancyRegex::new(r"(?i)\b720p\b").unwrap()),
@@ -1058,6 +1065,7 @@ mod tests {
             blocklist: vec![CompiledCf {
                 category: "lq".to_owned(),
                 or_groups: HashSet::from(["yify".to_owned()]),
+                or_group_patterns: Vec::new(),
                 or_title_patterns: Vec::new(),
                 and_specs: Vec::new(),
             }],
@@ -1116,6 +1124,44 @@ mod tests {
             fs.check_blocklist("Movie.BluRay.2024", Some("NTb"))
                 .is_none()
         );
+    }
+
+    /// Optional specs are alternatives. One group pattern too complex for the name set
+    /// used to become a condition on the whole category, which then blocked nobody.
+    #[test]
+    fn complex_group_patterns_block_alongside_plain_ones() {
+        let row = |spec_name: &str, pattern: &str| TrashFilterRow {
+            category: "lq".to_owned(),
+            spec_name: spec_name.to_owned(),
+            filter_type: "release_group".to_owned(),
+            pattern: pattern.to_owned(),
+            negate: false,
+            required: false,
+            tier_bonus: None,
+        };
+        let fs = compile(&[
+            row("JFF", "^(JFF)$"),
+            row("24xHD", r"\b(24xHD)\b"),
+            row("HDS", "^(10bit-)?HDS$"),
+        ]);
+        for (title, group, blocked) in [
+            (
+                "avengers.doomsday.2026.720p.web.h264-jff",
+                Some("jff"),
+                true,
+            ),
+            ("Movie.2024.720p.WEB.H264-JFF", Some("JFF"), true),
+            ("Movie.2024.1080p.WEB.H264-24xHD", Some("24xHD"), true),
+            ("movie.2024.1080p.web.h264-hds", Some("hds"), true),
+            ("Movie.2024.1080p.WEB.H264-NTb", Some("NTb"), false),
+            ("Movie.2024.1080p.WEB.H264", None, false),
+        ] {
+            assert_eq!(
+                fs.check_blocklist(title, group),
+                blocked.then_some("lq"),
+                "{title}"
+            );
+        }
     }
 
     #[test]

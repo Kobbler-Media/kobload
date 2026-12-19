@@ -53,6 +53,10 @@ pub fn routes() -> Router<AppState> {
             get(get_upgrade_defaults).put(set_upgrade_defaults),
         )
         .route(
+            "/api/v1/settings/video-length",
+            get(get_video_length).put(set_video_length),
+        )
+        .route(
             "/api/v1/settings/koblem",
             get(get_koblem_settings).put(set_koblem_settings),
         )
@@ -152,6 +156,38 @@ async fn set_upgrade_defaults(
     }
 
     match app_settings::set_upgrade_defaults(&state.pool, &body).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct VideoLengthSettings {
+    min_video_minutes: u32,
+}
+
+async fn get_video_length(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if require_auth(&state, &headers).await.is_err() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    match app_settings::get_min_video_minutes(&state.pool).await {
+        Ok(min_video_minutes) => Json(VideoLengthSettings { min_video_minutes }).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn set_video_length(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<VideoLengthSettings>,
+) -> impl IntoResponse {
+    if require_auth(&state, &headers).await.is_err() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    let minutes = serde_json::json!(body.min_video_minutes);
+    match app_settings::set(&state.pool, app_settings::keys::MIN_VIDEO_MINUTES, &minutes).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }

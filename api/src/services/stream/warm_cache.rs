@@ -33,6 +33,7 @@ use crate::debrid::{
 use crate::repositories::stream_attempts::Change;
 use crate::services::stream::load_provider_config;
 use crate::types::DownloadStreamEvent;
+use crate::video_length::Expected;
 use nats_jobs::types::{StreamGroup, StreamOption, StreamSourceType};
 use sqlx::PgPool;
 
@@ -266,6 +267,7 @@ pub async fn warm_top_results(
     debrid_providers: std::sync::Arc<dyn DebridProviderResolver>,
     download_events: broadcast::Sender<DownloadStreamEvent>,
     options: Vec<StreamOption>,
+    expected: Expected,
 ) {
     // A season pack appears once per episode file; its cache status is the torrent's, so
     // one probe answers for all of them.
@@ -349,7 +351,7 @@ pub async fn warm_top_results(
             let Ok(_permit) = semaphore.acquire().await else {
                 return;
             };
-            warm_one(idx, option, ctx, download_events).await;
+            warm_one(idx, option, expected, ctx, download_events).await;
         }));
     }
     for task in tasks {
@@ -368,6 +370,7 @@ fn warm_key(option: &StreamOption) -> Option<WarmCacheKey> {
 async fn warm_one(
     idx: usize,
     option: StreamOption,
+    expected: Expected,
     ctx: FlightContext,
     download_events: broadcast::Sender<DownloadStreamEvent>,
 ) {
@@ -405,6 +408,7 @@ async fn warm_one(
             .unwrap_or_else(|| format!("magnet:?xt=urn:btih:{info_hash}")),
         release_title: Some(option.release_title.clone()),
         want_link: true,
+        expected,
         log,
     };
 
@@ -548,6 +552,17 @@ async fn poll_warm_entry(
                     .await
                 {
                     Ok(u) => {
+                        if let Some(message) = job.length_refusal(&ctx, &u).await {
+                            job.log
+                                .record(Step::Failed, &message, Change::failed(&message))
+                                .await;
+                            if !torrent.is_pack() {
+                                record(Some(UnavailableReason::Dead)).await;
+                                flight::release_probe(&ctx, &job, &torrent_id).await;
+                            }
+                            failed(key, message);
+                            return;
+                        }
                         info!(info_hash = %key.release_key, "Warm poll: ready, unrestricted");
                         let link = ReadyLink {
                             stream_url: u.url,

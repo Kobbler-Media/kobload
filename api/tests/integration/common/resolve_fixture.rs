@@ -4,6 +4,7 @@ use std::time::Duration;
 use kobload_api::debrid::DebridProviderResolver;
 use kobload_api::services::stream::warm_cache::warm_top_results;
 use kobload_api::services::stream::{StreamResolveContext, stream_resolve};
+use kobload_api::video_length::Expected;
 use nats_jobs::types::{
     StreamFile, StreamOption, StreamPriority, StreamResolveRequest, StreamResolveResponse,
     StreamSourceType,
@@ -91,6 +92,7 @@ impl Fixture {
         stream_resolve(
             &ctx,
             &StreamResolveRequest {
+                runtime_minutes: None,
                 debrid_provider_id: self.provider_id,
                 release_key: Some(hash.to_string()),
                 magnet_url: None,
@@ -111,12 +113,21 @@ impl Fixture {
     }
 
     pub fn warm_options(&self, options: Vec<StreamOption>) -> tokio::task::JoinHandle<()> {
+        self.warm_expecting(options, Expected::Exempt)
+    }
+
+    pub fn warm_expecting(
+        &self,
+        options: Vec<StreamOption>,
+        expected: Expected,
+    ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(warm_top_results(
             self.server.pool.clone(),
             self.server.app_state.http_client.clone(),
             self.resolver.clone(),
             self.server.app_state.download_events.clone(),
             options,
+            expected,
         ))
     }
 

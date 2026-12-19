@@ -1,4 +1,4 @@
-use crate::parsing::file::VIDEO_EXTENSIONS;
+use crate::parsing::file::{VIDEO_EXTENSIONS, is_decoy_video};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::time::Duration;
@@ -111,7 +111,7 @@ impl DebridFile {
     fn is_video(&self) -> bool {
         let basename = self.path.rsplit('/').next().unwrap_or(&self.path);
         let ext = basename.rsplit('.').next().unwrap_or("");
-        VIDEO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+        VIDEO_EXTENSIONS.contains(&ext.to_lowercase().as_str()) && !is_decoy_video(&self.path)
     }
 
     fn is_sample(&self) -> bool {
@@ -199,6 +199,27 @@ pub struct DebridTorrent {
 }
 
 impl DebridTorrent {
+    /// A fake, whose only video is a decoy, is reported failed whatever the provider says
+    /// of it. Keep "not a video" in the message: kobbler classifies on it.
+    pub fn failing_fakes(mut self) -> Self {
+        let decoy = self.files.iter().find(|f| is_decoy_video(&f.path));
+        if let Some(decoy) = decoy
+            && !self.files.iter().any(|f| f.is_video() && !f.is_sample())
+        {
+            self.status = DebridTorrentStatus::Error {
+                message: format!(
+                    "Fake release, not a video: it holds only the decoy {}",
+                    decoy.path
+                ),
+            };
+        }
+        self
+    }
+
+    pub fn is_pack(&self) -> bool {
+        DebridFile::pack_select_ids(&self.files).len() > 1
+    }
+
     pub fn wanted_link(&self, name: Option<&str>, id: Option<i32>) -> Option<&str> {
         match DebridFile::wanted(&self.files, name, id) {
             Some(f) => self.link_for(f.id),

@@ -196,6 +196,7 @@ export function formatWindow(hours: number): string {
 export const WINDOW_CHOICES = [0, 168, 720, 2160];
 
 export const DELAY_CHOICES = [0, 15, 30, 60, 120, 150, 360, 720, 1440];
+export const MIN_VIDEO_CHOICES = [0, 2, 5, 10, 15];
 
 export type Order = 'usenet' | 'torrent' | 'none';
 

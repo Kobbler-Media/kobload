@@ -68,6 +68,8 @@ fn processed(title: &str) -> ProcessedRelease {
 
 fn movie_want(title: &str) -> MediaWant {
     MediaWant::Movie {
+        home_release_date: None,
+        runtime_minutes: None,
         title: title.into(),
         year: Some(2024),
         identifiers: None,

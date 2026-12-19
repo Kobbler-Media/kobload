@@ -12,6 +12,7 @@ use nats_jobs::MediaWant;
 #[test]
 fn test_quality_media_kind_mapping() {
     let tv_episode = MediaWant::TvEpisode {
+        runtime_minutes: None,
         absolute: None,
         show_name: "Test".into(),
         season: "1".into(),
@@ -43,6 +44,8 @@ fn test_quality_media_kind_mapping() {
     assert_eq!(quality_media_kind(&tv_season), Some("tv"));
 
     let movie = MediaWant::Movie {
+        home_release_date: None,
+        runtime_minutes: None,
         title: "Test".into(),
         year: None,
         identifiers: None,

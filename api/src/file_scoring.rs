@@ -52,6 +52,7 @@ const JUNK_PATTERNS: &[&str] = &[
     ".srr",
     "featurette",
     "trailer",
+    "readme",
     ".sfv",
     ".par2",
     "behind.the.scenes",

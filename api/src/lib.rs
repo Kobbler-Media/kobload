@@ -46,6 +46,7 @@ pub mod test_utils;
 pub mod trash_filters;
 pub mod types;
 pub mod usenet;
+pub mod video_length;
 pub mod wanted_name;
 pub mod watch;
 pub mod webhook_dispatch;

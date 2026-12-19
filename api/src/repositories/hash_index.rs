@@ -1,13 +1,14 @@
 //! Repository for the torrent hash index — local cache of torrent metadata
 //! seeded from bulk dumps and enriched from live searches, external APIs, and DHT.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use nats_jobs::ParsedMedia;
 use serde::{Deserialize, Serialize};
 use sqlx::{Executor, PgPool, Postgres, Row};
 
 use super::Result;
+use crate::parsing::file::is_decoy_video;
 
 /// Derive (season, episodes) for a torrent-level hash index entry from already-parsed media.
 /// Rules:
@@ -101,7 +102,7 @@ pub async fn search_since(pool: &PgPool, since: time::OffsetDateTime) -> Result<
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows)
+    without_fakes(pool, rows, |r| &r.info_hash).await
 }
 
 /// Search by IMDB ID — parent-row-only variant (no per-file data).
@@ -157,14 +158,11 @@ where
 }
 
 /// Full-text search by title — fallback when no IMDB ID.
-pub async fn search_by_title<'e, E>(
-    exec: E,
+pub async fn search_by_title(
+    pool: &PgPool,
     title: &str,
     year: Option<i16>,
-) -> Result<Vec<HashIndexRow>>
-where
-    E: Executor<'e, Database = Postgres>,
-{
+) -> Result<Vec<HashIndexRow>> {
     let rows = if let Some(y) = year {
         sqlx::query_as!(
             HashIndexRow,
@@ -179,7 +177,7 @@ where
             title,
             y,
         )
-        .fetch_all(exec)
+        .fetch_all(pool)
         .await?
     } else {
         sqlx::query_as!(
@@ -193,11 +191,11 @@ where
                LIMIT 500"#,
             title,
         )
-        .fetch_all(exec)
+        .fetch_all(pool)
         .await?
     };
 
-    Ok(rows)
+    without_fakes(pool, rows, |r| &r.info_hash).await
 }
 
 /// A hash index row with optional per-file data.
@@ -282,7 +280,7 @@ pub async fn search_by_imdb_with_files(
                    )
                )
              )
-           ORDER BY h.size DESC NULLS LAST, f.file_idx ASC NULLS LAST
+           ORDER BY h.size DESC NULLS LAST, h.info_hash, f.file_idx ASC NULLS LAST
            LIMIT 5000"#,
     )
     .bind(imdb_id)
@@ -291,7 +289,7 @@ pub async fn search_by_imdb_with_files(
     .fetch_all(pool)
     .await?;
 
-    // Group by info_hash — rows are ordered by (hash, file_idx)
+    // Grouping needs each torrent's rows adjacent, hence info_hash in the ORDER BY.
     let mut result: Vec<HashIndexRowWithFiles> = Vec::new();
     let mut current_hash: Option<String> = None;
 
@@ -322,6 +320,7 @@ pub async fn search_by_imdb_with_files(
         }
 
         if let (Some(idx), Some(filename)) = (file_idx, file_filename)
+            && !is_decoy_video(&filename)
             && let Some(entry) = result.last_mut()
         {
             let file_season: Option<i16> = row.get("file_season");
@@ -338,7 +337,36 @@ pub async fn search_by_imdb_with_files(
         }
     }
 
-    Ok(result)
+    without_fakes(pool, result, |r| &r.info_hash).await
+}
+
+/// Drops torrents whose only indexed video is a decoy. A second query rather than a join:
+/// the files table is far too large to let the planner near it as a whole.
+async fn without_fakes<T>(
+    pool: &PgPool,
+    mut rows: Vec<T>,
+    info_hash: impl Fn(&T) -> &str,
+) -> Result<Vec<T>> {
+    let hashes: Vec<&str> = rows.iter().map(&info_hash).collect();
+    if hashes.is_empty() {
+        return Ok(rows);
+    }
+    let videos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT info_hash, filename FROM torrent_hash_files
+         WHERE info_hash = ANY($1) AND media_type = 'video'",
+    )
+    .bind(&hashes as &[&str])
+    .fetch_all(pool)
+    .await?;
+    let (decoys, real): (Vec<_>, Vec<_>) = videos
+        .into_iter()
+        .partition(|(_, name)| is_decoy_video(name));
+    let mut fakes: HashSet<String> = decoys.into_iter().map(|(hash, _)| hash).collect();
+    for (hash, _) in &real {
+        fakes.remove(hash);
+    }
+    rows.retain(|r| !fakes.contains(info_hash(r)));
+    Ok(rows)
 }
 
 /// Deduplicate entries by info_hash, merging metadata from duplicates.
@@ -778,15 +806,12 @@ pub struct RecentEntry {
 
 /// Entries first seen since `since` whose title has any of `words`, for the
 /// review queue. `words` must be plain alphanumeric terms.
-pub async fn recent_with_any_word<'e, E>(
-    exec: E,
+pub async fn recent_with_any_word(
+    pool: &PgPool,
     since: time::OffsetDateTime,
     words: &[String],
     limit: i64,
-) -> Result<Vec<RecentEntry>>
-where
-    E: Executor<'e, Database = Postgres>,
-{
+) -> Result<Vec<RecentEntry>> {
     if words.is_empty() {
         return Ok(Vec::new());
     }
@@ -804,7 +829,7 @@ where
         since,
         limit,
     )
-    .fetch_all(exec)
+    .fetch_all(pool)
     .await?;
-    Ok(rows)
+    without_fakes(pool, rows, |r| &r.info_hash).await
 }

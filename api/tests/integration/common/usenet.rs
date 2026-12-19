@@ -441,10 +441,17 @@ pub struct UsenetRig {
 
 impl UsenetRig {
     pub async fn start() -> Self {
+        Self::streaming_from(STREAM_BASE).await
+    }
+
+    pub async fn streaming_from(stream_base: &str) -> Self {
         let engine = MockEngine::start().await;
         let nzbs = NzbHost::start().await;
         let usenet = Arc::new(UsenetEngine::new(
-            engine.settings(),
+            EngineSettings {
+                stream_base_url: stream_base.to_string(),
+                ..engine.settings()
+            },
             super::local_only_http_client(),
         ));
         let tv = TvWatch::start_with_debrid(Arc::new(DefaultDebridProviderResolver::with_usenet(

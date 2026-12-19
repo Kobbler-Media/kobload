@@ -13,6 +13,7 @@ const OTHER_SEASON: &str = "[SubsPlease] Kitsune Days - 30 (1080p) [ABCD5678]";
 
 fn season_want() -> nats_jobs::MediaWant {
     let episode = |n: u32| nats_jobs::EpisodeRef {
+        runtime_minutes: None,
         season: "2".into(),
         episode: n.to_string(),
         sort_order: Some(n as i32),

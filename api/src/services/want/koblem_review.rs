@@ -337,6 +337,7 @@ mod tests {
 
     fn ep(n: &str) -> EpisodeRef {
         EpisodeRef {
+            runtime_minutes: None,
             absolute: None,
             season: "27".to_string(),
             episode: n.to_string(),
@@ -627,6 +628,7 @@ mod tests {
     #[test]
     fn tv_episode_does_not_populate_episodes_needed() {
         let mw = MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "SVU".to_string(),
             season: "27".to_string(),

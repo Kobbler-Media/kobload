@@ -962,6 +962,30 @@ where
     Ok(row.and_then(|r| r.watch_pattern_id.map(|pid| (pid, r.release_title))))
 }
 
+/// What kobload itself grabbed this download for. `None` for a release a person picked,
+/// which is theirs to judge.
+pub async fn auto_grabbed_want<'e, E>(
+    exec: E,
+    download_id: Uuid,
+) -> Result<Option<serde_json::Value>>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let want = sqlx::query_scalar!(
+        r#"
+        SELECT p.media_want
+        FROM watch_matches m
+        JOIN watch_patterns p ON p.id = m.watch_pattern_id
+        WHERE m.download_id = $1 AND m.matched_pattern <> 'manual'
+        LIMIT 1
+        "#,
+        download_id,
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(want.flatten())
+}
+
 /// Mark watch matches as import-confirmed for a given download, and mark the
 /// imports it replaced as `action = 'replaced'`.
 ///

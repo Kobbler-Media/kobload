@@ -78,7 +78,7 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
     });
 
     // Gate 3: Structural rejection
-    let structural_result = match &prep {
+    let mut structural_result = match &prep {
         Some(parsed) => structural_reject_with_parsed(
             release,
             parsed,
@@ -88,7 +88,6 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
         ),
         None => structural_reject(release, config.media_want, config.search_context),
     };
-    let structural_rejected = structural_result.is_some();
     if let Some(reason) = structural_result {
         reject_reasons.push(RejectReason::Structural(reason));
     }
@@ -137,6 +136,13 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
             reject_reasons.push(RejectReason::Quality(*qr));
         }
     }
+    if structural_result.is_none()
+        && let Some(reason) = low_quality_group_before_home_release(config.media_want, &quality)
+    {
+        structural_result = Some(reason);
+        reject_reasons.push(RejectReason::Structural(reason));
+    }
+    let structural_rejected = structural_result.is_some();
 
     // Gate 7: Episode filter (TvSeason only)
     let episode_key = if let Some(episodes_needed) = config.episodes_needed

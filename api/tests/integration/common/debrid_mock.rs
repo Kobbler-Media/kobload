@@ -52,6 +52,7 @@ struct MockState {
     refused_adds: u32,
     active_limit: Option<usize>,
     served_as: HashMap<String, (String, String)>,
+    served_from: HashMap<String, (String, i64)>,
     account: Option<DebridAccountStatus>,
 }
 
@@ -235,6 +236,15 @@ impl MockDebrid {
             .unwrap()
             .served_as
             .insert(hash.to_string(), (filename.to_string(), mime.to_string()));
+    }
+
+    /// This hash's link leads to a real file, said to be `size` bytes.
+    pub fn serve_from(&self, hash: &str, url: String, size: i64) {
+        self.state
+            .lock()
+            .unwrap()
+            .served_from
+            .insert(hash.to_string(), (url, size));
     }
 
     pub fn rate_limit_next_adds(&self, n: u32) {
@@ -566,10 +576,23 @@ impl DebridProvider for MockDebrid {
                 None,
             ),
         };
+        let (url, filesize) = self
+            .state
+            .lock()
+            .unwrap()
+            .served_from
+            .get(&hash)
+            .cloned()
+            .unwrap_or_else(|| {
+                (
+                    format!("https://mock.invalid/stream/{torrent_id}/{file_id}"),
+                    2_000_000_000,
+                )
+            });
         Ok(UnrestrictedLink {
-            url: format!("https://mock.invalid/stream/{torrent_id}/{file_id}"),
+            url,
             filename,
-            filesize: 2_000_000_000,
+            filesize,
             mime_type,
             expires_at: None,
         })

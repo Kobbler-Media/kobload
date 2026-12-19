@@ -67,6 +67,7 @@ pub mod keys {
     pub const FEED_LOGGING_ENABLED: &str = "feed_logging_enabled";
     pub const DEBRID_LOGGING_ENABLED: &str = "debrid_logging_enabled";
     pub const KOBLEM_SETTINGS: &str = "koblem_settings";
+    pub const MIN_VIDEO_MINUTES: &str = "min_video_minutes";
 }
 
 /// Protocol defaults stored in app_settings.
@@ -178,6 +179,20 @@ where
         Some(val) => Ok(val.as_bool().unwrap_or(false)),
         None => Ok(false),
     }
+}
+
+pub const DEFAULT_MIN_VIDEO_MINUTES: u32 = 5;
+
+/// The shortest an episode or film with no listed length may play. 0 allows any.
+pub async fn get_min_video_minutes<'e, E>(exec: E) -> Result<u32>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    Ok(get(exec, keys::MIN_VIDEO_MINUTES)
+        .await?
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(DEFAULT_MIN_VIDEO_MINUTES))
 }
 
 /// Koblem (local LLM review) settings stored in app_settings.

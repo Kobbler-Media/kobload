@@ -338,6 +338,7 @@ mod tests {
     fn test_is_episode_needed() {
         let episodes_needed = vec![
             nats_jobs::EpisodeRef {
+                runtime_minutes: None,
                 absolute: None,
                 season: "1".to_string(),
                 episode: "2".to_string(),
@@ -348,6 +349,7 @@ mod tests {
                 title: None,
             },
             nats_jobs::EpisodeRef {
+                runtime_minutes: None,
                 absolute: None,
                 season: "1".to_string(),
                 episode: "3".to_string(),
@@ -458,6 +460,7 @@ mod tests {
     #[test]
     fn test_episode_needs_search() {
         let make_ep = |in_library: Option<bool>| nats_jobs::EpisodeRef {
+            runtime_minutes: None,
             absolute: None,
             season: "1".to_string(),
             episode: "1".to_string(),
@@ -478,6 +481,7 @@ mod tests {
 
     fn ep(episode: u32, in_library: Option<bool>, height: Option<i32>) -> nats_jobs::EpisodeRef {
         nats_jobs::EpisodeRef {
+            runtime_minutes: None,
             absolute: None,
             season: "1".to_string(),
             episode: episode.to_string(),
@@ -540,6 +544,7 @@ mod tests {
     fn test_all_episodes_covered() {
         let eps = vec![
             nats_jobs::EpisodeRef {
+                runtime_minutes: None,
                 absolute: None,
                 season: "1".to_string(),
                 episode: "1".to_string(),
@@ -550,6 +555,7 @@ mod tests {
                 title: None,
             },
             nats_jobs::EpisodeRef {
+                runtime_minutes: None,
                 absolute: None,
                 season: "1".to_string(),
                 episode: "2".to_string(),
@@ -560,6 +566,7 @@ mod tests {
                 title: None,
             },
             nats_jobs::EpisodeRef {
+                runtime_minutes: None,
                 absolute: None,
                 season: "1".to_string(),
                 episode: "3".to_string(),

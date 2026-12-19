@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT p.media_want\n        FROM watch_matches m\n        JOIN watch_patterns p ON p.id = m.watch_pattern_id\n        WHERE m.download_id = $1 AND m.matched_pattern <> 'manual'\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_want",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "watch_patterns",
+            "name": "media_want"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e01c19a09cef052e6b05e7a9a14d57056882cb425b3d02e50f97ead385293c2b"
+}

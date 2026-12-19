@@ -31,6 +31,7 @@ use crate::services::search::SourceFilter;
 use crate::services::want::scoring::SearchContext;
 use crate::trash_filters::TrashFilterCache;
 use crate::usenet::outputs::Target;
+use crate::video_length::Expected;
 use crate::watch::Release;
 use crate::xem::XemCache;
 use nats_jobs::types::{StreamOption, StreamSearchRequest, StreamSearchResponse, StreamSourceType};
@@ -1031,7 +1032,7 @@ pub async fn stream_search(
     if let Some(id) = search_id {
         let listed = ListedSearch::new(id, request, &options, &mut why);
         let pool = ctx.pool.clone();
-        let warm = (!options.is_empty()).then(|| warm_args(ctx, &options));
+        let warm = (!options.is_empty()).then(|| warm_args(ctx, request, &options));
         tokio::spawn(async move {
             if listed.record(&pool).await
                 && let Some(args) = warm
@@ -1040,7 +1041,7 @@ pub async fn stream_search(
             }
         });
     } else if !options.is_empty() {
-        tokio::spawn(warm_args(ctx, &options).run());
+        tokio::spawn(warm_args(ctx, request, &options).run());
     }
 
     Ok(StreamSearchResponse { options, errors })
@@ -1052,12 +1053,21 @@ struct WarmArgs {
     providers: std::sync::Arc<dyn crate::debrid::DebridProviderResolver>,
     events: tokio::sync::broadcast::Sender<crate::types::DownloadStreamEvent>,
     options: Vec<StreamOption>,
+    expected: Expected,
 }
 
 // Warming gets the full list: it applies its own WARM_TOP_N and the provider's free-slot
 // budget, and truncating here would cap it below the client's auto-fallback depth.
-fn warm_args(ctx: &StreamSearchContext<'_>, options: &[StreamOption]) -> WarmArgs {
+fn warm_args(
+    ctx: &StreamSearchContext<'_>,
+    request: &StreamSearchRequest,
+    options: &[StreamOption],
+) -> WarmArgs {
     WarmArgs {
+        expected: request
+            .media_want
+            .as_ref()
+            .map_or(Expected::Exempt, Expected::for_want),
         pool: ctx.pool.clone(),
         http_client: ctx.http_client.clone(),
         providers: ctx.debrid_providers_arc.clone(),
@@ -1075,6 +1085,7 @@ impl WarmArgs {
             self.providers,
             self.events,
             self.options,
+            self.expected,
         )
         .await;
     }

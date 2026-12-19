@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::account_index;
 use super::attempt_log::{AttemptLog, Step};
+use super::length_check::{self, Served};
 use super::warm_cache::{UnavailableReason, reason_for_error};
 use crate::debrid::magnet;
 use crate::debrid::{
@@ -20,6 +21,7 @@ use crate::debrid::{
 use crate::repositories::cached_files;
 use crate::repositories::stream_attempts::Change;
 use crate::repositories::stream_torrents;
+use crate::video_length::Expected;
 
 /// What kobbler's `classify` reads as `blocked`; keep "refused this" in it.
 pub const REFUSED_MESSAGE: &str = "Real-Debrid refused this release. Try a different source.";
@@ -81,6 +83,7 @@ pub struct Job {
     pub release_title: Option<String>,
     /// A download fetches every link itself; only a stream needs one unrestricted here.
     pub want_link: bool,
+    pub expected: Expected,
     pub log: AttemptLog,
 }
 
@@ -90,6 +93,21 @@ impl Job {
         self.file_id
             .filter(|_| provider == DebridProviderType::RealDebrid)
             .map(|idx| idx + 1)
+    }
+
+    pub async fn length_refusal(
+        &self,
+        ctx: &FlightContext,
+        link: &UnrestrictedLink,
+    ) -> Option<String> {
+        let served = Served {
+            release_key: &self.info_hash,
+            release_title: self.release_title.as_deref(),
+            url: &link.url,
+            filename: &link.filename,
+            filesize: link.filesize,
+        };
+        length_check::refusal(&ctx.pool, &ctx.http_client, self.expected, &served).await
     }
 }
 
@@ -317,7 +335,7 @@ impl Run {
                             continue;
                         }
                         served => {
-                            let out = self.ready(&torrent_id, served).await;
+                            let out = self.ready(&torrent, reused, served).await;
                             if matches!(out, Acquired::Ready { .. }) {
                                 self.remember_set(&torrent).await;
                             }
@@ -588,9 +606,20 @@ impl Run {
 
     async fn ready(
         &self,
-        torrent_id: &str,
+        torrent: &DebridTorrent,
+        reused: bool,
         served: Result<UnrestrictedLink, DebridError>,
     ) -> Acquired {
+        if let Ok(link) = &served
+            && is_video(link)
+            && let Some(message) = self.job.length_refusal(&self.ctx, link).await
+        {
+            if !torrent.is_pack() {
+                self.record(Some(UnavailableReason::Dead)).await;
+                self.discard(&torrent.id, reused).await;
+            }
+            return Acquired::Failed { message };
+        }
         match served {
             Ok(u) if !is_video(&u) => {
                 self.record(Some(UnavailableReason::Dead)).await;
@@ -615,7 +644,7 @@ impl Run {
                                 .unwrap_or_default()
                         }),
                     },
-                    torrent_id: self.ctx.provider_type.prefixed_id(torrent_id),
+                    torrent_id: self.ctx.provider_type.prefixed_id(&torrent.id),
                 }
             }
             Err(e) => {

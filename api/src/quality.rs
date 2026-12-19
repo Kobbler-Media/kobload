@@ -608,6 +608,9 @@ pub fn score_quality_parsed(
     // TRaSH Guides community filters — global blocklist + tier bonuses
     // Some categories (no_group, x265_hd) are soft-penalized rather than
     // hard-rejected so older/niche content with only these releases still surfaces.
+    // Groups on the low-quality list rank behind every other release but stay available:
+    // many are listed over nitpicks. `low_quality_group_before_home_release` is the gate
+    // for the ones that mislabel cams.
     let use_trash = profile.map(|p| p.use_trash_filters).unwrap_or(true);
     if use_trash
         && !rejected
@@ -615,17 +618,14 @@ pub fn score_quality_parsed(
         && let Some(category) = blocklist(filters, parsed.release_group.as_deref())
     {
         let category = category.as_str();
-        let soft_penalty = matches!(category, "no_group" | "x265_hd");
-        if soft_penalty {
-            let v = -0.3;
-            score += v;
-            bd.trash_filter = v;
-        } else {
-            let v = -1.0;
-            score += v;
-            bd.trash_filter = v;
-            rejected = true;
-        }
+        let (v, hard) = match category {
+            "no_group" | "x265_hd" => (-0.3, false),
+            "lq" => (LOW_QUALITY_GROUP_PENALTY, false),
+            _ => (-1.0, true),
+        };
+        score += v;
+        bd.trash_filter = v;
+        rejected |= hard;
         reject_reasons.push(match category {
             "lq" | "lq_title" => QualityRejectReason::TrashLq,
             "upscaled" => QualityRejectReason::TrashUpscaled,
@@ -664,6 +664,9 @@ pub fn score_quality_parsed(
         breakdown: bd,
     }
 }
+
+/// More than resolution, source, codec, audio and group bonuses add up to.
+const LOW_QUALITY_GROUP_PENALTY: f64 = -3.0;
 
 /// Score release health using indexer-provided signals.
 /// Returns a bonus/penalty to add to the quality score.

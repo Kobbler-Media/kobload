@@ -3,7 +3,7 @@ use nats_jobs::StreamEpisode;
 use nats_jobs::types::StreamFile;
 use usenet_proto::OutputInfo;
 
-use crate::parsing::file::VIDEO_EXTENSIONS;
+use crate::parsing::file::{VIDEO_EXTENSIONS, is_decoy_video};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -105,6 +105,7 @@ fn is_video(output: &OutputInfo) -> bool {
     basename(&output.path)
         .rsplit_once('.')
         .is_some_and(|(_, ext)| VIDEO_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
+        && !is_decoy_video(&output.path)
 }
 
 fn is_sample(output: &OutputInfo) -> bool {
@@ -113,6 +114,13 @@ fn is_sample(output: &OutputInfo) -> bool {
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .any(|t| t == "sample")
+}
+
+pub fn videos(outputs: &[OutputInfo]) -> usize {
+    outputs
+        .iter()
+        .filter(|o| is_video(o) && !is_sample(o))
+        .count()
 }
 
 /// The output a request stands for: the given index, else the largest video holding the
@@ -210,6 +218,18 @@ mod tests {
             choose(&movie, Some(9), &Target::Largest),
             Err(Unplayable::NoFile(9))
         );
+    }
+
+    #[test]
+    fn a_readme_video_is_never_the_release() {
+        let fake = outputs(&[("Show.S01E01.1080p.exe", 900), ("readme/readme.mkv", 800)]);
+        let target = Target::Episodes {
+            season: Some(1),
+            episodes: vec![1],
+        };
+        for target in [&target, &Target::Largest] {
+            assert_eq!(choose(&fake, None, target), Err(Unplayable::NoVideo));
+        }
     }
 
     #[test]

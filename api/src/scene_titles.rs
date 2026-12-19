@@ -471,6 +471,7 @@ mod tests {
     #[test]
     fn episode_want_gets_episode_shaped_alias_targets() {
         let media_want = nats_jobs::MediaWant::TvEpisode {
+            runtime_minutes: None,
             absolute: None,
             show_name: "The Block".to_string(),
             season: "22".to_string(),

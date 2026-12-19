@@ -221,6 +221,7 @@ pub fn episode_want(
     tvdb_id: Option<i64>,
 ) -> nats_jobs::MediaWant {
     nats_jobs::MediaWant::TvEpisode {
+        runtime_minutes: None,
         absolute: None,
         show_name: show.to_string(),
         season: season.to_string(),

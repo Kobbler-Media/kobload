@@ -187,6 +187,8 @@ mod tests {
 
     fn movie(title: &str, alternates: &[&str]) -> MediaWant {
         MediaWant::Movie {
+            home_release_date: None,
+            runtime_minutes: None,
             title: title.to_string(),
             year: None,
             release_date: None,

@@ -137,6 +137,7 @@ async fn create_tv_episode_pattern(
     episode_title: Option<&str>,
 ) -> (Uuid, watch_repo::WatchPatternRow) {
     let media_want = nats_jobs::MediaWant::TvEpisode {
+        runtime_minutes: None,
         absolute: None,
         show_name: show_name.to_string(),
         season: season.to_string(),
@@ -243,6 +244,7 @@ async fn create_tv_season_pattern(
 
 fn make_episode_ref(episode: &str, air_date: Option<&str>) -> nats_jobs::EpisodeRef {
     nats_jobs::EpisodeRef {
+        runtime_minutes: None,
         absolute: None,
         season: "1".to_string(),
         episode: episode.to_string(),
@@ -651,6 +653,7 @@ async fn test_year_match_release_scores_higher() {
     // Two identical releases except for year in title.
     // The year-matching one should score higher.
     let media_want = nats_jobs::MediaWant::TvEpisode {
+        runtime_minutes: None,
         absolute: None,
         show_name: "Scrubs".to_string(),
         season: "1".to_string(),
@@ -986,6 +989,7 @@ async fn test_accepts_no_year_in_release() {
 #[tokio::test]
 async fn test_episode_title_boosts_score() {
     let media_want = nats_jobs::MediaWant::TvEpisode {
+        runtime_minutes: None,
         absolute: None,
         show_name: "Scrubs".to_string(),
         season: "1".to_string(),
@@ -1066,6 +1070,7 @@ async fn test_season_episode_title_boosts_score() {
         season: "1".to_string(),
         year: Some(2026),
         episodes_needed: Some(vec![nats_jobs::EpisodeRef {
+            runtime_minutes: None,
             absolute: None,
             season: "1".to_string(),
             episode: "1".to_string(),

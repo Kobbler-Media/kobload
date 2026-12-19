@@ -533,6 +533,7 @@ impl DebridProvider for Throttled {
     ) -> Result<DebridTorrent, DebridError> {
         self.run(|| self.inner.get_torrent(http_client, api_key, torrent_id))
             .await
+            .map(DebridTorrent::failing_fakes)
     }
 
     async fn unrestrict_link(
