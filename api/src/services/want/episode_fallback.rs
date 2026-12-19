@@ -268,6 +268,13 @@ pub(super) async fn run_episode_fallback(
         };
 
         for ep_ref in &missing {
+            if let Some(id) = watch_pattern_id
+                && !watch_repo::pattern_id_exists(ctx.pool, id)
+                    .await
+                    .unwrap_or(true)
+            {
+                break;
+            }
             let mut terms = episode_search_terms(show_name, season, &ep_ref.episode);
             let target = episode_match_target(show_name, season, &ep_ref.episode);
             let mut targets = vec![target];

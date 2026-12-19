@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO removed_wants (source_system, source_id, removed_at)\n           VALUES ($1, $2, $3)\n           ON CONFLICT (source_system, source_id)\n           DO UPDATE SET removed_at = GREATEST(removed_wants.removed_at, EXCLUDED.removed_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dd0766cb7c8ec3dd680d45ce4fa901ed4c05fd11682938edb1494b49b4d615ee"
+}

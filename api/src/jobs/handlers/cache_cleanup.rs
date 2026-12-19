@@ -7,7 +7,7 @@ use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
 use crate::repositories::{
     release_sightings, search_cache, stream_attempts, stream_plays, stream_searches,
-    stream_torrents, usenet_releases, xem_cache,
+    stream_torrents, usenet_releases, watch, xem_cache,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -123,6 +123,10 @@ impl JobHandler for CacheCleanupHandler {
                 .await
                 .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
 
+        let removed_wants_deleted = watch::prune_removed_wants(&self.pool)
+            .await
+            .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
+
         let probes_ingested = crate::services::stream::outcomes::ingest_past_probes(&self.pool)
             .await
             .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
@@ -145,6 +149,7 @@ impl JobHandler for CacheCleanupHandler {
             "stream_plays_deleted": stream_plays_deleted,
             "stream_torrents_deleted": stream_torrents_deleted,
             "usenet_listings_deleted": usenet_listings_deleted,
+            "removed_wants_deleted": removed_wants_deleted,
             "stream_probes_ingested": probes_ingested
         }))
     }

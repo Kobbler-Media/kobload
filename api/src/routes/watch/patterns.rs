@@ -877,7 +877,7 @@ pub(super) async fn bulk_delete_watch_patterns(
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
-    match crate::jobs::handlers::delete_patterns(&state, &body.ids).await {
+    match crate::jobs::handlers::remove_wants(&state, &body.ids).await {
         Ok(deleted) => Json(BulkDeletePatternsResponse {
             deleted: deleted.len() as u64,
         })

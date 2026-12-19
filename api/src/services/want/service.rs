@@ -38,6 +38,7 @@ pub async fn handle_want(
     // full search + dispatch so concurrent callers see our created download via
     // the post-lock coverage fast-path below.
     let _lock = ctx.pattern_search_locks.acquire(watch_pattern_id).await;
+    still_wanted(ctx.pool, watch_pattern_id).await?;
 
     // Fast-path: if every target this request asks for is already covered by an
     // active download on this pattern, don't dispatch a duplicate search.
@@ -120,6 +121,7 @@ pub async fn handle_want(
     if let Some(c) = collector {
         decision_log::spawn_flush(ctx.pool.clone(), c.into_flush_payload());
     }
+    still_wanted(ctx.pool, watch_pattern_id).await?;
 
     Ok(WantServiceResult {
         watch_pattern_id,
@@ -132,6 +134,21 @@ pub async fn handle_want(
         matched_target: immediate.matched_target,
         episodes_downloaded: immediate.episodes_downloaded,
     })
+}
+
+/// A want can be removed while its request waits for the lock or searches.
+async fn still_wanted(pool: &PgPool, pattern_id: Uuid) -> Result<(), WantServiceError> {
+    match watch_repo::pattern_id_exists(pool, pattern_id).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(WantServiceError::new(
+            StatusCode::GONE,
+            "The want was removed".to_string(),
+        )),
+        Err(e) => Err(WantServiceError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            e.to_string(),
+        )),
+    }
 }
 
 /// Imports whose files the client says are gone stop counting as held, so

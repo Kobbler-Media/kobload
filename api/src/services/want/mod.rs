@@ -29,7 +29,8 @@ use uuid::Uuid;
 ///
 /// Returns `Some(Some(match_id))` if the match was created (we won the race),
 /// `Some(None)` if there's no watch_pattern_id (no match needed, proceed anyway),
-/// `None` if another thread already matched this release.
+/// `None` if another thread already matched this release, or the row cannot be
+/// written, which is what a pattern removed mid-search looks like.
 ///
 /// Caller invariant: every reserved row must transition to a final state.
 /// On success, call `update_match_download_id`. On any non-success branch
@@ -94,9 +95,9 @@ pub(super) async fn reserve_watch_match(
             warn!(
                 pattern_id = %watch_pattern_id,
                 error = %e,
-                "Failed to reserve watch_match, proceeding without dedup"
+                "Failed to reserve watch_match, skipping the release"
             );
-            Some(None)
+            None
         }
     }
 }

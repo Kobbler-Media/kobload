@@ -2,9 +2,11 @@
 
 mod matches;
 mod patterns;
+mod removed;
 mod sources;
 mod wanted;
 
+pub use removed::{prune_removed_wants, record_removed_want, want_removed_since};
 pub use wanted::{remove_excluded_release, set_search_interval};
 
 // Re-export pattern types and functions
@@ -16,9 +18,9 @@ pub use patterns::{
     expired_upgrade_ids, fetch_pattern_list, find_orphaned_patterns, get_all_enabled_patterns,
     get_pattern_by_id, get_pattern_by_source, get_patterns_for_media_type, has_active_patterns,
     insert_pattern_by_source, list_patterns, list_patterns_by_enabled, list_patterns_by_source,
-    list_patterns_by_source_enabled, pattern_exists, record_near_air_search, reset_backlog_search,
-    set_pattern_enabled, set_upgrade_until, update_pattern_by_id, update_pattern_by_source,
-    update_pattern_partial,
+    list_patterns_by_source_enabled, pattern_exists, pattern_id_exists, record_near_air_search,
+    reset_backlog_search, set_pattern_enabled, set_upgrade_until, update_pattern_by_id,
+    update_pattern_by_source, update_pattern_partial,
 };
 
 // Re-export match types and functions

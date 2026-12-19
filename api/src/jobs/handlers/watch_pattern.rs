@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::repositories::RepositoryError;
 use crate::repositories::app_settings;
 use crate::repositories::downloads as downloads_repo;
+use crate::repositories::jobs as jobs_repo;
 use crate::repositories::watch as watch_repo;
 use crate::services::upgrade::import_meets_target;
 use crate::state::AppState;
@@ -42,7 +43,7 @@ impl JobHandler for WatchPatternDeleteHandler {
 
     async fn execute(
         &self,
-        _job_id: Uuid,
+        job_id: Uuid,
         payload: Value,
         cancel: CancellationToken,
     ) -> Result<Value, JobError> {
@@ -56,6 +57,16 @@ impl JobHandler for WatchPatternDeleteHandler {
             "Deleting watch pattern"
         );
 
+        let removed_at = jobs_repo::enqueued_at(&self.state.pool, job_id)
+            .await?
+            .unwrap_or_else(OffsetDateTime::now_utc);
+        watch_repo::record_removed_want(
+            &self.state.pool,
+            &delete.source_system,
+            &delete.source_id,
+            removed_at,
+        )
+        .await?;
         let id = watch_repo::get_pattern_by_source(
             &self.state.pool,
             &delete.source_system,
@@ -81,6 +92,25 @@ impl JobHandler for WatchPatternDeleteHandler {
             "deleted": deleted
         }))
     }
+}
+
+/// A person removing patterns, which also turns away want requests still queued for them.
+pub(crate) async fn remove_wants(
+    state: &AppState,
+    ids: &[Uuid],
+) -> Result<Vec<watch_repo::DeletedPattern>, RepositoryError> {
+    let deleted = delete_patterns(state, ids).await?;
+    let now = OffsetDateTime::now_utc();
+    for pattern in &deleted {
+        watch_repo::record_removed_want(
+            &state.pool,
+            &pattern.source_system,
+            &pattern.source_id,
+            now,
+        )
+        .await?;
+    }
+    Ok(deleted)
 }
 
 /// The one way a pattern is removed, whoever asks. The source is told so

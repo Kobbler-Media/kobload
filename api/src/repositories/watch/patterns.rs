@@ -435,6 +435,19 @@ where
     Ok(result.rows_affected() > 0)
 }
 
+pub async fn pattern_id_exists<'e, E>(exec: E, id: Uuid) -> Result<bool>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM watch_patterns WHERE id = $1) AS "exists!""#,
+        id
+    )
+    .fetch_one(exec)
+    .await?;
+    Ok(exists)
+}
+
 /// Delete a watch pattern by source.
 pub async fn delete_pattern_by_source<'e, E>(
     exec: E,

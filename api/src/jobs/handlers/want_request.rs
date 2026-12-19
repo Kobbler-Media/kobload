@@ -11,13 +11,14 @@ use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
 use crate::media::media_type_key_from_media_want;
 use crate::nats::NatsState;
-use crate::repositories::media_types;
+use crate::repositories::{jobs, media_types, watch as watch_repo};
 use crate::scene_mappings::SceneMappingCache;
 use crate::services::want::{WantServiceContext, WantServiceRequest, handle_want};
 use crate::trash_filters::TrashFilterCache;
 use crate::watch::pattern_lock::PatternSearchLocks;
 use crate::xem::XemCache;
 use async_trait::async_trait;
+use axum::http::StatusCode;
 use nats_jobs::{WantRequest, WantResponse, WantStatus};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -69,6 +70,15 @@ impl WantRequestHandler {
     }
 }
 
+fn want_removed(request: &WantRequest) -> Value {
+    info!(
+        source_system = %request.source_system,
+        source_id = %request.source_id,
+        "Want was removed, dropping its request"
+    );
+    serde_json::json!({ "status": "removed" })
+}
+
 #[async_trait]
 impl JobHandler for WantRequestHandler {
     fn job_type(&self) -> &'static str {
@@ -97,6 +107,20 @@ impl JobHandler for WantRequestHandler {
             patterns_count = request.patterns.len(),
             "Processing want_request job"
         );
+
+        let asked_at = jobs::enqueued_at(&self.pool, job_id)
+            .await?
+            .unwrap_or_else(time::OffsetDateTime::now_utc);
+        if watch_repo::want_removed_since(
+            &self.pool,
+            &request.source_system,
+            &request.source_id,
+            asked_at,
+        )
+        .await?
+        {
+            return Ok(want_removed(&request));
+        }
 
         let match_targets = request.match_targets.clone();
 
@@ -159,6 +183,8 @@ impl JobHandler for WantRequestHandler {
 
         let result = match handle_want(&ctx, service_request).await {
             Ok(result) => result,
+            // No response: it would mark what was just unwanted as wanted again.
+            Err(e) if e.status == StatusCode::GONE => return Ok(want_removed(&request)),
             Err(e) => {
                 warn!(
                     error = %e,

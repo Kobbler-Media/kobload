@@ -51,5 +51,5 @@ pub use watch_directory_notify::WatchDirectoryNotifyHandler;
 pub use watch_directory_scan::WatchDirectoryScanHandler;
 pub use watch_directory_scan_check::WatchDirectoryScanCheckHandler;
 pub use watch_pattern::WatchPatternDeleteHandler;
-pub(crate) use watch_pattern::delete_patterns;
 pub use watch_pattern::expire_upgrade_windows;
+pub(crate) use watch_pattern::{delete_patterns, remove_wants};
