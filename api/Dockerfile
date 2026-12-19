@@ -49,8 +49,10 @@ FROM usenet-src AS builder-usenet
 # cargo would then link that stale engine. Only src/ is touched, so rapidyenc's cmake build
 # stays cached. The binary's mtime is pinned so a rebuild of the same source gives the same
 # runtime layer.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
+# The crate caches are its own: `builder` runs alongside, and cargo's lock file sits outside
+# these mounts, so in a shared cold cache the two collide unpacking the same crate.
+RUN --mount=type=cache,id=kobload-usenet-registry,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=kobload-usenet-git,target=/usr/local/cargo/git \
     --mount=type=cache,id=kobload-usenet-target,target=/app/target \
     find /koblibs/kob-usenet/src -name '*.rs' -exec touch {} + && \
     cargo build --release -p kobload-usenet && \
