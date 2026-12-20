@@ -2,10 +2,9 @@
 //!
 //! Filters transform extracted values through a pipeline.
 
-use chrono::{NaiveDateTime, Utc};
-use regex::Regex;
-
 use crate::definition::FilterDef;
+use crate::pattern::compiled;
+use chrono::{NaiveDateTime, Utc};
 
 /// Apply a chain of filters to a value.
 pub fn apply_filters(value: &str, filters: &[FilterDef]) -> String {
@@ -78,7 +77,7 @@ fn apply_filter(value: &str, filter: &FilterDef) -> String {
 }
 
 fn filter_regexp(value: &str, pattern: &str) -> String {
-    let Ok(re) = Regex::new(pattern) else {
+    let Some(re) = compiled(pattern) else {
         return value.to_string();
     };
     re.captures(value)
@@ -88,7 +87,7 @@ fn filter_regexp(value: &str, pattern: &str) -> String {
 }
 
 fn filter_re_replace(value: &str, pattern: &str, replacement: &str) -> String {
-    let Ok(re) = Regex::new(pattern) else {
+    let Some(re) = compiled(pattern) else {
         return value.to_string();
     };
     re.replace_all(value, replacement).to_string()
@@ -126,7 +125,7 @@ fn filter_timeago(value: &str) -> String {
         return now.to_rfc3339();
     }
 
-    let re = Regex::new(r"(\d+)\s*(second|minute|hour|day|week|month|year)s?\s*ago").ok();
+    let re = compiled(r"(\d+)\s*(second|minute|hour|day|week|month|year)s?\s*ago");
     if let Some(re) = re {
         if let Some(caps) = re.captures(&lower) {
             let amount: i64 = caps[1].parse().unwrap_or(0);

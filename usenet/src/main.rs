@@ -66,7 +66,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "serving"
     );
     tokio::select! {
-        served = axum::serve(listener, app).into_future() => served?,
+        served = axum::serve(listener, app.into_make_service()).into_future() => served?,
         () = terminated() => tracing::info!("shutting down"),
     }
     Ok(())

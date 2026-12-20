@@ -7,6 +7,7 @@ mod definition;
 mod engine;
 mod filters;
 mod login;
+mod pattern;
 mod selector;
 mod template;
 

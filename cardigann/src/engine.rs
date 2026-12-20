@@ -8,6 +8,7 @@ use tracing::warn;
 use crate::definition::{Definition, FieldDef, SearchPathDef, StringOrVec};
 use crate::filters::apply_filters;
 use crate::login;
+use crate::pattern::compiled;
 use crate::selector::extract_field_html;
 use crate::template;
 
@@ -598,7 +599,7 @@ fn parse_size(s: &str) -> Option<i64> {
         return Some(bytes);
     }
 
-    let re = regex::Regex::new(r"(?i)([\d.]+)\s*(bytes?|kb|mb|gb|tb|kib|mib|gib|tib)").ok()?;
+    let re = compiled(r"(?i)([\d.]+)\s*(bytes?|kb|mb|gb|tb|kib|mib|gib|tib)")?;
     let caps = re.captures(&s)?;
     let num: f64 = caps[1].parse().ok()?;
     let multiplier = match caps[2].to_lowercase().as_str() {

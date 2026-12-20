@@ -33,6 +33,7 @@ mod engine_traffic_test;
 mod episode_tracking_test;
 mod feed_log_content_test;
 mod file_download_test;
+mod foreign_key_index_test;
 mod french_dub_language_test;
 mod hash_index_bootstrap_test;
 mod hash_index_deadlock_test;

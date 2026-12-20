@@ -6,6 +6,8 @@
 
 use std::collections::HashMap;
 
+use crate::pattern::compiled;
+
 /// Render a Go-style template string with the given variables.
 pub fn render(template: &str, vars: &HashMap<String, String>) -> String {
     let mut result = String::with_capacity(template.len());
@@ -74,7 +76,7 @@ fn handle_re_replace(expr: &str, vars: &HashMap<String, String>) -> Option<Strin
     let pattern = unquote(parts[2]);
     let replacement = unquote(parts[3]);
 
-    let re = regex::Regex::new(pattern).ok()?;
+    let re = compiled(pattern)?;
     Some(re.replace_all(&input, replacement).to_string())
 }
 
