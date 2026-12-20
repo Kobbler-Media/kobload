@@ -22,32 +22,35 @@ static EDITION_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?ix)
         (?P<edition>
-            directors?\.?cut|
-            extended\.?(?:cut|edition)?|
-            theatrical\.?(?:cut|edition)?|
-            unrated\.?(?:cut|edition)?|
+            director'?s?[\s.]?cut|
+            extended[\s.]?(?:cut|edition)?|
+            theatrical[\s.]?(?:cut|edition)?|
+            unrated[\s.]?(?:cut|edition)?|
             uncut|
-            imax\.?(?:edition)?|
+            imax[\s.]?(?:edition)?|
             remastered|
-            4k\.?remaster|
-            criterion\.?(?:collection)?|
-            special\.?edition|
-            anniversary\.?(?:edition)?|
-            \d+(?:th|st|nd|rd)\.?anniversary|
-            collectors?\.?edition|
-            ultimate\.?(?:edition|cut)|
-            final\.?cut|
+            4k[\s.]?remaster|
+            criterion[\s.]?(?:collection)?|
+            special[\s.]?edition|
+            anniversary[\s.]?(?:edition)?|
+            \d+(?:th|st|nd|rd)[\s.]?anniversary|
+            collector'?s?[\s.]?edition|
+            ultimate[\s.]?(?:edition|cut)|
+            final[\s.]?cut|
             redux|
             workprint|
             fanedit|
-            fan\.?edit|
+            fan[\s.]?edit|
             regraded|
             hybrid|
-            open\.?matte
+            open[\s.]?matte
         )",
     )
     .unwrap()
 });
+
+static TRAILING_EDITION_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\s{}$", EDITION_RE.as_str())).unwrap());
 
 /// Part/disc patterns
 static PART_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -125,8 +128,19 @@ fn extract_movie_title(name: &str, year_pos: Option<usize>) -> String {
         return clean_pre_year_title(title_part);
     }
 
-    // Otherwise, just clean the whole thing
-    clean_title(name)
+    without_edition(clean_title(name))
+}
+
+fn without_edition(mut title: String) -> String {
+    while let Some(edition) = TRAILING_EDITION_RE.find(&title) {
+        let rest = &title[..edition.start()];
+        // "The Final Cut" is a film.
+        if matches!(rest.to_lowercase().as_str(), "the" | "a" | "an") {
+            break;
+        }
+        title.truncate(edition.start());
+    }
+    title
 }
 
 /// Find the release year in a movie name.
@@ -295,6 +309,34 @@ mod tests {
             assert_eq!(m.edition.as_deref(), Some("Extended Edition"));
         } else {
             panic!("Expected Movie");
+        }
+    }
+
+    #[test]
+    fn an_edition_without_a_year_is_not_part_of_the_title() {
+        for (name, title, edition) in [
+            ("alien.extended.1080p", "alien", Some("Extended")),
+            (
+                "Blade Runner Directors Cut 1080p",
+                "Blade Runner",
+                Some("Directors Cut"),
+            ),
+            (
+                "The.Final.Cut.1080p.BluRay",
+                "The Final Cut",
+                Some("Final Cut"),
+            ),
+            ("Uncut.Gems.1080p.WEB.h264-GRP", "Uncut Gems", Some("Uncut")),
+        ] {
+            let (parsed, media, _) = parse_movie(name);
+            let ParsedMedia::Movie(m) = media else {
+                panic!("{name}: expected Movie");
+            };
+            assert_eq!(
+                (parsed.as_str(), m.edition.as_deref()),
+                (title, edition),
+                "{name}"
+            );
         }
     }
 

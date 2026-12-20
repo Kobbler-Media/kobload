@@ -10,12 +10,12 @@ use std::sync::LazyLock;
 
 #[allow(unused_imports)]
 use super::common::{
-    extract_folder_metadata, is_generic_audiobook_filename, normalize_spaces,
+    extract_folder_metadata, extract_year, is_generic_audiobook_filename, normalize_spaces,
     parse_dot_separated_dirname, remove_extension, strip_bracket_tags, strip_folder_noise,
     strip_leading_number, strip_part_suffix,
 };
-use super::types::ParsedRelease;
-use super::{ParsedMedia, parse_release};
+use super::types::{MovieParsed, ParsedRelease, TvParsed};
+use super::{ParsedMedia, library_name, parse_release};
 use serde::{Deserialize, Serialize};
 
 // =============================================================================
@@ -69,9 +69,11 @@ pub struct FolderContext {
 // Regexes
 // =============================================================================
 
-/// Season folder pattern: Season 01, Season.01, Season 1, S01, S1
-static SEASON_FOLDER_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?:Season[\s.]?|S)(?P<num>\d{1,2})$").unwrap());
+/// Season folder pattern: Season 01, Season.01, Series 1, S01, S1, Show Name S01
+static SEASON_FOLDER_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:(?P<show>.*)[\s._-])?(?:Season|Series|S)[\s._-]*(?P<num>\d{1,2})$")
+        .unwrap()
+});
 
 /// Specials folder pattern
 static SPECIALS_FOLDER_RE: LazyLock<Regex> =
@@ -80,6 +82,9 @@ static SPECIALS_FOLDER_RE: LazyLock<Regex> =
 /// Year in folder name: (2024), [2024]
 static YEAR_FOLDER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\(\[](?P<year>\d{4})[\)\]]").unwrap());
+
+/// For a file whose name came from a camera, a ripper or a random generator.
+const MADE_UP_NAME_CONFIDENCE: f64 = 0.1;
 
 // =============================================================================
 // Parsing
@@ -139,6 +144,7 @@ pub fn parse_path(path: &str, media_kind: &str) -> PathParsed {
 /// Parse folder context for TV shows.
 fn parse_tv_folder_context(components: &[&str]) -> FolderContext {
     let mut ctx = FolderContext::default();
+    let mut season_folder_show = None;
 
     // Work backwards from filename
     // Pattern: Show Name/Season XX/filename.mkv
@@ -157,6 +163,7 @@ fn parse_tv_folder_context(components: &[&str]) -> FolderContext {
             if let Some(num) = caps.name("num") {
                 ctx.season = num.as_str().parse().ok();
             }
+            season_folder_show = season_folder_show.or(caps.name("show"));
             continue;
         }
 
@@ -167,13 +174,21 @@ fn parse_tv_folder_context(components: &[&str]) -> FolderContext {
         }
 
         // First non-season folder is likely the show name
-        if ctx.title.is_none() {
+        if ctx.title.is_none() && !library_name::is_container_folder(component) {
             let (title, year) = extract_title_and_year(component);
             ctx.title = Some(title);
             if year.is_some() {
                 ctx.year = year;
             }
         }
+    }
+
+    if ctx.title.is_none()
+        && let Some(show) = season_folder_show
+    {
+        let (title, year) = extract_title_and_year(&show.as_str().replace(['.', '_'], " "));
+        ctx.title = Some(title.trim_end_matches([' ', '-']).to_string()).filter(|t| !t.is_empty());
+        ctx.year = year;
     }
 
     ctx
@@ -185,8 +200,12 @@ fn parse_movie_folder_context(components: &[&str]) -> FolderContext {
 
     // Movies usually have: Movie Name (Year)/filename.mkv
 
-    if components.len() >= 2 {
-        let folder = components[components.len() - 2];
+    let folders = &components[..components.len() - 1];
+    if let Some(folder) = folders
+        .iter()
+        .rev()
+        .find(|folder| !library_name::is_container_folder(folder))
+    {
         let (title, year) = extract_title_and_year(folder);
         ctx.title = Some(title);
         ctx.year = year;
@@ -582,8 +601,13 @@ fn extract_title_and_year(folder: &str) -> (String, Option<u32>) {
 }
 
 /// Apply TV folder context to a parsed TV release.
-fn resolve_tv_context(parsed: &mut ParsedRelease, context: &FolderContext) {
+fn resolve_tv_context(parsed: &mut ParsedRelease, context: &FolderContext, filename: &str) {
     if let ParsedMedia::Tv(ref mut tv) = parsed.media {
+        if tv.season.is_none() && tv.episodes.is_empty() && tv.air_date.is_none() {
+            parsed.confidence = read_library_episode(tv, context, filename, parsed.confidence);
+            parsed.title = tv.show_name.clone();
+        }
+
         // Use folder title if file title is poor
         if context.title.is_some() && (tv.show_name.is_empty() || tv.show_name.len() < 3) {
             tv.show_name = context.title.clone().unwrap_or_default();
@@ -605,9 +629,71 @@ fn resolve_tv_context(parsed: &mut ParsedRelease, context: &FolderContext) {
     }
 }
 
+/// Read a name the release patterns found no episode in, the way people name files in a
+/// library. Returns the confidence in the result.
+fn read_library_episode(
+    tv: &mut TvParsed,
+    context: &FolderContext,
+    filename: &str,
+    confidence: f64,
+) -> f64 {
+    let stem = remove_extension(filename);
+    if library_name::names_nothing(&stem) {
+        *tv = TvParsed::default();
+        return MADE_UP_NAME_CONFIDENCE;
+    }
+
+    // With no season to place it in, an anime episode keeps its absolute number.
+    let numbered = library_name::read_episode(&stem, context).filter(|n| {
+        tv.absolute_episode.is_none() || n.season.is_some() || context.season.is_some()
+    });
+    if let Some(numbered) = numbered {
+        let placed = numbered.season.or(context.season).is_some();
+        *tv = TvParsed {
+            year: extract_year(&numbered.show).map(|(year, _)| year),
+            show_name: numbered.show,
+            season: numbered.season,
+            episodes: numbered.episodes,
+            episode_title: numbered.episode_title,
+            ..Default::default()
+        };
+        return if placed { 0.85 } else { 0.4 };
+    }
+
+    // "Firefly/Serenity Part 2" is half of a story, not an episode number.
+    if let Some(part) = tv.part
+        && names_folder_show(tv, context)
+    {
+        tv.episodes = vec![part];
+        tv.season = context.season.or(Some(1));
+    }
+    confidence
+}
+
+fn names_folder_show(tv: &TvParsed, context: &FolderContext) -> bool {
+    let Some(folder_title) = &context.title else {
+        return true;
+    };
+    let key = |title: &str| {
+        let (title, _) = extract_title_and_year(title);
+        title
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| tv.year.is_none_or(|year| *word != year.to_string()))
+            .collect::<String>()
+            .to_lowercase()
+    };
+    tv.show_name.is_empty() || key(&tv.show_name) == key(folder_title)
+}
+
 /// Apply movie folder context to a parsed movie release.
-fn resolve_movie_context(parsed: &mut ParsedRelease, context: &FolderContext) {
+fn resolve_movie_context(parsed: &mut ParsedRelease, context: &FolderContext, filename: &str) {
     if let ParsedMedia::Movie(ref mut movie) = parsed.media {
+        if library_name::names_nothing(&remove_extension(filename)) {
+            *movie = MovieParsed::default();
+            parsed.title.clear();
+            parsed.confidence = MADE_UP_NAME_CONFIDENCE;
+        }
+
         if let Some(folder_title) = &context.title {
             // Use folder title when:
             // - file title is very short (< 3 chars), OR
@@ -763,8 +849,8 @@ fn resolve_with_context(
     filename: &str,
 ) -> ParsedRelease {
     match media_kind {
-        "tv" => resolve_tv_context(&mut parsed, context),
-        "movies" => resolve_movie_context(&mut parsed, context),
+        "tv" => resolve_tv_context(&mut parsed, context, filename),
+        "movies" => resolve_movie_context(&mut parsed, context, filename),
         "music" => {
             if let ParsedMedia::Music(ref mut music) = parsed.media {
                 // Use folder artist if not detected
@@ -789,8 +875,8 @@ fn resolve_with_context(
         _ => {
             // Auto-detect: dispatch based on what the parser detected
             match &parsed.media {
-                ParsedMedia::Tv(_) => resolve_tv_context(&mut parsed, context),
-                ParsedMedia::Movie(_) => resolve_movie_context(&mut parsed, context),
+                ParsedMedia::Tv(_) => resolve_tv_context(&mut parsed, context, filename),
+                ParsedMedia::Movie(_) => resolve_movie_context(&mut parsed, context, filename),
                 ParsedMedia::Book(_) | ParsedMedia::Audiobook(_) => {
                     resolve_book_context(&mut parsed, context, filename)
                 }
@@ -1177,6 +1263,269 @@ mod tests {
                 failures.len(),
                 failures.join("\n  - ")
             );
+        }
+    }
+
+    #[test]
+    fn untidy_episode_paths() {
+        type Case = (
+            &'static str,
+            &'static str,
+            Option<u32>,
+            &'static [u32],
+            Option<&'static str>,
+        );
+        let cases: &[Case] = &[
+            // A resolution after a dash is not the end of a range.
+            ("Show/Show.S01E01-1080p.mkv", "Show", Some(1), &[1], None),
+            ("Show/Show.S01E01-4K.mkv", "Show", Some(1), &[1], None),
+            ("Show/Show.1x05-720p.mkv", "Show", Some(1), &[5], None),
+            (
+                "Show/Show.S01E01-E03.mkv",
+                "Show",
+                Some(1),
+                &[1, 2, 3],
+                None,
+            ),
+            ("Show/Show.S01E01-03.mkv", "Show", Some(1), &[1, 2, 3], None),
+            ("Show/Show.3x12-13.mkv", "Show", Some(3), &[12, 13], None),
+            // Quality before the numbers.
+            (
+                "Show.Name.720p.WEB.S01E02.mkv",
+                "Show Name",
+                Some(1),
+                &[2],
+                None,
+            ),
+            // Numbers written out in words.
+            (
+                "Downloads/Peep Show Series 4 Episode 2.mp4",
+                "Peep Show",
+                Some(4),
+                &[2],
+                None,
+            ),
+            (
+                "Downloads/Peep.Show.Season.4.Episode.2.Conference.mp4",
+                "Peep Show",
+                Some(4),
+                &[2],
+                Some("Conference"),
+            ),
+            (
+                "Peep Show/Series 4/Episode 2.mp4",
+                "Peep Show",
+                Some(4),
+                &[2],
+                None,
+            ),
+            (
+                "Peep Show/Series 4/02.mp4",
+                "Peep Show",
+                Some(4),
+                &[2],
+                None,
+            ),
+            (
+                "Downloads/Peep Show Series 4/ep2.mp4",
+                "Peep Show",
+                Some(4),
+                &[2],
+                None,
+            ),
+            // Only a number in the name.
+            ("Downloads/ep3.mkv", "", None, &[3], None),
+            (
+                "Old/TV/Firefly/Season 1/ep3.avi",
+                "Firefly",
+                Some(1),
+                &[3],
+                None,
+            ),
+            (
+                "Firefly/Season 1/Episode 03 - Bushwhacked.avi",
+                "Firefly",
+                Some(1),
+                &[3],
+                Some("Bushwhacked"),
+            ),
+            (
+                "Show/Season 1/01 - Pilot.mkv",
+                "Show",
+                Some(1),
+                &[1],
+                Some("Pilot"),
+            ),
+            (
+                "Show/Season 1/02 - The Trial Part 1.mkv",
+                "Show",
+                Some(1),
+                &[2],
+                Some("The Trial Part 1"),
+            ),
+            ("Show/Season 1/01-02.mkv", "Show", Some(1), &[1, 2], None),
+            ("Show/Season 5/501.mkv", "Show", Some(5), &[1], None),
+            ("Show/Specials/02.mkv", "Show", Some(0), &[2], None),
+            // Season and episode run together.
+            (
+                "Downloads/peep.show.501.hdtv.avi",
+                "peep show",
+                Some(5),
+                &[1],
+                None,
+            ),
+            (
+                "Downloads/reno_911_312_dvdrip_xvid.avi",
+                "reno 911",
+                Some(3),
+                &[12],
+                None,
+            ),
+            (
+                "Peep Show/Season 5/peep.show.501.avi",
+                "peep show",
+                Some(5),
+                &[1],
+                None,
+            ),
+            // A miniseries has one season.
+            (
+                "Chernobyl.Part.2.1080p.mkv",
+                "Chernobyl",
+                Some(1),
+                &[2],
+                None,
+            ),
+            (
+                "Chernobyl (2019)/Chernobyl.Part.2.1080p.mkv",
+                "Chernobyl",
+                Some(1),
+                &[2],
+                None,
+            ),
+            (
+                "fawlty.towers.s01e03.dvdrip.xvid-saints.avi",
+                "fawlty towers",
+                Some(1),
+                &[3],
+                None,
+            ),
+            // The folders that only hold things are never the title.
+            ("TV/New folder (2)/S01E01.mkv", "", Some(1), &[1], None),
+            (
+                "Firefly/Complete/S01E01.mkv",
+                "Firefly",
+                Some(1),
+                &[1],
+                None,
+            ),
+        ];
+        for (path, show, season, episodes, title) in cases {
+            let resolved = parse_path(path, "tv").resolved;
+            let tv = resolved.media.as_tv().expect(path);
+            assert_eq!(
+                (
+                    tv.show_name.as_str(),
+                    tv.season,
+                    tv.episodes.as_slice(),
+                    tv.episode_title.as_deref(),
+                ),
+                (*show, *season, *episodes, *title),
+                "{path}"
+            );
+            assert_eq!(resolved.title, tv.show_name, "{path}");
+            assert_eq!((tv.absolute_episode, tv.is_pack), (None, false), "{path}");
+        }
+    }
+
+    #[test]
+    fn absolute_numbers_stay_absolute() {
+        for (path, show, absolute) in [
+            (
+                "Anime/[Group] One Piece - 501 [1080p].mkv",
+                "One Piece",
+                501,
+            ),
+            ("Downloads/One Piece - 501.mkv", "One Piece", 501),
+            ("One Piece/One.Piece.501.1080p.mkv", "One Piece", 501),
+            (
+                "One Piece/Season 14/One.Piece.501.hdtv.mkv",
+                "One Piece",
+                501,
+            ),
+            ("One Piece/Season 14/501.mkv", "One Piece", 501),
+            ("Downloads/the.100.hdtv.avi", "the", 100),
+            ("Old/Backup 2014/TV/Firefly/01.avi", "Firefly", 1),
+        ] {
+            let resolved = parse_path(path, "tv").resolved;
+            let tv = resolved.media.as_tv().expect(path);
+            assert_eq!(
+                (tv.show_name.as_str(), tv.absolute_episode),
+                (show, Some(absolute)),
+                "{path}"
+            );
+            assert!(tv.episodes.is_empty(), "{path}: {:?}", tv.episodes);
+        }
+    }
+
+    #[test]
+    fn a_part_of_an_episode_title_is_not_its_number() {
+        for path in [
+            "Firefly/Serenity Part 2.mkv",
+            "Firefly/Season 1/Serenity Part 2.mkv",
+        ] {
+            let resolved = parse_path(path, "tv").resolved;
+            let tv = resolved.media.as_tv().expect(path);
+            assert_eq!(
+                (tv.part, tv.episodes.as_slice()),
+                (Some(2), &[][..]),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_nobody_typed_are_barely_trusted() {
+        for (path, kind, title) in [
+            ("Downloads/VID_20190108_112211.mp4", "tv", ""),
+            ("Downloads/20190108_112211.mp4", "tv", ""),
+            ("Downloads/a8f3c2d1b09e.mkv", "tv", ""),
+            ("Downloads/disc2_t00.mkv", "tv", ""),
+            ("Firefly/Season 1/title_t03.mkv", "tv", "Firefly"),
+            ("dump/disc2_t00.mkv", "movies", ""),
+            ("dump/home movies/DSC_0003.mp4", "movies", ""),
+            ("Alien (1979)/disc2_t00.mkv", "movies", "Alien"),
+        ] {
+            let resolved = parse_path(path, kind).resolved;
+            assert_eq!(resolved.title, title, "{path}");
+            assert!(resolved.confidence < 0.3, "{path}: {}", resolved.confidence);
+            match &resolved.media {
+                ParsedMedia::Tv(tv) => {
+                    assert_eq!(tv.show_name, title, "{path}");
+                    assert!(tv.episodes.is_empty(), "{path}");
+                }
+                ParsedMedia::Movie(movie) => assert_eq!(movie.title, title, "{path}"),
+                other => panic!("{path}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn untidy_movie_paths() {
+        for (path, title, year, edition) in [
+            ("A Complete Unknown.mkv", "A Complete Unknown", None, None),
+            ("alien.extended.1080p.mkv", "alien", None, Some("Extended")),
+            ("Alien (1979)/Movies/alien.mkv", "Alien", Some(1979), None),
+            ("Movies/T2.mkv", "T2", None, None),
+        ] {
+            let resolved = parse_path(path, "movies").resolved;
+            let movie = resolved.media.as_movie().expect(path);
+            assert_eq!(
+                (movie.title.as_str(), movie.year, movie.edition.as_deref()),
+                (title, year, edition),
+                "{path}"
+            );
+            assert!(resolved.confidence > 0.5, "{path}");
         }
     }
 

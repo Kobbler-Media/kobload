@@ -146,7 +146,7 @@ fn extract_artist_album(name: &str) -> (String, Option<String>) {
         let artist = normalize_spaces(&raw[..pos]);
         let album_raw = &raw[pos + 3..];
         // Clean quality tokens from album portion
-        let album = normalize_spaces(&super::common::QUALITY_TOKENS.replace_all(album_raw, " "));
+        let album = normalize_spaces(&super::title_tags::strip_tags(album_raw));
         if !album.is_empty() {
             return (artist, Some(album));
         }

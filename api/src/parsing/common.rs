@@ -3,6 +3,7 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
+use super::title_tags::{strip_tags, strip_trailing_tags};
 use super::types::{ParsedMedia, TvParsed};
 
 // =============================================================================
@@ -17,50 +18,6 @@ pub static YEAR_RE: LazyLock<Regex> = LazyLock::new(|| {
 /// Release group pattern: -GroupName at end of title.
 pub static RELEASE_GROUP_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"-([A-Za-z0-9]+)(?:\.[a-z]{2,4})?$").unwrap());
-
-/// Quality tokens that should be stripped from titles.
-/// Word-bounded to avoid matching inside normal words (e.g. "ts" inside "Limits").
-pub static QUALITY_TOKENS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?ix)\b(?:
-        # Resolutions
-        4320p|2160p|1080[pi]|720p|576[pi]|480[pi]|4k|uhd|
-        # Sources
-        remux|bluray|blu-ray|bdrip|brrip|web-dl|webdl|webrip|hdtv|pdtv|dvdrip|dvd|
-        cam|camrip|hdcam|telesync|ts|hdts|telecine|tc|screener|scr|r5|
-        satellite|satrip|dsr|sdtv|tvrip|vod|ppv|
-        # Streaming services
-        amzn|amazon|nf|netflix|dsnp|disney|atvp|appletv|hmax|hbo|hulu|pcok|
-        peacock|stan|crav|criterion|crunchyroll|funimation|
-        # Codecs
-        x265|h265|hevc|x264|h264|avc|av1|xvid|divx|
-        # Audio
-        truehd|dts-hd\.?ma|dts-x|dtsx|atmos|dts|ddp|dd\+|eac3|ac3|aac|flac|mp3|
-        # HDR
-        dv|dovi|dolby\.?vision|hdr10\+?|hdr|hlg|
-        # 3D
-        3d|hsbs|sbs|htab|hou|mvc|
-        # Release flags
-        proper|repack|rerip|real|internal|retail|limited|nfofix|samplefix|
-        syncfix|audiofix|dirfix|nuked|subbed|dubbed|hardcoded|hc|korsub|
-        # Languages (full names)
-        multi|dual|english|french|german|spanish|italian|russian|korean|
-        japanese|chinese|hindi|arabic|portuguese|
-        dutch|swedish|danish|norwegian|finnish|polish|czech|hungarian|turkish|
-        thai|vietnamese|indonesian|malay|tagalog|hebrew|greek|romanian|
-        bulgarian|ukrainian|mandarin|cantonese|latino|castellano|flemish|
-        # Languages (ISO 639-2/B codes)
-        ita|fre|fra|ger|deu|spa|rus|kor|jpn|chn|chi|hin|ara|por|nld|
-        swe|dan|nor|fin|pol|ces|cze|hun|tur|tha|vie|ind|msa|tgl|heb|
-        ell|ron|bul|ukr|
-        # Language scene tags
-        truefrench|vostfr|subfrench|fastsub|
-        # Common scene tags
-        complete|season|s\d{1,2}|ep?\d{1,3}|part\.?\d+|disc\.?\d+|cd\.?\d+
-    )\b",
-    )
-    .unwrap()
-});
 
 // -- Folder noise patterns --
 
@@ -196,8 +153,7 @@ pub fn clean_title(name: &str) -> String {
     // Replace " - " separator (filesystem-safe colon replacement) with space
     let name = name.replace(" - ", " ");
 
-    // Remove quality tokens
-    let name = QUALITY_TOKENS.replace_all(&name, " ");
+    let name = strip_tags(&name);
 
     // Remove content in brackets that looks like quality info
     let name = remove_quality_brackets(&name);
@@ -211,11 +167,6 @@ pub fn clean_title(name: &str) -> String {
         .to_string()
 }
 
-/// A quality/flag token at the very end of a title, preceded by at least one
-/// other word.
-static TRAILING_QUALITY_TOKEN_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"\s(?:{})\s*$", QUALITY_TOKENS.as_str())).unwrap());
-
 /// Clean the part of a movie release name that precedes the year.
 ///
 /// Unlike `clean_title`, quality/flag tokens are only stripped from the end:
@@ -228,9 +179,7 @@ pub fn clean_pre_year_title(name: &str) -> String {
     let name = strip_site_watermarks(name);
     let name = name.replace(['.', '_'], " ");
     let mut name = name.replace(" - ", " ");
-    while let Some(start) = TRAILING_QUALITY_TOKEN_RE.find(&name).map(|m| m.start()) {
-        name.truncate(start);
-    }
+    strip_trailing_tags(&mut name);
     let name = remove_quality_brackets(&name);
     let name = normalize_spaces(&name);
     name.trim_end_matches(['-', '–', '—', '.', '_'])
@@ -283,7 +232,8 @@ pub fn clean_audiobook_title(name: &str) -> String {
 pub fn remove_extension(name: &str) -> String {
     // Common media extensions
     const EXTENSIONS: &[&str] = &[
-        "mkv", "mp4", "avi", "wmv", "webm", "m4v", "flv", "mov", // Video
+        "mkv", "mp4", "avi", "wmv", "webm", "m4v", "flv", "mov", "mpg", "mpeg", "ts", "m2ts",
+        "vob", // Video
         "mp3", "flac", "m4a", "m4b", "ogg", "opus", "wav", "wma", // Audio
         "epub", "mobi", "azw", "azw3", "pdf", "cbz", "cbr", "kepub", // Ebooks
         "nzb", "torrent", // Meta
@@ -885,6 +835,41 @@ mod tests {
         assert!(matches!(result2, Some((2024, pos)) if pos == 7 || pos == 8));
         assert_eq!(extract_year("No year here"), None);
         assert_eq!(extract_year("1080p Movie"), None); // 1080 isn't a year pattern
+    }
+
+    #[test]
+    fn web_after_a_resolution_is_a_source() {
+        for (name, want) in [
+            ("Movie.Name.2024.1080p.WEB.H264-GRP", "Movie Name 2024"),
+            ("Movie.Name.2024.1080p.WEB-DL.H264-GRP", "Movie Name 2024"),
+            ("Movie.Name.2024.1080p.WEBRip.x264-GRP", "Movie Name 2024"),
+            ("Charlotte's Web 1080p", "Charlotte's Web"),
+        ] {
+            assert_eq!(clean_title(name), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn complete_is_a_flag_only_beside_other_tags() {
+        for (name, want) in [
+            ("A Complete Unknown", "A Complete Unknown"),
+            (
+                "A.Complete.Unknown.1080p.WEB.h264-GRP",
+                "A Complete Unknown",
+            ),
+            ("Show.Name.COMPLETE.1080p.BluRay", "Show Name"),
+            ("Show.Name.720p.COMPLETE", "Show Name"),
+            ("Show Name Complete", "Show Name"),
+            ("Show Name (Complete)", "Show Name"),
+            (
+                "Show Seasons 1 to 9 Complete Mixed",
+                "Show Seasons 1 to 9 Mixed",
+            ),
+            ("Show.Name.COMPLETE.S01.720p", "Show Name"),
+        ] {
+            assert_eq!(clean_title(name), want, "{name}");
+        }
+        assert_eq!(clean_pre_year_title("Movie.Name.COMPLETE"), "Movie Name");
     }
 
     #[test]

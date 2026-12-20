@@ -26,12 +26,21 @@ static STANDARD_RE: LazyLock<Regex> =
 
 /// Multi-episode range: S01E05-E07, S01E05-07
 static MULTI_EP_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)S(?P<season>\d{1,2})E(?P<start>\d{1,3})[-–]E?(?P<end>\d{1,3})").unwrap()
+    Regex::new(r"(?i)S(?P<season>\d{1,2})E(?P<start>\d{1,3})[-–](?P<mark>E?)(?P<end>\d{1,3})")
+        .unwrap()
 });
 
 /// Multi-episode consecutive: S01E05E06E07
 static MULTI_EP_CONSEC_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)S(?P<season>\d{1,2})(?P<eps>(?:E\d{1,4})+)").unwrap());
+
+/// In words: Season 4 Episode 2, Series 4 Ep 2, Season 1 Episode 1-3
+static WORDS_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:^|[^a-z0-9])(?:season|series)[\s._-]*(?P<season>\d{1,2})[\s._,-]*(?:episode|ep)[\s._-]*(?P<start>\d{1,4})(?:[-–](?P<end>\d{1,3}))?",
+    )
+    .unwrap()
+});
 
 /// Alternative multi-episode: 3x12-13 (range), 3x12-13-14 (explicit list)
 static ALT_MULTI_EP_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -132,6 +141,10 @@ pub fn parse_tv(name: &str) -> (String, ParsedMedia, f64) {
         return result;
     }
 
+    if let Some(result) = try_parse_words(name) {
+        return result;
+    }
+
     // Try daily show format
     if let Some(result) = try_parse_daily(name) {
         return result;
@@ -213,9 +226,10 @@ fn try_parse_multi_ep_range(name: &str) -> Option<(String, ParsedMedia, f64)> {
 
     let season: u32 = caps.name("season")?.as_str().parse().ok()?;
     let start: u32 = caps.name("start")?.as_str().parse().ok()?;
-    let end: u32 = caps.name("end")?.as_str().parse().ok()?;
+    let end_match = caps.name("end")?;
+    let end: u32 = end_match.as_str().parse().ok()?;
 
-    if end < start {
+    if end < start || !ends_range(name, end_match.end(), !caps["mark"].is_empty()) {
         return None;
     }
 
@@ -234,6 +248,48 @@ fn try_parse_multi_ep_range(name: &str) -> Option<(String, ParsedMedia, f64)> {
             season: Some(season),
             episodes,
             is_pack,
+            year,
+            ..Default::default()
+        }),
+        0.95,
+    ))
+}
+
+/// Whether the number ending at `end` is an episode, and not the start of a resolution or
+/// a group name ("S01E01-1080p", "S01E01-4K", "S01E01-2HD"). "v2" marks a version.
+fn ends_range(name: &str, end: usize, marked: bool) -> bool {
+    name[end..].chars().next().is_none_or(|next| {
+        !next.is_ascii_digit() && (marked || !next.is_alphanumeric() || next == 'v')
+    })
+}
+
+/// Try parsing numbers written in words: Season 4 Episode 2.
+fn try_parse_words(name: &str) -> Option<(String, ParsedMedia, f64)> {
+    let caps = WORDS_RE.captures(name)?;
+
+    let season: u32 = caps["season"].parse().ok()?;
+    let start: u32 = caps["start"].parse().ok()?;
+    let range_end = caps
+        .name("end")
+        .filter(|m| ends_range(name, m.end(), false))
+        .and_then(|m| Some((m.as_str().parse::<u32>().ok()?, m.end())))
+        .filter(|(end, _)| *end >= start);
+    let (end, numbers_end) = range_end.unwrap_or((start, caps.name("start")?.end()));
+
+    let episodes: Vec<u32> = (start..=end).collect();
+    let title = clean_title(&name[..caps.get(0)?.start()]);
+    let year = extract_year(&title).map(|(y, _)| y);
+
+    Some((
+        title.clone(),
+        ParsedMedia::Tv(TvParsed {
+            show_name: title,
+            season: Some(season),
+            is_pack: episodes.len() > 5,
+            episodes,
+            episode_title: extract_episode_title(name, numbers_end),
+            is_special: season == 0,
+            special_type: (season == 0).then(|| detect_special_type(name)).flatten(),
             year,
             ..Default::default()
         }),
@@ -566,11 +622,15 @@ fn try_parse_anime_absolute(name: &str) -> Option<(String, ParsedMedia, f64)> {
 // =============================================================================
 
 /// Quality tokens for episode title extraction.
-static EP_TITLE_QUALITY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?:720|1080|2160|4k|web|blu|hdtv|proper|repack)").unwrap());
+static EP_TITLE_QUALITY_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+            r"(?i)(?:720|1080|2160|4k|web|blu|hdtv|proper|repack|(?:^|[\s._\-\[(])(?:480[pi]|576[pi]|pdtv|dsr|tvrip|satrip|dvd-?rip|dvdscr|bdrip|brrip|hdrip|xvid|divx|[xh]\.?26[45]|hevc)(?:[\s._\-\])]|$))",
+        )
+        .unwrap()
+});
 
 /// Extract episode title from the portion after the episode number.
-fn extract_episode_title(name: &str, start_pos: usize) -> Option<String> {
+pub(super) fn extract_episode_title(name: &str, start_pos: usize) -> Option<String> {
     if start_pos >= name.len() {
         return None;
     }
@@ -683,6 +743,46 @@ mod tests {
                 panic!("{name}: expected TV");
             };
             assert_eq!(tv.episodes, episodes, "{name}");
+        }
+    }
+
+    #[test]
+    fn season_and_episode_in_words() {
+        for (name, title, season, episodes) in [
+            ("Show Season 4 Episode 2 1080p WEB", "Show", 4, vec![2]),
+            ("Show.Series.4.Ep.02.720p", "Show", 4, vec![2]),
+            ("Show Season 1 Episode 01-03 720p", "Show", 1, vec![1, 2, 3]),
+            ("Show Season 1 Episode 5-720p", "Show", 1, vec![5]),
+            ("Show Season 1 Episodes 1-10 720p", "Show", 1, vec![]),
+        ] {
+            let ParsedMedia::Tv(tv) = parse_tv(name).1 else {
+                panic!("{name}: expected TV");
+            };
+            assert_eq!(
+                (tv.show_name.as_str(), tv.season, &tv.episodes),
+                (title, Some(season), &episodes),
+                "{name}"
+            );
+            assert_eq!(tv.is_pack, episodes.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn episode_title_ends_at_the_release_tags() {
+        for (name, want) in [
+            ("fawlty.towers.s01e03.dvdrip.xvid-saints", None),
+            (
+                "Show.S01E03.The.Germans.DVDRip.XviD-SAiNTS",
+                Some("The Germans"),
+            ),
+            ("Show.S01E03.The.Germans.x264-GRP", Some("The Germans")),
+            ("Show.S01E03.The.Germans.SatRip.x264", Some("The Germans")),
+            ("Show - 1x03 - The DVD.mkv", Some("The DVD")),
+        ] {
+            let ParsedMedia::Tv(tv) = parse_tv(name).1 else {
+                panic!("{name}: expected TV");
+            };
+            assert_eq!(tv.episode_title.as_deref(), want, "{name}");
         }
     }
 
