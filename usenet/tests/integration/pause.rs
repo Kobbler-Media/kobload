@@ -141,9 +141,11 @@ async fn a_paused_job_stays_paused_across_a_restart() {
         engine.pause_job("dl-restart").await.unwrap();
     }
     drop(release);
+    // The server counts what the first engine had pipelined behind the held article only now.
+    tokio::time::sleep(QUIET).await;
 
-    let engine = Engine::new(config()).await.unwrap();
     let asked = nntp.body_commands();
+    let engine = Engine::new(config()).await.unwrap();
     tokio::time::sleep(QUIET).await;
     assert_eq!(
         nntp.body_commands(),

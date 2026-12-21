@@ -46,8 +46,7 @@ RUN sed -i 's/^members = .*/members = ["usenet", "usenet-proto"]/' Cargo.toml
 FROM usenet-src AS builder-usenet
 # kob-usenet is touched so cargo always recompiles it: BuildKit can reuse an older koblibs
 # layer whose mtimes predate an rlib the shared target cache built from newer sources, and
-# cargo would then link that stale engine. Only src/ is touched, so rapidyenc's cmake build
-# stays cached. The binary's mtime is pinned so a rebuild of the same source gives the same
+# cargo would then link that stale engine. The binary's mtime is pinned so a rebuild of the same source gives the same
 # runtime layer.
 # The crate caches are its own: `builder` runs alongside, and cargo's lock file sits outside
 # these mounts, so in a shared cold cache the two collide unpacking the same crate.
@@ -72,9 +71,6 @@ RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.li
     && useradd --system --uid 10001 --gid kobload --home-dir /data --no-create-home kobload \
     && install -d -o kobload -g kobload -m 0750 /data /downloads
 COPY --link --from=koblibs kob-usenet/src/vendor/LICENSE-infinidysk /usr/share/doc/kobload-usenet/LICENSE-infinidysk
-COPY --link --from=koblibs kob-usenet/rapidyenc/README.md /usr/share/doc/kobload-usenet/LICENSE-rapidyenc-CC0.md
-COPY --link --from=koblibs kob-usenet/rapidyenc/crcutil-1.0/LICENSE /usr/share/doc/kobload-usenet/LICENSE-crcutil-Apache-2.0
-COPY --link --from=koblibs kob-usenet/LICENSE-zlib /usr/share/doc/kobload-usenet/LICENSE-zlib
 COPY --link --from=builder-usenet --chmod=0755 /app/kobload-usenet-binary /app/kobload-usenet
 WORKDIR /app
 USER kobload
