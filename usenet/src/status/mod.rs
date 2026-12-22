@@ -146,7 +146,7 @@ pub async fn status(State(state): State<AppState>) -> Json<EngineStatus> {
             sent_bytes: s.sent,
         })
         .collect();
-    // Warm reads rank below downloads, so only playback and cache-ahead can hold one.
+    // Preloading shares with downloads; only playback and cache-ahead go before them.
     let holds = Holds {
         low_disk,
         stream: streams.iter().any(|s| s.kind != StreamKind::Preloading),
