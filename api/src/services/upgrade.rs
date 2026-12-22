@@ -113,7 +113,7 @@ pub async fn check_pattern_upgrade(
     // Pattern-level wants (Movie/SportEvent) cover a single item, so coverage is
     // all-or-nothing.
     if let Some((true, video_height)) = library_quality {
-        return check_library_fallback(release_title, video_height, true);
+        return check_library_fallback(release_title, video_height);
     }
 
     // First grab, nothing held: hold a below-target-tier release for the grace window.
@@ -182,10 +182,10 @@ pub async fn check_episode_upgrade(
     }
 
     // No Kobload history — check Kobbler-announced library state.
-    // For season packs `all_in_library` may be false (the pack also fills a
-    // missing episode); `check_library_fallback` still blocks quality downgrades.
-    if let Some((all_in_library, video_height)) = library_quality {
-        return check_library_fallback(release_title, video_height, all_in_library);
+    // A release that also fills a missing episode is judged by the held ones it
+    // would replace.
+    if let Some((_, video_height)) = library_quality {
+        return check_library_fallback(release_title, video_height);
     }
 
     // First grab, nothing held: optionally hold a below-target-tier release for a
@@ -238,25 +238,12 @@ async fn below_target_grace_skip(
 /// Library-aware fallback when Kobload has no download history but Kobbler
 /// reports the file is in the library.
 ///
-/// `all_in_library` distinguishes two cases:
-/// - `true`  — every episode the release covers is already held. Only a strictly
-///   higher resolution tier is worth grabbing; same/lower tier is skipped.
-/// - `false` — the release (a season pack) also fills genuinely-missing episodes.
-///   It should proceed UNLESS it would downgrade the quality of the held
-///   episodes — a 720p pack must never replace a 1080p library.
-fn check_library_fallback(
-    release_title: &str,
-    existing_height: Option<i32>,
-    all_in_library: bool,
-) -> UpgradeCheck {
+/// Only a strictly higher resolution tier is worth replacing a held file for, even
+/// when the release would also fill a missing episode.
+fn check_library_fallback(release_title: &str, existing_height: Option<i32>) -> UpgradeCheck {
     let Some(existing_h) = existing_height else {
         // In library but unprobed — we can't compare quality.
-        return if all_in_library {
-            UpgradeCheck::skip("in library but quality unknown, waiting for probe")
-        } else {
-            // Pack also fills missing episodes; don't block them on an unknown probe.
-            UpgradeCheck::proceed()
-        };
+        return UpgradeCheck::skip("in library but quality unknown, waiting for probe");
     };
 
     let new_quality = crate::quality::parse_quality(release_title);
@@ -267,11 +254,7 @@ fn check_library_fallback(
 
     let Some(new_h) = candidate_height else {
         // Candidate resolution unknown.
-        return if all_in_library {
-            UpgradeCheck::skip("in library, candidate resolution unknown")
-        } else {
-            UpgradeCheck::proceed()
-        };
+        return UpgradeCheck::skip("in library, candidate resolution unknown");
     };
 
     let existing_tier = crate::quality::resolution_tier(existing_h);
@@ -293,12 +276,7 @@ fn check_library_fallback(
     }
 
     // Same resolution tier.
-    if all_in_library {
-        UpgradeCheck::skip("in library at same resolution tier (no download history)")
-    } else {
-        // Pack fills missing episodes without downgrading the held ones.
-        UpgradeCheck::proceed()
-    }
+    UpgradeCheck::skip("in library at same resolution tier (no download history)")
 }
 
 /// Core upgrade comparison logic shared by pattern-level and episode-level checks.
@@ -712,47 +690,18 @@ mod tests {
     // ── check_library_fallback ───────────────────────────────────────────
 
     #[test]
-    fn test_library_fallback_pack_downgrade_rejected() {
-        // 720p pack against a 1080p library — downgrade, must skip whether or not
-        // the pack also fills missing episodes.
-        let title = "Daredevil.Born.Again.2025.S02.720p.x265.10bit-VRC";
-        assert!(check_library_fallback(title, Some(1080), false).skip);
-        assert!(check_library_fallback(title, Some(1080), true).skip);
-    }
-
-    #[test]
-    fn test_library_fallback_pack_same_tier_fills_missing() {
-        // 1080p pack, 1080p held, but not all covered episodes are in library
-        // (the pack fills a missing finale) — proceed, it's not a downgrade.
-        let title = "Show.S01.Complete.1080p.WEB-DL-GROUP";
-        let check = check_library_fallback(title, Some(1080), false);
-        assert!(!check.skip);
-        assert!(!check.is_upgrade);
-    }
-
-    #[test]
-    fn test_library_fallback_full_coverage_same_tier_skips() {
-        // Every covered episode already held at 1080p, pack is 1080p — nothing to gain.
-        let title = "Show.S01.Complete.1080p.WEB-DL-GROUP";
-        assert!(check_library_fallback(title, Some(1080), true).skip);
-    }
-
-    #[test]
-    fn test_library_fallback_upgrade_tier() {
-        // 2160p pack over 1080p library — genuine tier upgrade.
-        let title = "Show.S01.Complete.2160p.WEB-DL-GROUP";
-        let check = check_library_fallback(title, Some(1080), true);
-        assert!(check.is_upgrade);
-        assert!(!check.skip);
-    }
-
-    #[test]
-    fn test_library_fallback_unprobed_partial_proceeds() {
-        // Held episodes unprobed (height unknown). A pack filling missing episodes
-        // proceeds; a pack covering only held episodes waits for the probe.
-        let title = "Show.S01.Complete.1080p.WEB-DL-GROUP";
-        assert!(!check_library_fallback(title, None, false).skip);
-        assert!(check_library_fallback(title, None, true).skip);
+    fn test_library_fallback_only_a_higher_tier_replaces_held_episodes() {
+        for (resolution, held_height, is_upgrade) in [
+            ("720p", Some(1080), false),
+            ("1080p", Some(1080), false),
+            ("1080p", None, false),
+            ("2160p", Some(1080), true),
+        ] {
+            let title = format!("Show.S01E02-E03.{resolution}.WEB-DL-GROUP");
+            let check = check_library_fallback(&title, held_height);
+            assert_eq!(check.is_upgrade, is_upgrade, "{title} over {held_height:?}");
+            assert_eq!(check.skip, !is_upgrade, "{title} over {held_height:?}");
+        }
     }
 
     // ── (resolution, source) tier anti-churn helpers ─────────────────────

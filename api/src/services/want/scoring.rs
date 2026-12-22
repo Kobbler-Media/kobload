@@ -129,17 +129,6 @@ fn season_matches(parsed_season: Option<u32>, wanted_season: &str) -> bool {
     }
 }
 
-/// Count episodes that are genuinely missing from the library. `episodes_needed`
-/// includes episodes already in the library (Kobbler sends the full season for
-/// per-episode state tracking), so pack-gating must subtract those — otherwise a
-/// pack to fill a single missing finale looks like it satisfies the whole season.
-fn needed_not_in_library(episodes: &[nats_jobs::EpisodeRef]) -> usize {
-    episodes
-        .iter()
-        .filter(|e| e.in_library != Some(true))
-        .count()
-}
-
 /// Parse an ISO 8601 date string (YYYY-MM-DD).
 pub fn parse_iso_date(s: &str) -> Option<time::Date> {
     let fmt = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]").ok()?;
@@ -1954,7 +1943,8 @@ fn structural_reject_judged(
             Some(StructuralRejectReason::YearMismatch)
         }
 
-        // TV Season: reject packs when auto and too few episodes needed relative to season size
+        // TV Season: an automatic pack would replace every episode already held, so it
+        // needs an empty season, and enough of it wanted to be worth the download.
         (
             MediaWant::TvSeason {
                 pack_preference,
@@ -1966,10 +1956,11 @@ fn structural_reject_judged(
         ) if tv.is_pack
             && pack_preference == "auto"
             && match (episodes_needed.as_ref(), total_episodes) {
+                (Some(needed), _) if needed.iter().any(|ep| ep.in_library == Some(true)) => true,
                 (Some(needed), Some(total)) if *total > 0 => {
-                    (needed_not_in_library(needed) as f64) < (*total as f64 * 0.5)
+                    (needed.len() as f64) < (*total as f64 * 0.5)
                 }
-                (Some(needed), None) => needed_not_in_library(needed) <= 2,
+                (Some(needed), None) => needed.len() <= 2,
                 _ => false,
             } =>
         {
@@ -5853,19 +5844,42 @@ mod tests {
     }
 
     #[test]
-    fn test_structural_reject_pack_auto_mostly_missing_still_grabs() {
-        // Regression: a genuinely sparse season (16 of 18 missing) on an old show
-        // must still grab the pack.
+    fn test_structural_reject_pack_auto_once_any_episode_is_held() {
         let release = make_release("Show.S01.Complete.1080p.BluRay-GROUP");
-        let mw = make_tv_season_want(
-            "auto",
-            Some(18),
-            Some(make_episode_refs_with_library(18, 2)),
-        );
-        assert!(
-            structural_reject(&release, Some(&mw), SearchContext::default()).is_none(),
-            "Should not reject: 16/18 genuinely missing is a legit pack grab"
-        );
+        for (held, total, preference, expected) in [
+            (0, Some(18), "auto", None),
+            (0, None, "auto", None),
+            (
+                1,
+                Some(18),
+                "auto",
+                Some(StructuralRejectReason::PackRejectedLowEpisodeRatio),
+            ),
+            (
+                1,
+                None,
+                "auto",
+                Some(StructuralRejectReason::PackRejectedLowEpisodeRatio),
+            ),
+            (
+                18,
+                Some(18),
+                "auto",
+                Some(StructuralRejectReason::PackRejectedLowEpisodeRatio),
+            ),
+            (1, Some(18), "always", None),
+        ] {
+            let mw = make_tv_season_want(
+                preference,
+                total,
+                Some(make_episode_refs_with_library(18, held)),
+            );
+            assert_eq!(
+                structural_reject(&release, Some(&mw), SearchContext::default()),
+                expected,
+                "{held} held of {total:?}, {preference}"
+            );
+        }
     }
 
     #[test]

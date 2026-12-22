@@ -160,6 +160,7 @@ impl JobHandler for WantRequestHandler {
             media_want: request.media_want.clone(),
             upgrade_allowed: request.upgrade_allowed.unwrap_or(true),
             manual: request.manual,
+            manual_episodes: request.manual_episodes.clone(),
             search_not_before,
             watch_pattern_id: None,
             excluded_releases: request

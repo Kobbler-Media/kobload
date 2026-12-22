@@ -696,17 +696,8 @@ async fn test_bulk_want() {
 // WantRequestHandler direct tests (Area 3b)
 // =============================================================================
 
-#[tokio::test]
-async fn test_want_handler_processes_nats_payload() {
-    let (server, _mock_dl, mock_idx) = start_mock_server().await;
-    let pool = &server.pool;
-
-    seed_download_client(pool).await;
-    seed_indexer_source(pool).await;
-
-    mock_idx.set_search_results(vec![]);
-
-    let handler = WantRequestHandler::new(
+fn want_handler(server: &TestServer) -> WantRequestHandler {
+    WantRequestHandler::new(
         server.pool.clone(),
         NatsState::new(None),
         crate::common::local_only_http_client(),
@@ -717,7 +708,20 @@ async fn test_want_handler_processes_nats_payload() {
         server.app_state.scene_mappings.clone(),
         server.app_state.trash_filters.clone(),
         server.app_state.pattern_search_locks.clone(),
-    );
+    )
+}
+
+#[tokio::test]
+async fn test_want_handler_processes_nats_payload() {
+    let (server, _mock_dl, mock_idx) = start_mock_server().await;
+    let pool = &server.pool;
+
+    seed_download_client(pool).await;
+    seed_indexer_source(pool).await;
+
+    mock_idx.set_search_results(vec![]);
+
+    let handler = want_handler(&server);
 
     let payload = json!({
         "source_system": "kobbler",
@@ -754,18 +758,7 @@ async fn test_want_handler_processes_nats_payload() {
 async fn test_want_handler_rejects_invalid_payload() {
     let (server, _mock_dl, _mock_idx) = start_mock_server().await;
 
-    let handler = WantRequestHandler::new(
-        server.pool.clone(),
-        NatsState::new(None),
-        crate::common::local_only_http_client(),
-        server.app_state.download_events.clone(),
-        server.app_state.download_clients.clone(),
-        server.app_state.indexers.clone(),
-        server.app_state.xem_cache.clone(),
-        server.app_state.scene_mappings.clone(),
-        server.app_state.trash_filters.clone(),
-        server.app_state.pattern_search_locks.clone(),
-    );
+    let handler = want_handler(&server);
 
     // Invalid payload - missing required fields
     let payload = json!({ "not_a_real_field": "value" });
@@ -874,6 +867,123 @@ async fn test_manual_want_reopens_an_already_imported_episode() {
         first_download.to_string(),
         "the regrab has to be a different download"
     );
+
+    server.cleanup().await;
+}
+
+/// Kobbler keeps one want per season, so replacing one episode re-sends the whole
+/// season with `manual` set. Held episodes are reopened only when a person named them.
+#[tokio::test]
+async fn test_manual_want_reopens_only_the_episodes_asked_for() {
+    struct Case {
+        name: &'static str,
+        manual_episodes: Option<Vec<&'static str>>,
+        releases: &'static [&'static str],
+        grabbed: &'static [&'static str],
+    }
+    let cases = [
+        Case {
+            name: "one",
+            manual_episodes: Some(vec!["2"]),
+            releases: &["S01E01", "S01E02", "S01E03"],
+            grabbed: &["S01E02"],
+        },
+        Case {
+            name: "overreach",
+            manual_episodes: Some(vec!["2"]),
+            releases: &["S01E01", "S01E02-E03", "S01"],
+            grabbed: &[],
+        },
+        Case {
+            name: "season",
+            manual_episodes: None,
+            releases: &["S01E01", "S01E02", "S01E03"],
+            grabbed: &["S01E02"],
+        },
+    ];
+
+    let (server, _mock_dl, mock_idx) = start_mock_server().await;
+    let pool = &server.pool;
+    seed_torrent_download_client(pool).await;
+    let source_id = seed_indexer_source(pool).await;
+    let handler = want_handler(&server);
+
+    // The mock magnet hash is the guid's byte sum, so each guid needs its own length.
+    let mut guid_length = 0;
+    for case in cases {
+        for entry in ["http", "bulk", "nats"] {
+            let tag = format!("{}{entry}", case.name);
+            let title = |part: &str| format!("Demo Show {part} 1080p WEB-DL x264-{tag}");
+            mock_idx.set_search_results(
+                case.releases
+                    .iter()
+                    .map(|part| {
+                        guid_length += 1;
+                        make_magnet_release(&title(part), &"g".repeat(guid_length), Some(source_id))
+                    })
+                    .collect(),
+            );
+
+            let episode = |number: &str, in_library: bool| {
+                json!({
+                    "season": "1",
+                    "episode": number,
+                    "in_library": in_library,
+                    "library_video_height": in_library.then_some(1080),
+                })
+            };
+            let want = json!({
+                "source_system": "kobbler",
+                "source_id": tag,
+                "callback_url": "http://localhost:1234/callback",
+                "patterns": ["Demo Show"],
+                "media_type": "tv",
+                "min_score": 0.5,
+                "upgrade_allowed": true,
+                "manual": true,
+                "manual_episodes": case.manual_episodes,
+                "media_want": {
+                    "kind": "tv_season",
+                    "show_name": "Demo Show",
+                    "season": "1",
+                    "episodes_needed": [
+                        episode("1", true),
+                        episode("2", false),
+                        episode("3", true),
+                    ],
+                    "pack_preference": "auto",
+                },
+            });
+            match entry {
+                "http" => {
+                    let client = server.admin_client();
+                    client.post_json("/api/v1/want", &want).await.assert_ok();
+                }
+                "bulk" => {
+                    let client = server.admin_client();
+                    client
+                        .post_json("/api/v1/want/bulk", &json!([want]))
+                        .await
+                        .assert_ok();
+                }
+                _ => {
+                    handler
+                        .execute(Uuid::now_v7(), want, CancellationToken::new())
+                        .await
+                        .expect("want_request");
+                }
+            }
+
+            let grabbed: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM downloads WHERE name LIKE $1 ORDER BY name")
+                    .bind(format!("%-{tag}"))
+                    .fetch_all(pool)
+                    .await
+                    .expect("downloads");
+            let expected: Vec<String> = case.grabbed.iter().map(|part| title(part)).collect();
+            assert_eq!(grabbed, expected, "{} via {entry}", case.name);
+        }
+    }
 
     server.cleanup().await;
 }

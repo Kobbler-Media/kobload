@@ -404,6 +404,7 @@ pub(super) async fn do_immediate_search(
             episodes_needed,
             upgrade_allowed: request.upgrade_allowed,
             manual: request.manual,
+            manual_episodes: request.manual_episodes.clone(),
             pattern_id: request.watch_pattern_id,
             media_want: request.media_want.clone(),
             show_aliases: naming.show_aliases.clone(),
@@ -517,7 +518,7 @@ pub(super) async fn do_immediate_search(
                             request.watch_pattern_id,
                             best,
                             request.media_want.as_ref(),
-                            request.manual,
+                            &episode_upgrade_ctx,
                         )
                         .await;
 
@@ -628,7 +629,7 @@ pub(super) async fn do_immediate_search(
                     request.watch_pattern_id,
                     best,
                     request.media_want.as_ref(),
-                    request.manual,
+                    &episode_upgrade_ctx,
                 )
                 .await;
 
@@ -767,12 +768,13 @@ async fn reserve_watch_match_for_search(
     watch_pattern_id: Option<Uuid>,
     best: &ProcessedRelease,
     media_want: Option<&MediaWant>,
-    manual: bool,
+    upgrade_ctx: &super::EpisodeUpgradeContext,
 ) -> Option<Option<Uuid>> {
     let episode_key = media_want.and_then(|mw| {
         let mw_json = serde_json::to_value(mw).ok()?;
         extract_episode_key(&best.release.title, &mw_json)
     });
+    let manual = upgrade_ctx.asked_for(episode_key.as_deref());
     super::reserve_watch_match(pool, watch_pattern_id, best, episode_key.as_deref(), manual).await
 }
 

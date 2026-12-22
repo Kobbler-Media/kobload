@@ -52,6 +52,8 @@ pub struct WantServiceRequest {
     /// upgrade-eligibility gate (and the already-covered fast path) so something
     /// already imported is a candidate again; the quality profile still picks.
     pub manual: bool,
+    /// The episodes `manual` is about; `None` means every one the library lacks.
+    pub manual_episodes: Option<Vec<String>>,
     pub search_not_before: Option<time::OffsetDateTime>,
     /// Set by handle_want after creating the watch pattern; used by immediate search
     /// to create protocol-delay holds.

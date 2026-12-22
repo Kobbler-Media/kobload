@@ -175,13 +175,13 @@ pub(super) async fn run_episode_fallback(
                 }
 
                 // Reserve match first to prevent concurrent duplicate downloads
-                let match_id = reserve_episode_match(
+                let episode_key = release_episode_key(best, season, media_want_json.as_ref());
+                let match_id = super::reserve_watch_match(
                     ctx.pool,
                     watch_pattern_id,
                     best,
-                    Some(season),
-                    media_want_json.as_ref(),
-                    upgrade_ctx.manual,
+                    episode_key.as_deref(),
+                    upgrade_ctx.asked_for(episode_key.as_deref()),
                 )
                 .await;
 
@@ -194,12 +194,14 @@ pub(super) async fn run_episode_fallback(
                     continue;
                 };
 
-                // Episode upgrade/library check
-                let ep_key_str = format!(
-                    "S{:02}E{:02}",
-                    season.parse::<u32>().unwrap_or(1),
-                    ep_id.parse::<u32>().unwrap_or(0)
-                );
+                // Judged by what the release holds, which can be more than this episode.
+                let ep_key_str = episode_key.unwrap_or_else(|| {
+                    format!(
+                        "S{:02}E{:02}",
+                        season.parse::<u32>().unwrap_or(1),
+                        ep_id.parse::<u32>().unwrap_or(0)
+                    )
+                });
                 if let Some(reason) = super::should_skip_episode(
                     ctx.pool,
                     &ep_key_str,
@@ -376,13 +378,13 @@ pub(super) async fn run_episode_fallback(
                 }
 
                 // Reserve match first to prevent concurrent duplicate downloads
-                let match_id = reserve_episode_match(
+                let episode_key = release_episode_key(best, season, media_want_json.as_ref());
+                let match_id = super::reserve_watch_match(
                     ctx.pool,
                     watch_pattern_id,
                     best,
-                    Some(season),
-                    media_want_json.as_ref(),
-                    upgrade_ctx.manual,
+                    episode_key.as_deref(),
+                    upgrade_ctx.asked_for(episode_key.as_deref()),
                 )
                 .await;
 
@@ -395,12 +397,14 @@ pub(super) async fn run_episode_fallback(
                     continue;
                 };
 
-                // Episode upgrade/library check
-                let ep_key_str = format!(
-                    "S{:02}E{:02}",
-                    season.parse::<u32>().unwrap_or(1),
-                    ep_ref.episode.parse::<u32>().unwrap_or(0)
-                );
+                // Judged by what the release holds, which can be more than this episode.
+                let ep_key_str = episode_key.unwrap_or_else(|| {
+                    format!(
+                        "S{:02}E{:02}",
+                        season.parse::<u32>().unwrap_or(1),
+                        ep_ref.episode.parse::<u32>().unwrap_or(0)
+                    )
+                });
                 if let Some(reason) = super::should_skip_episode(
                     ctx.pool,
                     &ep_key_str,
@@ -559,36 +563,23 @@ async fn search_for_episode(
     Ok(releases)
 }
 
-/// Compute episode key from season + media_want context and delegate to shared reserve_watch_match.
-async fn reserve_episode_match(
-    pool: &sqlx::PgPool,
-    watch_pattern_id: Option<Uuid>,
+/// The release title names its episodes best. The matched target can be the wrong
+/// episode, so it is only the fallback.
+fn release_episode_key(
     best: &ProcessedRelease,
-    season: Option<&str>,
+    season: &str,
     media_want_json: Option<&serde_json::Value>,
-    manual: bool,
-) -> Option<Option<Uuid>> {
-    // Primary: extract episode key from the actual release title (authoritative).
-    // Fallback: derive from matched_target (may be wrong if fuzzy scorer
-    // matched against the wrong episode target).
-    let episode_key = season.and_then(|s| {
-        if let Some(mw) = media_want_json
-            && let Some(key) =
-                crate::watch::episode_key::extract_episode_key(&best.release.title, mw)
-        {
-            return Some(key);
-        }
-        let s_num: u32 = s.parse().ok()?;
-        match &best.matched_target {
-            Some(nats_jobs::MatchedTarget::Episode { episode, .. }) => {
-                let ep: u32 = episode.parse().ok()?;
-                Some(format!("S{:02}E{:02}", s_num, ep))
-            }
-            Some(nats_jobs::MatchedTarget::SceneEpisode { want_episode, .. }) => {
-                Some(format!("S{:02}E{:02}", s_num, want_episode))
-            }
-            _ => None,
-        }
-    });
-    super::reserve_watch_match(pool, watch_pattern_id, best, episode_key.as_deref(), manual).await
+) -> Option<String> {
+    if let Some(mw) = media_want_json
+        && let Some(key) = crate::watch::episode_key::extract_episode_key(&best.release.title, mw)
+    {
+        return Some(key);
+    }
+    let season: u32 = season.parse().ok()?;
+    let episode: u32 = match &best.matched_target {
+        Some(nats_jobs::MatchedTarget::Episode { episode, .. }) => episode.parse().ok()?,
+        Some(nats_jobs::MatchedTarget::SceneEpisode { want_episode, .. }) => *want_episode,
+        _ => return None,
+    };
+    Some(format!("S{season:02}E{episode:02}"))
 }

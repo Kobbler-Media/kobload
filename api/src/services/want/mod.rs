@@ -112,9 +112,35 @@ pub(super) struct EpisodeUpgradeContext {
     pub episodes_needed: Option<Vec<EpisodeRef>>,
     pub upgrade_allowed: bool,
     pub manual: bool,
+    /// The episodes `manual` is about; `None` means every
+    /// one the library lacks.
+    pub manual_episodes: Option<Vec<String>>,
     pub pattern_id: Option<Uuid>,
     pub media_want: Option<nats_jobs::MediaWant>,
     pub show_aliases: Vec<String>,
+}
+
+impl EpisodeUpgradeContext {
+    /// Whether a person asked for what this release holds. A held episode counts
+    /// only when they named it, so a season want never reopens the rest.
+    pub fn asked_for(&self, episode_key: Option<&str>) -> bool {
+        if !self.manual {
+            return false;
+        }
+        let named = self.manual_episodes.as_deref();
+        let Some(key) = episode_key else {
+            return named.is_none();
+        };
+        let covers = |episode: &str| episode_key::key_covers_episode(key, episode);
+
+        named.is_none_or(|named| named.iter().any(|episode| covers(episode)))
+            && self
+                .episodes_needed
+                .iter()
+                .flatten()
+                .filter(|ep| ep.in_library == Some(true) && covers(&ep.episode))
+                .all(|ep| named.is_some_and(|named| named.contains(&ep.episode)))
+    }
 }
 
 /// Check whether an episode download should be skipped due to library coverage
@@ -138,7 +164,7 @@ pub(super) async fn should_skip_episode(
         pattern_id,
         episode_key,
         uc.upgrade_allowed,
-        uc.manual,
+        uc.asked_for(Some(episode_key)),
         release_title,
         uc.media_want.as_ref(),
         &uc.show_aliases,
