@@ -67,7 +67,7 @@
 		/>
 	{/if}
 	{#each folders as f (f.id)}
-		{@const problem = folderProblem(f)}
+		{const problem = $derived(folderProblem(f))}
 		<ItemRow
 			title={f.name}
 			sub={folderSub(f)}
@@ -112,7 +112,7 @@
 	<FolderEditor folder={editing} onClose={close} onSaved={invalidateAll} />
 {/if}
 {#if deleting}
-	{@const f = deleting}
+	{const f = $derived(deleting)}
 	<Confirm
 		title="Stop watching {f.name}?"
 		message="kobload forgets this folder. The files in it stay where they are."

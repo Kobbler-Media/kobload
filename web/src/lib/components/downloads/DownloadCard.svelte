@@ -75,8 +75,7 @@
 </script>
 
 <div
-  class="download-row"
-  class:expanded={isExpanded}
+  class={['download-row', { expanded: isExpanded }]}
   role="button"
   tabindex="0"
   onclick={(e: MouseEvent) => {
@@ -107,8 +106,10 @@
           <a
             class="pattern-link"
             href="/watch/patterns?detail={item.watch_pattern_source_system}/{item.watch_pattern_source_id}"
-            onclick={(e) => e.stopPropagation()}>View Pattern</a
+            onclick={(e) => e.stopPropagation()}
           >
+            View Pattern
+          </a>
         {/if}
         {#if totalSize}
           <span>{formatBytes(totalSize)}</span>
@@ -340,10 +341,9 @@
 
       {#if item.client_data}
         <details class="details-section">
-          <summary
-            >Download client data (raw response from {item.download_client_name ||
-              'client'})</summary
-          >
+          <summary>
+            Download client data (raw response from {item.download_client_name || 'client'})
+          </summary>
           <pre class="json-block">{JSON.stringify(item.client_data, null, 2)}</pre>
         </details>
       {/if}

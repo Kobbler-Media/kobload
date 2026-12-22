@@ -26,7 +26,7 @@
 	<span class="text">
 		<span class="title">{item.title}</span>
 		<span class="meta">{meta}</span>
-		{#if item.reason}<span class="reason" class:bad={item.outcome === 'failed'}>
+		{#if item.reason}<span class={['reason', { bad: item.outcome === 'failed' }]}>
 				{item.reason}
 			</span>{/if}
 		<span class="pill-under"><StatusPill {...pill(item.pill)} /></span>

@@ -36,7 +36,7 @@
 	{:else if result.health}
 		<ul>
 			{#each result.health.checks as c, i (i)}
-				{@const tone = toTone(c.tone)}
+				{const tone = $derived(toTone(c.tone))}
 				<li>
 					<IconTile
 						{tone}
@@ -51,7 +51,7 @@
 						{#if c.body}<p>{c.body}</p>{/if}
 					</div>
 					{#if c.fix}
-						{@const f = c.fix}
+						{const f = $derived(c.fix)}
 						<button
 							class="btn btn-ghost btn-sm"
 							disabled={fixing !== null}

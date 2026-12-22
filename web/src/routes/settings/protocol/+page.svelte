@@ -88,9 +88,9 @@
           bind:values={editPriority}
           placeholder="Select protocols in order of preference..."
         />
-        <span class="hint"
-          >Selection order determines preference. First selected is tried first.</span
-        >
+        <span class="hint">
+          Selection order determines preference. First selected is tried first.
+        </span>
       </div>
       <div class="form-group">
         <label for="def-delay">Fallback Delay (minutes)</label>
@@ -101,9 +101,9 @@
         <button class="btn" type="submit" disabled={saving}>
           {saving ? 'Saving...' : 'Save'}
         </button>
-        <button class="btn alt" type="button" onclick={() => (editing = false)} disabled={saving}
-          >Cancel</button
-        >
+        <button class="btn alt" type="button" onclick={() => (editing = false)} disabled={saving}>
+          Cancel
+        </button>
       </div>
     </form>
   {:else if loading}

@@ -242,14 +242,16 @@
   <div class="error-banner">{error}</div>
   <a href="/watch/search-log" class="back-link">Back to Search Log</a>
 {:else if session}
-  {@const trigger = getTriggerStyle(session.trigger_type)}
-  {@const outcome = getOutcomeStyle(session.outcome)}
-  {@const meta = session.pattern_metadata as Record<string, string> | null}
-  {@const displayName = meta?.title
-    ? `${meta.title}${meta.author ? ` — ${meta.author}` : ''}`
-    : session.search_queries?.length
-      ? session.search_queries[0]
-      : (session.pattern_name ?? session.source_name ?? 'Decision Log')}
+  {const trigger = $derived(getTriggerStyle(session.trigger_type))}
+  {const outcome = $derived(getOutcomeStyle(session.outcome))}
+  {const meta = $derived(session.pattern_metadata as Record<string, string> | null)}
+  {const displayName = $derived(
+    meta?.title
+      ? `${meta.title}${meta.author ? ` — ${meta.author}` : ''}`
+      : session.search_queries?.length
+        ? session.search_queries[0]
+        : (session.pattern_name ?? session.source_name ?? 'Decision Log')
+  )}
 
   <!-- Breadcrumbs -->
   <nav class="breadcrumbs">
@@ -284,9 +286,9 @@
     <div class="header-actions">
       <button class="btn compact alt" type="button" onclick={handleExport}>Export JSON</button>
 
-      <button class="btn compact danger" type="button" onclick={() => (showDeleteConfirm = true)}
-        >Delete</button
-      >
+      <button class="btn compact danger" type="button" onclick={() => (showDeleteConfirm = true)}>
+        Delete
+      </button>
     </div>
   </div>
 
@@ -357,34 +359,36 @@
     <div class="release-controls">
       <div class="filter-tabs">
         <button
-          class="tab"
-          class:active={decisionFilter === 'all'}
+          class={['tab', { active: decisionFilter === 'all' }]}
           type="button"
-          onclick={() => (decisionFilter = 'all')}>All ({releaseCounts().all})</button
+          onclick={() => (decisionFilter = 'all')}
         >
+          All ({releaseCounts().all})
+        </button>
 
         <button
-          class="tab"
-          class:active={decisionFilter === 'best'}
+          class={['tab', { active: decisionFilter === 'best' }]}
           type="button"
-          onclick={() => (decisionFilter = 'best')}>Best ({releaseCounts().best})</button
+          onclick={() => (decisionFilter = 'best')}
         >
+          Best ({releaseCounts().best})
+        </button>
 
         <button
-          class="tab"
-          class:active={decisionFilter === 'candidate'}
+          class={['tab', { active: decisionFilter === 'candidate' }]}
           type="button"
           onclick={() => (decisionFilter = 'candidate')}
-          >Candidates ({releaseCounts().candidate})</button
         >
+          Candidates ({releaseCounts().candidate})
+        </button>
 
         <button
-          class="tab"
-          class:active={decisionFilter === 'rejected'}
+          class={['tab', { active: decisionFilter === 'rejected' }]}
           type="button"
           onclick={() => (decisionFilter = 'rejected')}
-          >Rejected ({releaseCounts().rejected})</button
         >
+          Rejected ({releaseCounts().rejected})
+        </button>
       </div>
       <input
         type="text"
@@ -393,8 +397,7 @@
         bind:value={releaseFilter}
       />
       <button
-        class="btn compact"
-        class:active={compareMode}
+        class={['btn compact', { active: compareMode }]}
         type="button"
         onclick={() => {
           compareMode = !compareMode;
@@ -406,7 +409,7 @@
     </div>
 
     {#if compareMode && compareReleases().length === 2}
-      {@const [a, b] = compareReleases()}
+      {const [a, b] = $derived(compareReleases())}
       <div class="compare-panel">
         <h3 class="compare-title">Comparison</h3>
         <div class="compare-grid">
@@ -435,38 +438,44 @@
           <div class="compare-val">{b.total_score?.toFixed(2) ?? '-'}</div>
 
           {#if a.quality_score_breakdown && b.quality_score_breakdown}
-            {@const aB = a.quality_score_breakdown}
-            {@const bB = b.quality_score_breakdown}
-            {@const allKeys = [...new Set([...Object.keys(aB), ...Object.keys(bB)])].filter(
-              (k) =>
-                k !== 'total' &&
-                k !== 'rejected' &&
-                k !== 'rejected_reason' &&
-                ((aB[k as keyof typeof aB] ?? 0) !== 0 || (bB[k as keyof typeof bB] ?? 0) !== 0)
+            {const aB = $derived(a.quality_score_breakdown)}
+            {const bB = $derived(b.quality_score_breakdown)}
+            {const allKeys = $derived(
+              [...new Set([...Object.keys(aB), ...Object.keys(bB)])].filter(
+                (k) =>
+                  k !== 'total' &&
+                  k !== 'rejected' &&
+                  k !== 'rejected_reason' &&
+                  ((aB[k as keyof typeof aB] ?? 0) !== 0 || (bB[k as keyof typeof bB] ?? 0) !== 0)
+              )
             )}
             {#each allKeys as key (key)}
-              {@const aVal = (aB[key as keyof typeof aB] ?? 0) as number}
-              {@const bVal = (bB[key as keyof typeof bB] ?? 0) as number}
-              {@const diff = aVal !== bVal}
+              {const aVal = $derived((aB[key as keyof typeof aB] ?? 0) as number)}
+              {const bVal = $derived((bB[key as keyof typeof bB] ?? 0) as number)}
+              {const diff = $derived(aVal !== bVal)}
               <div class="compare-label sub">{key.replace(/_/g, ' ')}</div>
-              <div class="compare-val" class:diff-highlight={diff}>
+              <div class={['compare-val', { 'diff-highlight': diff }]}>
                 {aVal !== 0 ? (aVal > 0 ? '+' : '') + aVal.toFixed(2) : '-'}
               </div>
-              <div class="compare-val" class:diff-highlight={diff}>
+              <div class={['compare-val', { 'diff-highlight': diff }]}>
                 {bVal !== 0 ? (bVal > 0 ? '+' : '') + bVal.toFixed(2) : '-'}
               </div>
             {/each}
           {/if}
 
           {#if a.parsed_quality && b.parsed_quality}
-            {@const aPQ = a.parsed_quality as Record<string, unknown>}
-            {@const bPQ = b.parsed_quality as Record<string, unknown>}
+            {const aPQ = $derived(a.parsed_quality as Record<string, unknown>)}
+            {const bPQ = $derived(b.parsed_quality as Record<string, unknown>)}
             {#each ['resolution', 'source', 'codec', 'audio', 'release_group'] as field (field)}
-              {@const aV = aPQ[field] ?? '-'}
-              {@const bV = bPQ[field] ?? '-'}
+              {const aV = $derived(aPQ[field] ?? '-')}
+              {const bV = $derived(bPQ[field] ?? '-')}
               <div class="compare-label">{field.replace(/_/g, ' ')}</div>
-              <div class="compare-val" class:diff-highlight={String(aV) !== String(bV)}>{aV}</div>
-              <div class="compare-val" class:diff-highlight={String(aV) !== String(bV)}>{bV}</div>
+              <div class={['compare-val', { 'diff-highlight': String(aV) !== String(bV) }]}>
+                {aV}
+              </div>
+              <div class={['compare-val', { 'diff-highlight': String(aV) !== String(bV) }]}>
+                {bV}
+              </div>
             {/each}
           {/if}
         </div>

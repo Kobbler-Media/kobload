@@ -18,10 +18,10 @@
   </section>
 {:else if status}
   <section class="strip" aria-label="Usenet engine">
-    <span class="state" class:troubled>{activityLabel(status.activity)}</span>
+    <span class={['state', { troubled }]}>{activityLabel(status.activity)}</span>
     <span class="speed">{formatSpeed(status.speed_bps)}</span>
     {#each status.providers as provider, index (index)}
-      <span class="provider" class:troubled={provider.failing}>
+      <span class={['provider', { troubled: provider.failing }]}>
         {provider.host}
         <span class="connections">{provider.in_use} / {provider.open}</span>
       </span>

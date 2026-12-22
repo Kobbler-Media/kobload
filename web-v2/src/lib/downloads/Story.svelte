@@ -43,7 +43,7 @@
 
 <StoryTimeline {label}>
 	{#each steps as s, i (s.event_ids.join() + i)}
-		{@const Icon = ICONS[s.kind] ?? Check}
+		{const Icon = $derived(ICONS[s.kind] ?? Check)}
 		<StoryStep title={s.title} time={clock(s.at)} tone={toTone(s.tone)}>
 			{#snippet icon()}<Icon size={15} />{/snippet}
 			{#if s.body}<p class="body">{s.body}</p>{/if}

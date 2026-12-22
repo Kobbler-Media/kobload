@@ -126,7 +126,7 @@
 {:else}
   <div class="card-grid">
     {#each sortedServers as server (server.id)}
-      {@const expiry = expiryState(server.expires_on)}
+      {const expiry = $derived(expiryState(server.expires_on))}
       <article class="card">
         <div class="card-header">
           <div>
@@ -136,7 +136,7 @@
               {#if server.tls}<span class="badge">TLS</span>{/if}
             </p>
           </div>
-          <span class="status-chip" class:enabled={server.enabled}>
+          <span class={['status-chip', { enabled: server.enabled }]}>
             {server.enabled ? 'enabled' : 'disabled'}
           </span>
         </div>
@@ -163,7 +163,7 @@
           </div>
           <div>
             <span class="label">Expires</span>
-            <span class:expired={expiry === 'expired'} class:expiring={expiry === 'soon'}>
+            <span class={{ expired: expiry === 'expired', expiring: expiry === 'soon' }}>
               {server.expires_on ?? '—'}
             </span>
           </div>
@@ -183,7 +183,7 @@
           </button>
         </div>
         {#if testResults[server.id]}
-          <div class="test-result" class:success={testResults[server.id].success}>
+          <div class={['test-result', { success: testResults[server.id].success }]}>
             {testResults[server.id].message}
           </div>
         {/if}

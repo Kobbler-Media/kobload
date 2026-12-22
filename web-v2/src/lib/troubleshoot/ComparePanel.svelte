@@ -18,8 +18,8 @@
 				{#each rows as r (r.label)}
 					<tr>
 						<th scope="row">{r.label}</th>
-						<td class:better={r.better === 'a'}>{r.a}</td>
-						<td class:better={r.better === 'b'}>{r.b}</td>
+						<td class={{ better: r.better === 'a' }}>{r.a}</td>
+						<td class={{ better: r.better === 'b' }}>{r.b}</td>
 					</tr>
 				{/each}
 			</tbody>

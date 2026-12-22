@@ -72,8 +72,8 @@
 	{#if ranked.length}
 		<ol class="found">
 			{#each ranked as m, i (m.id)}
-				{@const v = matchVerdict(m)}
-				<li class:picked={selected.has(m.id)}>
+				{const v = $derived(matchVerdict(m))}
+				<li class={{ picked: selected.has(m.id) }}>
 					{#if selecting}
 						<label class="check-hit">
 							<input

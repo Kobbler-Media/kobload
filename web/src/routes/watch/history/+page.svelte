@@ -278,7 +278,7 @@
 </script>
 
 {#if filterPatternId && patternMap.get(filterPatternId)}
-  {@const fp = patternMap.get(filterPatternId)}
+  {const fp = $derived(patternMap.get(filterPatternId))}
   <nav class="breadcrumbs">
     <a href="/watch/patterns">Patterns</a>
     <span class="sep">›</span>
@@ -300,8 +300,9 @@
       {/if}
     </p>
   </div>
-  <button class="btn compact alt" type="button" onclick={refresh} disabled={loading}>Refresh</button
-  >
+  <button class="btn compact alt" type="button" onclick={refresh} disabled={loading}>
+    Refresh
+  </button>
 </div>
 
 {#if error}
@@ -379,9 +380,11 @@
     <div class="empty-state">No matches found.</div>
   {:else}
     {#each matches as match (match.id)}
-      {@const act = getMatchActionStyle(match.action)}
-      {@const mp = match.watch_pattern_id ? patternMap.get(match.watch_pattern_id) : undefined}
-      <article class="match-item" class:rejected={match.rejected}>
+      {const act = $derived(getMatchActionStyle(match.action))}
+      {const mp = $derived(
+        match.watch_pattern_id ? patternMap.get(match.watch_pattern_id) : undefined
+      )}
+      <article class={['match-item', { rejected: match.rejected }]}>
         <div class="match-select">
           {#if selectionCount > 0}
             <input
@@ -444,11 +447,11 @@
               <a class="link" href="/downloads?id={match.download_id}">View Download</a>
             {/if}
             {#if match.watch_pattern_id}
-              {@const p = patternMap.get(match.watch_pattern_id)}
+              {const p = $derived(patternMap.get(match.watch_pattern_id))}
               {#if p}
-                <a class="link" href="/watch/patterns?detail={p.source_system}/{p.source_id}"
-                  >View Pattern</a
-                >
+                <a class="link" href="/watch/patterns?detail={p.source_system}/{p.source_id}">
+                  View Pattern
+                </a>
               {/if}
             {/if}
             {#if !match.rejected}

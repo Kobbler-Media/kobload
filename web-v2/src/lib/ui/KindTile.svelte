@@ -33,7 +33,7 @@
 	const Icon = $derived(ICONS[kind] ?? File);
 </script>
 
-<span class="tile" class:dim>
+<span class={['tile', { dim }]}>
 	<IconTile accent={KIND_ACCENT[kind]} {size} label={label ?? KIND_LABEL[kind] ?? KIND_LABEL.other}>
 		<Icon />
 	</IconTile>

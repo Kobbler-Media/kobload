@@ -58,7 +58,7 @@
   title="{label}: {enabled ? 'On' : 'Off'}"
 >
   <span class="toggle-label">{label}</span>
-  <span class="toggle-switch" class:on={enabled}>
+  <span class={['toggle-switch', { on: enabled }]}>
     <span class="toggle-thumb"></span>
   </span>
 </button>

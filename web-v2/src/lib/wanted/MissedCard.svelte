@@ -72,7 +72,7 @@
 	{#if rows.length}
 		<ul class="cands">
 			{#each shown as r (r.key)}
-				{@const why = explanation(r.key)}
+				{const why = $derived(explanation(r.key))}
 				<li>
 					<div class="cand">
 						<div class="txt">

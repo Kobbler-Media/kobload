@@ -156,7 +156,7 @@
           {/each}
         </div>
       {:else}
-        {@const derived = getSearchTermsFromMediaWant(pattern)}
+        {const derived = $derived(getSearchTermsFromMediaWant(pattern))}
         {#if derived.length > 0}
           <p class="derived-label">Derived from media want:</p>
           <div class="pattern-tags">
@@ -180,9 +180,9 @@
         </div>
         <div class="detail-field">
           <span class="field-label">Min Score</span>
-          <span
-            >{pattern.min_score != null ? (pattern.min_score * 100).toFixed(0) + '%' : 'None'}</span
-          >
+          <span>
+            {pattern.min_score != null ? (pattern.min_score * 100).toFixed(0) + '%' : 'None'}
+          </span>
         </div>
         <div class="detail-field">
           <span class="field-label">Auto Download</span>
@@ -262,7 +262,7 @@
       {:else}
         <div class="matches-list">
           {#each matches.slice(0, 15) as match (match.id)}
-            {@const act = getMatchActionStyle(match.action)}
+            {const act = $derived(getMatchActionStyle(match.action))}
             <button class="match-row" type="button" onclick={() => onViewMatch?.(match)}>
               <div class="match-title">{match.release_title}</div>
               <div class="match-meta">
@@ -286,9 +286,9 @@
 
     <!-- Actions -->
     <section class="detail-actions">
-      <button class="btn compact" type="button" onclick={() => onSearch(pattern)}
-        >Manual Search</button
-      >
+      <button class="btn compact" type="button" onclick={() => onSearch(pattern)}>
+        Manual Search
+      </button>
       <button
         class="btn compact alt"
         type="button"
@@ -309,9 +309,9 @@
       {/if}
       <button class="btn compact alt" type="button" onclick={() => onTest(pattern)}>Test</button>
       <button class="btn compact alt" type="button" onclick={() => onEdit(pattern)}>Edit</button>
-      <button class="btn compact danger" type="button" onclick={() => onDelete(pattern)}
-        >Delete</button
-      >
+      <button class="btn compact danger" type="button" onclick={() => onDelete(pattern)}>
+        Delete
+      </button>
     </section>
   {/if}
 </ExpandableSidebar>

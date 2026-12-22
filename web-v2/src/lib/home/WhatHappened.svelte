@@ -24,7 +24,7 @@
 	{#each groups as g (g.label)}
 		<h3>{g.label}</h3>
 		{#each g.items as r, i (r.at + i)}
-			{@const tone = toTone(r.tone)}
+			{const tone = $derived(toTone(r.tone))}
 			<a class="item" href={appPath(r.href)}>
 				<IconTile size="sm" {tone}>
 					{#if tone === 'ok'}<Check />{:else if tone === 'bad'}<X />{:else}<Clock />{/if}

@@ -117,9 +117,9 @@
                 bind:values={editProtocolPriority}
                 placeholder="Select protocols in order of preference..."
               />
-              <span class="hint"
-                >Selection order determines preference. First selected is tried first.</span
-              >
+              <span class="hint">
+                Selection order determines preference. First selected is tried first.
+              </span>
             </div>
 
             <div class="form-group">
@@ -131,9 +131,9 @@
                 bind:value={editProtocolDelay}
                 placeholder="e.g. 60"
               />
-              <span class="hint"
-                >How long to wait for preferred protocol before accepting alternatives.</span
-              >
+              <span class="hint">
+                How long to wait for preferred protocol before accepting alternatives.
+              </span>
             </div>
 
             <div class="form-actions">

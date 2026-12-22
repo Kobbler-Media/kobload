@@ -43,8 +43,7 @@
         type="button"
         role="radio"
         aria-checked={ui.theme === theme}
-        class="choice"
-        class:on={ui.theme === theme}
+        class={['choice', { on: ui.theme === theme }]}
         onclick={() => chooseTheme(theme)}
       >
         {theme === 'dark' ? 'Dark' : 'Light'}

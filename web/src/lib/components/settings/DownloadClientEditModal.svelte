@@ -246,7 +246,7 @@
     </div>
 
     {#if testResult}
-      <div class="test-result" class:success={testResult.success}>{testResult.message}</div>
+      <div class={['test-result', { success: testResult.success }]}>{testResult.message}</div>
     {/if}
   </form>
 

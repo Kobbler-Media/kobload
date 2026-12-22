@@ -95,7 +95,7 @@
     {:else}
       <div class="handler-list">
         {#each handlers as handler (handler.id)}
-          {@const cats = getCatsForHandler(handler.id)}
+          {const cats = $derived(getCatsForHandler(handler.id))}
           <div class="handler-row">
             <div class="handler-info">
               <span class="handler-name">{handler.name}</span>
@@ -115,7 +115,7 @@
                   </button>
                 </div>
               {:else}
-                <span class="cats-display" class:empty={!cats}>
+                <span class={['cats-display', { empty: !cats }]}>
                   {cats || 'No default categories'}
                 </span>
               {/if}

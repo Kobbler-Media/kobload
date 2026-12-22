@@ -21,7 +21,7 @@
 
 <nav class="strip" aria-label="Connections">
 	{#each connections as c (c.area)}
-		{@const a = AREAS[c.area] ?? { name: c.area, icon: Link }}
+		{const a = $derived(AREAS[c.area] ?? { name: c.area, icon: Link })}
 		<a class="conn" href={appPath(c.href)}>
 			<span class="top">
 				<a.icon size={18} aria-hidden="true" /><strong>{a.name}</strong><StatusPill

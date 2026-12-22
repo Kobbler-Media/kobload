@@ -65,7 +65,7 @@
 				</span>{/if}
 		</div>
 		{#if downloading && item.progress !== null}
-			<span class="bar" class:paused aria-hidden="true">
+			<span class={['bar', { paused }]} aria-hidden="true">
 				<span style="width: {Math.round(item.progress * 100)}%"></span>
 			</span>
 			{#if !paused}

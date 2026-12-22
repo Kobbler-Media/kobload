@@ -26,13 +26,16 @@
   const hasActiveItem = $derived(items.some((item) => isActive(item.href)));
 </script>
 
-<div class="nav-group" class:collapsed>
+<div class={['nav-group', { collapsed }]}>
   {#if !collapsed}
-    <button class="group-header" type="button" onclick={onToggle} class:has-active={hasActiveItem}>
+    <button
+      class={['group-header', { 'has-active': hasActiveItem }]}
+      type="button"
+      onclick={onToggle}
+    >
       <span class="group-title">{title}</span>
       <svg
-        class="chevron"
-        class:expanded
+        class={['chevron', { expanded }]}
         viewBox="0 0 24 24"
         width="12"
         height="12"
@@ -43,12 +46,11 @@
     </button>
   {/if}
   {#if expanded || collapsed}
-    <nav class="group-items" class:hidden={!expanded && !collapsed}>
+    <nav class={['group-items', { hidden: !expanded && !collapsed }]}>
       {#each items as item (item.href)}
         <a
           href={item.href}
-          class="nav-item"
-          class:active={isActive(item.href)}
+          class={['nav-item', { active: isActive(item.href) }]}
           title={item.label}
           onclick={onNavigate}
         >
@@ -59,7 +61,7 @@
             <span class="nav-label">{item.label}</span>
           {/if}
           {#if item.badge}
-            <span class="nav-badge" class:dot={collapsed}>{collapsed ? '' : item.badge}</span>
+            <span class={['nav-badge', { dot: collapsed }]}>{collapsed ? '' : item.badge}</span>
           {/if}
         </a>
       {/each}

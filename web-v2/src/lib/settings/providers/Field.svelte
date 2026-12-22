@@ -16,7 +16,7 @@
 	} = $props();
 </script>
 
-<div class="field" class:wide>
+<div class={['field', { wide }]}>
 	{#if forId}<label class="label" for={forId}>{label}</label>{:else}<span class="label">
 			{label}
 		</span>{/if}

@@ -28,7 +28,7 @@
 	{#each mainNav as t (t.href)}
 		<a
 			href={link(t.href)}
-			class:on={active === t.href}
+			class={{ on: active === t.href }}
 			aria-current={active === t.href ? 'page' : undefined}
 		>
 			<t.icon size={22} strokeWidth={1.8} aria-hidden="true" />
@@ -39,7 +39,12 @@
 				></span>{/if}
 		</a>
 	{/each}
-	<button class:on={inMore} aria-haspopup="menu" aria-expanded={more} onclick={() => (more = true)}>
+	<button
+		class={{ on: inMore }}
+		aria-haspopup="menu"
+		aria-expanded={more}
+		onclick={() => (more = true)}
+	>
 		<Ellipsis size={22} strokeWidth={1.8} aria-hidden="true" />
 		<span>More</span>
 	</button>

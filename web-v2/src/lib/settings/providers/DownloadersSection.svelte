@@ -177,7 +177,7 @@
 					detail="Add one and the built-in engine can download and stream from it."
 				/>{/if}
 			{#each servers as s (s.id)}
-				{@const usage = usenetUsage(s, data.usage)}
+				{const usage = $derived(usenetUsage(s, data.usage))}
 				<ItemRow
 					title={s.name}
 					sub={[usenetSub(s, servers), usage?.line].filter(Boolean).join(' · ')}
@@ -444,7 +444,7 @@
 {/if}
 
 {#if removing}
-	{@const r = removing}
+	{const r = $derived(removing)}
 	<Confirm
 		title="Remove {r.name}?"
 		message={r.message}

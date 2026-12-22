@@ -23,7 +23,7 @@
 	} = $props();
 </script>
 
-<div class="row" class:dim>
+<div class={['row', { dim }]}>
 	{#if lead}{@render lead()}{/if}
 	{#if onopen}
 		<button type="button" class="text" onclick={onopen}>

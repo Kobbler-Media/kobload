@@ -42,7 +42,7 @@
 	</header>
 
 	{#if playing}
-		{@const p = attemptPill(playing.status)}
+		{const p = $derived(attemptPill(playing.status))}
 		<div class="playing">
 			<div class="ph">
 				<span class="label">Playing</span>
@@ -51,7 +51,7 @@
 				<StatusPill {...p} />
 			</div>
 			{#if playing.status === 'caching'}
-				{@const pct = Math.round((playing.progress ?? 0) * 100)}
+				{const pct = $derived(Math.round((playing.progress ?? 0) * 100))}
 				<p class="prog">
 					<span class="bar"><span style:width="{pct}%"></span></span>{pct}%
 					{#if playing.speed}· {formatRate(playing.speed)}{/if}
@@ -74,9 +74,9 @@
 
 	<ol class="options">
 		{#each visible as o (o.rank)}
-			{@const tried = attemptsFor(o)}
-			{@const av = availability(o.availability)}
-			<li class:mine={o === playingOption}>
+			{const tried = $derived(attemptsFor(o))}
+			{const av = $derived(availability(o.availability))}
+			<li class={{ mine: o === playingOption }}>
 				<button
 					class="opt"
 					aria-expanded={opened.has(o.rank)}
@@ -102,7 +102,7 @@
 					</span>
 					<span class="tried">
 						{#each tried as a (a.id)}
-							{@const p = attemptPill(a.status)}
+							{const p = $derived(attemptPill(a.status))}
 							<StatusPill
 								label="{a.origin === 'play' ? 'Played: ' : ''}{p.label}{a.status === 'caching'
 									? ` ${Math.round((a.progress ?? 0) * 100)}%`

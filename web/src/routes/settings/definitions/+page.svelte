@@ -99,9 +99,9 @@
           {/if}
           {#if def.settings.length > 0}
             <div class="def-settings">
-              <span class="muted"
-                >{def.settings.length} setting{def.settings.length > 1 ? 's' : ''}</span
-              >
+              <span class="muted">
+                {def.settings.length} setting{def.settings.length > 1 ? 's' : ''}
+              </span>
             </div>
           {/if}
         </div>

@@ -160,8 +160,8 @@
 		{#each groups.filter((g) => g.items.length) as g (g.id)}
 			<SectionCard id={g.id} title={g.title} help={g.help}>
 				{#each g.items as x (x.id)}
-					{@const notice = authNotice(x)}
-					{@const usage = indexerUsage(x)}
+					{const notice = $derived(authNotice(x))}
+					{const usage = $derived(indexerUsage(x))}
 					<ItemRow
 						title={x.name}
 						sub={indexerSub(x, names)}
@@ -229,7 +229,7 @@
 {/if}
 
 {#if removing}
-	{@const x = removing}
+	{const x = $derived(removing)}
 	<Confirm
 		title="Remove {x.name}?"
 		message="kobload stops searching it. Downloads it found stay where they are."

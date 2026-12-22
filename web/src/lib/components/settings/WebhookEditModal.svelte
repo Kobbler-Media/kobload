@@ -109,8 +109,7 @@
           {#each events as event (event)}
             <button
               type="button"
-              class="chip"
-              class:active={form.events.includes(event)}
+              class={['chip', { active: form.events.includes(event) }]}
               onclick={() => toggleEvent(event)}
             >
               {event}

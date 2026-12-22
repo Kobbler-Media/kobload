@@ -88,7 +88,7 @@
 
 <article class="card review-item">
   <header>
-    <span class="kind" class:doubtful={item.kind === 'doubtful'}>
+    <span class={['kind', { doubtful: item.kind === 'doubtful' }]}>
       {item.kind === 'missed' ? 'Missed' : 'Doubtful'}
     </span>
     <h2>{item.detail.want}</h2>
@@ -121,21 +121,27 @@
               class="btn compact"
               type="button"
               disabled={busy}
-              onclick={() => onGrab(release.release_key)}>Grab</button
+              onclick={() => onGrab(release.release_key)}
             >
+              Grab
+            </button>
           {/if}
           <button
             class="btn compact danger"
             type="button"
             disabled={busy}
-            onclick={() => onNotIt(release.release_key)}>Not it</button
+            onclick={() => onNotIt(release.release_key)}
           >
+            Not it
+          </button>
           <button
             class="btn compact alt"
             type="button"
             disabled={busy || item.scopes.length === 0}
-            onclick={() => (remembering = release.release_key)}>Remember this name</button
+            onclick={() => (remembering = release.release_key)}
           >
+            Remember this name
+          </button>
         </div>
         {#if remembering === release.release_key}
           <RememberNameForm

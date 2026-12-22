@@ -34,8 +34,7 @@
 </script>
 
 <div
-  class="attempt-row"
-  class:expanded={isExpanded}
+  class={['attempt-row', { expanded: isExpanded }]}
   role="button"
   tabindex="0"
   onclick={toggle}
@@ -53,7 +52,7 @@
         <span>{attempt.origin === 'play' ? 'Playback' : 'Warm probe'}</span>
         <span>{attempt.provider_name}</span>
         {#if cachedLabel(attempt.cached)}
-          <span class:cached={attempt.cached}>{cachedLabel(attempt.cached)}</span>
+          <span class={{ cached: attempt.cached }}>{cachedLabel(attempt.cached)}</span>
         {/if}
         {#if attempt.ready_at}
           <span>ready in {elapsed(attempt.created_at, attempt.ready_at)}</span>

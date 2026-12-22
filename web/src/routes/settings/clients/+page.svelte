@@ -142,7 +142,7 @@
           </button>
         </div>
         {#if clientTestResults[client.id]}
-          <div class="test-result" class:success={clientTestResults[client.id].success}>
+          <div class={['test-result', { success: clientTestResults[client.id].success }]}>
             {clientTestResults[client.id].message}
           </div>
         {/if}

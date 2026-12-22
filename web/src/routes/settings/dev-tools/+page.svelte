@@ -86,7 +86,7 @@
   </p>
 
   {#if devSnapshotError}
-    <div class="dev-message" class:success={devSnapshotError.startsWith('Saved:')}>
+    <div class={['dev-message', { success: devSnapshotError.startsWith('Saved:') }]}>
       {devSnapshotError}
     </div>
   {/if}

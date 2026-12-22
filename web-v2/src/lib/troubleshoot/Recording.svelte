@@ -39,7 +39,7 @@
 </script>
 
 {#if only}
-	{@const row = ROWS.find((r) => r.key === only)!}
+	{const row = $derived(ROWS.find((r) => r.key === only)!)}
 	<span class="rec">
 		<span aria-hidden="true">Recording</span><Switch
 			label="Recording"

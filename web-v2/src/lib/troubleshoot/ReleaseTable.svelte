@@ -117,9 +117,9 @@
 		</thead>
 		<tbody>
 			{#each visible as r (r.id)}
-				{@const d = decision(r, best, thing, grabbed)}
-				{@const isOpen = open.has(r.id)}
-				<tr class:open={isOpen}>
+				{const d = $derived(decision(r, best, thing, grabbed))}
+				{const isOpen = $derived(open.has(r.id))}
+				<tr class={{ open: isOpen }}>
 					{#if compare}
 						<td class="c">
 							<input

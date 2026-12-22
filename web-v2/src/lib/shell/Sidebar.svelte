@@ -17,8 +17,7 @@
 {#snippet item(i: NavItem)}
 	<a
 		href={link(i.href)}
-		class="nav"
-		class:on={active === i.href}
+		class={['nav', { on: active === i.href }]}
 		aria-current={active === i.href ? 'page' : undefined}
 		title={i.label}
 	>

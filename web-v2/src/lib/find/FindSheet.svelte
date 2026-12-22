@@ -184,7 +184,7 @@
 			</p>
 			<ul class="results">
 				{#each visible as r (r.guid)}
-					{@const score = score100(r)}
+					{const score = $derived(score100(r))}
 					<li>
 						<div class="rel">
 							<span class="name">{r.title}</span>

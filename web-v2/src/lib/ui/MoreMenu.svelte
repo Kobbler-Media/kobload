@@ -15,8 +15,7 @@
 <div class="more">
 	<button
 		type="button"
-		class="icon-btn"
-		class:ringed
+		class={['icon-btn', { ringed }]}
 		aria-label={label}
 		aria-haspopup="menu"
 		aria-expanded={open}

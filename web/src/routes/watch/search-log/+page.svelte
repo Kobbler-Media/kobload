@@ -165,9 +165,9 @@
 {#if patternFilter}
   <div class="filter-banner">
     Filtered to pattern
-    <button class="btn compact ghost" type="button" onclick={clearPatternFilter}
-      >Clear filter</button
-    >
+    <button class="btn compact ghost" type="button" onclick={clearPatternFilter}>
+      Clear filter
+    </button>
   </div>
 {/if}
 
@@ -184,12 +184,14 @@
     </div>
   {:else}
     {#each sessions as session (session.id)}
-      {@const trigger = getTriggerStyle(session.trigger_type)}
-      {@const outcome = getOutcomeStyle(session.outcome)}
-      {@const meta = session.pattern_metadata as Record<string, string> | null}
-      {@const displayName = meta?.title
-        ? `${meta.title}${meta.author ? ` — ${meta.author}` : ''}`
-        : (session.pattern_name ?? 'Unknown pattern')}
+      {const trigger = $derived(getTriggerStyle(session.trigger_type))}
+      {const outcome = $derived(getOutcomeStyle(session.outcome))}
+      {const meta = $derived(session.pattern_metadata as Record<string, string> | null)}
+      {const displayName = $derived(
+        meta?.title
+          ? `${meta.title}${meta.author ? ` — ${meta.author}` : ''}`
+          : (session.pattern_name ?? 'Unknown pattern')
+      )}
 
       <a class="session-card" href="/watch/decision-log/{session.id}">
         <div class="session-top">
@@ -208,9 +210,9 @@
           </div>
         </div>
         <div class="session-meta">
-          <span
-            >{session.releases_evaluated} release{session.releases_evaluated !== 1 ? 's' : ''} evaluated</span
-          >
+          <span>
+            {session.releases_evaluated} release{session.releases_evaluated !== 1 ? 's' : ''} evaluated
+          </span>
           {#if session.duration_ms !== null}
             <span>{session.duration_ms}ms</span>
           {/if}

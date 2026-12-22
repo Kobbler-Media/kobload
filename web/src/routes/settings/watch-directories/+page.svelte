@@ -136,7 +136,7 @@
           </div>
           <div class="badges">
             <span class="badge type">{mediaTypeBadge[dir.media_type] ?? dir.media_type}</span>
-            <span class="badge" class:enabled={dir.enabled} class:disabled={!dir.enabled}>
+            <span class={['badge', { enabled: dir.enabled, disabled: !dir.enabled }]}>
               {dir.enabled ? 'Enabled' : 'Disabled'}
             </span>
           </div>
@@ -146,9 +146,13 @@
           <div>
             <span class="label">Status</span>
             <span
-              class="scan-status"
-              class:scanning={dir.scan_status === 'scanning'}
-              class:scan-error={dir.scan_status === 'error'}
+              class={[
+                'scan-status',
+                {
+                  scanning: dir.scan_status === 'scanning',
+                  'scan-error': dir.scan_status === 'error'
+                }
+              ]}
             >
               {dir.scan_status}
             </span>
@@ -187,9 +191,9 @@
               Retry
             </button>
           {/if}
-          <button class="btn ghost" type="button" onclick={() => handleDelete(dir.id)}
-            >Delete</button
-          >
+          <button class="btn ghost" type="button" onclick={() => handleDelete(dir.id)}>
+            Delete
+          </button>
         </div>
       </article>
     {/each}

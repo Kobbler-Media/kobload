@@ -27,7 +27,9 @@
 			<table>
 				<tbody>
 					{#each lines as l, i (i)}
-						<tr><td>{l.label}</td><td class="n" class:neg={l.points < 0}>{sign(l.points)}</td></tr>
+						<tr>
+							<td>{l.label}</td><td class={['n', { neg: l.points < 0 }]}>{sign(l.points)}</td>
+						</tr>
 					{/each}
 					<tr class="total"><td>Total</td><td class="n">{r.score} of 100</td></tr>
 				</tbody>
@@ -48,7 +50,7 @@
 						{#each checks as c (c.label)}
 							<tr>
 								<td>{c.label}</td>
-								<td class="n" class:bad={c.ok === false}>
+								<td class={['n', { bad: c.ok === false }]}>
 									{c.value}{c.ok === true ? ' ✓' : c.ok === false ? ' ✗' : ''}
 								</td>
 							</tr>
@@ -61,7 +63,9 @@
 			{#if r.match_explanation?.matched.length}
 				<p class="words">
 					Words we placed:
-					{#each r.match_explanation.matched as m, i (i)}{i ? ', ' : ''}<span class:weak={m.weak}>
+					{#each r.match_explanation.matched as m, i (i)}{i ? ', ' : ''}<span
+							class={{ weak: m.weak }}
+						>
 							{m.value}
 						</span>
 						({m.slot.replace(/_/g, ' ')}{m.alias ? `, as "${m.alias}"` : ''}){/each}

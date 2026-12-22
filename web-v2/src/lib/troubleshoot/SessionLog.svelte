@@ -196,7 +196,7 @@
 	{#if shown.length}
 		<ul class="rows">
 			{#each shown as s (s.id)}
-				{@const p = outcomePill(s)}
+				{const p = $derived(outcomePill(s))}
 				<li>
 					<a href={route('/troubleshoot/searches/[id]', { id: s.id })}>
 						<span class="tag">{s.is_test ? 'Test' : triggerLabel(s.trigger_type)}</span>

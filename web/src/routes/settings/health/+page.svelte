@@ -121,11 +121,11 @@
                 {/if}
               </div>
               <div class="indexer-meta">
-                <span class="badge status" style="color: {statusColor(indexer.health_status)}"
-                  >{indexer.health_status === 'auth_failed'
+                <span class="badge status" style="color: {statusColor(indexer.health_status)}">
+                  {indexer.health_status === 'auth_failed'
                     ? 'sign-in expired'
-                    : indexer.health_status}</span
-                >
+                    : indexer.health_status}
+                </span>
                 {#if indexer.consecutive_failures > 0}
                   <span class="failures">{indexer.consecutive_failures} failures</span>
                 {/if}

@@ -43,15 +43,19 @@
 </script>
 
 {#if paused}
-	<button type="button" class="btn btn-quiet" class:btn-sm={small} disabled={busy} onclick={resume}>
+	<button
+		type="button"
+		class={['btn btn-quiet', { 'btn-sm': small }]}
+		disabled={busy}
+		onclick={resume}
+	>
 		<Play size={16} aria-hidden="true" /> Resume downloads
 	</button>
 {:else}
 	<span class="anchor">
 		<button
 			type="button"
-			class="btn btn-quiet"
-			class:btn-sm={small}
+			class={['btn btn-quiet', { 'btn-sm': small }]}
 			disabled={busy}
 			aria-haspopup="menu"
 			aria-expanded={open}

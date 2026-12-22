@@ -102,7 +102,7 @@
 	<RulesEditor profile={editing} onClose={close} onSaved={invalidateAll} />
 {/if}
 {#if deleting}
-	{@const p = deleting}
+	{const p = $derived(deleting)}
 	<Confirm
 		title="Delete {p.name}?"
 		message="Wants that use these rules go back to the default rules for {KIND_LABEL[

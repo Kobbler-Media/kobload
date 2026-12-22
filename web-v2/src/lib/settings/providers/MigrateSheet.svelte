@@ -124,8 +124,8 @@
 				</thead>
 				<tbody>
 					{#each preview.indexers as item (item.prowlarr_id)}
-						{@const can = item.status.type === 'will_create'}
-						<tr class:dim={!can}>
+						{const can = $derived(item.status.type === 'will_create')}
+						<tr class={{ dim: !can }}>
 							<td>
 								<input
 									type="checkbox"

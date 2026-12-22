@@ -403,9 +403,9 @@
     </p>
   </div>
   <div class="header-actions">
-    <button class="btn compact alt" type="button" onclick={refresh} disabled={loading}
-      >Refresh</button
-    >
+    <button class="btn compact alt" type="button" onclick={refresh} disabled={loading}>
+      Refresh
+    </button>
   </div>
 </div>
 
@@ -479,8 +479,9 @@
     class="btn compact ghost select-toggle"
     type="button"
     onclick={() => (selectionCount > 0 ? clearSelection() : selectAll())}
-    >{selectionCount > 0 ? 'Clear' : 'Select All'}</button
   >
+    {selectionCount > 0 ? 'Clear' : 'Select All'}
+  </button>
 </div>
 
 <!-- Grouped Pattern List -->
@@ -491,8 +492,8 @@
     <div class="empty-state">No watch patterns found.</div>
   {:else}
     {#each groups as group (group.key)}
-      {@const expanded = isGroupExpanded(group)}
-      {@const isSingle = group.patterns.length === 1}
+      {const expanded = $derived(isGroupExpanded(group))}
+      {const isSingle = $derived(group.patterns.length === 1)}
 
       {#if isSingle}
         <button
@@ -533,9 +534,9 @@
               />
               {#if group.mediaKind}
                 <!-- eslint-disable svelte/no-at-html-tags -- trusted SVG from mediaIcons.ts -->
-                <span class="group-media-icon"
-                  >{@html getMediaKindIcon(group.patterns[0]?.media_want?.kind)}</span
-                >
+                <span class="group-media-icon">
+                  {@html getMediaKindIcon(group.patterns[0]?.media_want?.kind)}
+                </span>
                 <!-- eslint-enable svelte/no-at-html-tags -->
                 <span class="media-kind-badge">{group.mediaKind}</span>
               {/if}
@@ -544,7 +545,7 @@
             </div>
             <div class="group-header-right">
               <span class="group-summary">{groupStatusSummary(group)}</span>
-              <span class="group-chevron" class:expanded>▸</span>
+              <span class={['group-chevron', { expanded }]}>▸</span>
             </div>
           </button>
 
@@ -611,7 +612,7 @@
 {/if}
 
 {#if deletingPattern}
-  {@const delTitle = getPatternTitle(deletingPattern)}
+  {const delTitle = $derived(getPatternTitle(deletingPattern))}
   <DeleteConfirmModal
     title="Delete Pattern?"
     message={'Are you sure you want to delete "' + delTitle + '"? Kobbler may re-sync it.'}

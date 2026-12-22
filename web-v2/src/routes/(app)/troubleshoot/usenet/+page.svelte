@@ -207,7 +207,7 @@
 			{#if rows.length}
 				<ul class="accounts">
 					{#each rows as a (a.key)}
-						{@const usage = usageLine(traffic, a.key)}
+						{const usage = $derived(usageLine(traffic, a.key))}
 						<li>
 							<div class="who">
 								<strong>{a.name}</strong><span>{a.sub}</span>{#if usage}<span>{usage}</span>{/if}
@@ -248,7 +248,7 @@
 			{#if engine.jobs.length || engine.streams.length}
 				<ul class="work">
 					{#each engine.jobs as j (j.id)}
-						{@const n = names.get(j.id)}
+						{const n = $derived(names.get(j.id))}
 						<li>
 							<IconTile tone="busy" size="sm"><Download /></IconTile>
 							<div>

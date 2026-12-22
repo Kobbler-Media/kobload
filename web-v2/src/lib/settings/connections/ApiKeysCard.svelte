@@ -72,7 +72,7 @@
 	</EditorSheet>
 {/if}
 {#if made}
-	{@const m = made}
+	{const m = $derived(made)}
 	<Modal title="Your new key for {m.name}" onClose={() => (made = null)} width="520px">
 		<p class="once">
 			Copy it now. kobload only shows it this once; after this you'll see its last four characters.
@@ -87,7 +87,7 @@
 	</Modal>
 {/if}
 {#if revoking}
-	{@const k = revoking}
+	{const k = $derived(revoking)}
 	<Confirm
 		title="Revoke {k.name}?"
 		message="Anything using this key stops reaching kobload straight away. This can't be undone; make a new key instead."

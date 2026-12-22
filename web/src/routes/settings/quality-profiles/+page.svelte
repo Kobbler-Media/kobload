@@ -421,12 +421,12 @@
                       step="0.05"
                       placeholder="No cutoff"
                     />
-                    <span class="helper-text"
-                      >Once the held release's quality score reaches this, only PROPER/REPACK
+                    <span class="helper-text">
+                      Once the held release's quality score reaches this, only PROPER/REPACK
                       releases upgrade. Raw score scale (~0&ndash;1.3): a complete 1080p WEB-DL
                       &asymp; 1.05, 4K/HDR higher. Try ~1.05 for a 1080p profile. Leave blank to
-                      always allow upgrades.</span
-                    >
+                      always allow upgrades.
+                    </span>
                   </label>
                   <label class="checkbox-label">
                     <input type="checkbox" bind:checked={editForm.reject_hardcoded_subs} />
@@ -439,10 +439,10 @@
                   <label class="checkbox-label">
                     <input type="checkbox" bind:checked={editForm.use_trash_filters} />
                     Apply TRaSH Guides filters
-                    <span class="helper-text"
-                      >Auto-reject known low-quality groups, upscaled releases, and BR-DISK. Boost
-                      scores for known-good release groups.</span
-                    >
+                    <span class="helper-text">
+                      Auto-reject known low-quality groups, upscaled releases, and BR-DISK. Boost
+                      scores for known-good release groups.
+                    </span>
                   </label>
                   <label class="checkbox-label">
                     <input type="checkbox" bind:checked={editForm.is_default} />

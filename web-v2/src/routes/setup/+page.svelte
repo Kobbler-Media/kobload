@@ -135,11 +135,11 @@
 				<li>
 					<button
 						type="button"
-						class:current={i === step}
+						class={{ current: i === step }}
 						aria-current={i === step ? 'step' : undefined}
 						onclick={() => (step = i)}
 					>
-						<span class="num" class:ok={ticks[s.id] && i !== step}>
+						<span class={['num', { ok: ticks[s.id] && i !== step }]}>
 							{#if ticks[s.id] && i !== step}<Check size={14} aria-label="Done" />{:else}{i +
 									1}{/if}
 						</span>

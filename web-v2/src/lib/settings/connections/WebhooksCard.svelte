@@ -75,7 +75,7 @@
 	<WebhookEditor hook={editing} onClose={close} onSaved={invalidateAll} />
 {/if}
 {#if deleting}
-	{@const w = deleting}
+	{const w = $derived(deleting)}
 	<Confirm
 		title="Delete this webhook?"
 		message="{shortUrl(w.url)} stops hearing about downloads."

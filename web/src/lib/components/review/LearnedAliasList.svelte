@@ -34,8 +34,10 @@
               class="btn compact danger"
               type="button"
               disabled={busy}
-              onclick={() => onDelete(alias)}>Delete</button
+              onclick={() => onDelete(alias)}
             >
+              Delete
+            </button>
           </td>
         </tr>
       {/each}

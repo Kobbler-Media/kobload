@@ -55,7 +55,7 @@
 		</button>
 	{/snippet}
 	{#each sorted as u (u.id)}
-		{@const me = u.id === meId}
+		{const me = $derived(u.id === meId)}
 		<ItemRow title={u.email} sub={me ? `You · ${since(u)}` : since(u)} onopen={() => (editing = u)}>
 			{#snippet lead()}<Avatar name={u.email} size={36} />{/snippet}
 			{#if me}<button class="btn btn-quiet btn-sm" onclick={() => (everywhere = true)}>
@@ -76,7 +76,7 @@
 	<PersonEditor user={editing} onClose={close} onSaved={invalidateAll} />
 {/if}
 {#if deleting}
-	{@const u = deleting}
+	{const u = $derived(deleting)}
 	<Confirm
 		title="Delete {u.email}?"
 		message="They're signed out everywhere and can't sign in again."

@@ -17,7 +17,7 @@
   };
 </script>
 
-<div class="test-result" class:success={result.success}>
+<div class={['test-result', { success: result.success }]}>
   <div class="test-message">{result.message}</div>
   {#if result.account}
     <div class="account-info">

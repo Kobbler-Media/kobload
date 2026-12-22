@@ -84,7 +84,7 @@
   </header>
 
   {#if picked}
-    {@const status = getStreamAttemptStatusStyle(picked.status)}
+    {const status = $derived(getStreamAttemptStatusStyle(picked.status))}
     <div class="picked">
       <div class="picked-head">
         <span class="picked-label">Playing</span>
@@ -123,8 +123,8 @@
 
   <ol class="options">
     {#each visibleOptions as option (option.rank)}
-      {@const tried = attemptsFor(option)}
-      <li class="option" class:picked-option={option === pickedOption}>
+      {const tried = $derived(attemptsFor(option))}
+      <li class={['option', { 'picked-option': option === pickedOption }]}>
         <button
           type="button"
           class="option-row"
@@ -151,7 +151,7 @@
           </span>
           <span class="option-status">
             {#each tried as attempt (attempt.id)}
-              {@const s = getStreamAttemptStatusStyle(attempt.status)}
+              {const s = $derived(getStreamAttemptStatusStyle(attempt.status))}
               <span
                 class="status-chip"
                 style={`color: ${s.bg}; border-color: ${s.bg}`}

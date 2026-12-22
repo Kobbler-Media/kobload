@@ -21,12 +21,11 @@
 </script>
 
 <button
-  class="provider-card"
+  class={['provider-card', { clickable: hasDetails }]}
   type="button"
   onclick={() => {
     if (hasDetails) expanded = !expanded;
   }}
-  class:clickable={hasDetails}
 >
   <div class="provider-header">
     <div class="provider-left">
@@ -55,7 +54,7 @@
         {call.status}
       </span>
       {#if hasDetails}
-        <span class="chevron" class:expanded>&#9656;</span>
+        <span class={['chevron', { expanded }]}>&#9656;</span>
       {/if}
     </div>
   </div>

@@ -36,7 +36,7 @@
 <ul class="list">
 	{#each groups as g (g.key)}
 		{#if g.wants.length === 1}
-			{@const w = g.wants[0]}
+			{const w = $derived(g.wants[0])}
 			<WantRow
 				want={w}
 				rules={rules(w)}
@@ -46,9 +46,9 @@
 				onlongpress={() => onselect(w.id)}
 			/>
 		{:else}
-			{@const ids = g.wants.map((w) => w.id)}
-			{@const all = ids.every((id) => selected.has(id))}
-			{@const isOpen = expandAll || open.has(g.key)}
+			{const ids = $derived(g.wants.map((w) => w.id))}
+			{const all = $derived(ids.every((id) => selected.has(id)))}
+			{const isOpen = $derived(expandAll || open.has(g.key))}
 			<li class="group">
 				<div class="ghead">
 					{#if selecting}

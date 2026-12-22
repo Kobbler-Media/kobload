@@ -127,7 +127,7 @@
   {:else}
     <div class="token-list">
       {#each apiKeys as key (key.id)}
-        <div class="token-row" class:revoked={key.revoked}>
+        <div class={['token-row', { revoked: key.revoked }]}>
           <div class="token-info">
             <div class="token-name">{key.name}</div>
             {#if key.key}

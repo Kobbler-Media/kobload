@@ -423,15 +423,15 @@
     {:else}
       <div class="migrate-summary">
         <span class="chip migrate-new">{migrateCreatable.length} new</span>
-        <span class="chip migrate-exists"
-          >{migrateItems.filter((i) => i.status.type === 'already_exists').length} existing</span
-        >
+        <span class="chip migrate-exists">
+          {migrateItems.filter((i) => i.status.type === 'already_exists').length} existing
+        </span>
         {#if migrateItems.some((i) => i.status.type === 'unsupported' || i.status.type === 'missing_fields')}
-          <span class="chip migrate-skip"
-            >{migrateItems.filter(
+          <span class="chip migrate-skip">
+            {migrateItems.filter(
               (i) => i.status.type === 'unsupported' || i.status.type === 'missing_fields'
-            ).length} skipped</span
-          >
+            ).length} skipped
+          </span>
         {/if}
       </div>
 
@@ -484,10 +484,10 @@
 
       {#if migrateClients.length > 0}
         <details class="migrate-clients-details">
-          <summary
-            >Download Clients ({migrateClients.filter((c) => c.match_status === 'matched')
-              .length}/{migrateClients.length} matched)</summary
-          >
+          <summary>
+            Download Clients ({migrateClients.filter((c) => c.match_status === 'matched')
+              .length}/{migrateClients.length} matched)
+          </summary>
           <table class="migrate-table">
             <thead>
               <tr>

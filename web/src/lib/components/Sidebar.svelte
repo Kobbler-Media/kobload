@@ -234,7 +234,7 @@
 <aside class="sidebar">
   <div class="sidebar-content">
     <!-- Home link -->
-    <a href="/dashboard" class="home-link" class:active={isHomeActive()} title="Home">
+    <a href="/dashboard" class={['home-link', { active: isHomeActive() }]} title="Home">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
         <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"></path>
       </svg>

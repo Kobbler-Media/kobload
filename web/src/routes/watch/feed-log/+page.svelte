@@ -136,7 +136,7 @@
     </div>
   {:else}
     {#each sessions as session (session.id)}
-      {@const outcome = getOutcomeStyle(session.outcome)}
+      {const outcome = $derived(getOutcomeStyle(session.outcome))}
       <a class="session-card" href="/watch/decision-log/{session.id}">
         <div class="session-top">
           <div class="session-left">

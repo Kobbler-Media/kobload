@@ -124,15 +124,17 @@
     <button class="btn compact" type="button" onclick={() => onSearch(pattern)}>Search</button>
     <button class="btn compact alt" type="button" onclick={() => onTest(pattern)}>Test</button>
     {#if onViewLogs}
-      <button class="btn compact alt" type="button" onclick={() => onViewLogs(pattern)}>Logs</button
-      >
+      <button class="btn compact alt" type="button" onclick={() => onViewLogs(pattern)}>
+        Logs
+      </button>
     {/if}
     <button class="btn compact alt" type="button" onclick={() => onEdit(pattern)}>Edit</button>
     <button class="btn compact ghost" type="button" onclick={() => onToggleEnabled(pattern)}>
       {pattern.enabled ? 'Disable' : 'Enable'}
     </button>
-    <button class="btn compact ghost" type="button" onclick={() => onDelete(pattern)}>Delete</button
-    >
+    <button class="btn compact ghost" type="button" onclick={() => onDelete(pattern)}>
+      Delete
+    </button>
   </div>
 </article>
 

@@ -217,7 +217,7 @@
 {/if}
 
 {#if setupResult}
-  <div class="setup-result" class:success={setupResult.created > 0}>
+  <div class={['setup-result', { success: setupResult.created > 0 }]}>
     <strong>Public Trackers:</strong>
     {setupResult.created} created, {setupResult.skipped} skipped
     {#if setupResult.details.length > 0}
@@ -255,7 +255,7 @@
               {providerDisplayNames[provider.provider_type] ?? provider.provider_type}
             </p>
           </div>
-          <span class="status-chip" class:enabled={provider.enabled}>
+          <span class={['status-chip', { enabled: provider.enabled }]}>
             {provider.enabled ? 'enabled' : 'disabled'}
           </span>
         </div>

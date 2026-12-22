@@ -66,7 +66,7 @@
 {/snippet}
 
 {#if selecting}
-	<label class="row" class:replaced>
+	<label class={['row', { replaced }]}>
 		<input
 			type="checkbox"
 			class="check"
@@ -78,10 +78,9 @@
 	</label>
 {:else}
 	<a
-		class="row"
-		class:replaced
+		class={['row', { replaced }]}
 		href={route('/downloads/[id]', { id: item.id })}
-		use:longpress={() => onselect?.(item.id)}
+		{@attach longpress(() => onselect?.(item.id))}
 	>
 		{@render body()}
 		<ChevronRight size={18} class="chev" aria-hidden="true" />

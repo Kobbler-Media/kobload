@@ -134,7 +134,7 @@
     </form>
 
     {#if testResult}
-      <div class="test-result" class:success={testResult.success} class:error={!testResult.success}>
+      <div class={['test-result', { success: testResult.success, error: !testResult.success }]}>
         <div class="test-message">{testResult.message}</div>
         {#if testResult.success && testResult.llama_server !== undefined}
           <div class="test-detail">

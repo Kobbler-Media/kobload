@@ -45,7 +45,7 @@
 	</header>
 
 	{#if p.reason}
-		<p class="reason" class:bad={p.outcome === 'failed'}>{p.reason}</p>
+		<p class={['reason', { bad: p.outcome === 'failed' }]}>{p.reason}</p>
 	{/if}
 
 	<div class="numbers">

@@ -164,16 +164,16 @@
         {:else}
           <div class="activity-list">
             {#each summary.recent_downloads as dl (dl.id)}
-              {@const style = getDownloadStatusStyle(dl.status)}
+              {const style = $derived(getDownloadStatusStyle(dl.status))}
               <div class="activity-item">
                 <div class="activity-main">
                   <span class="activity-title" title={dl.name}>{dl.name}</span>
                   <span class="activity-time">{formatRelative(dl.created_at)}</span>
                 </div>
                 <div class="activity-meta">
-                  <span class="badge" style="background: {style.bg}; color: {style.color}"
-                    >{dl.status}</span
-                  >
+                  <span class="badge" style="background: {style.bg}; color: {style.color}">
+                    {dl.status}
+                  </span>
                   {#if dl.protocol}
                     <span class="protocol-tag">{dl.protocol}</span>
                   {/if}
@@ -194,12 +194,12 @@
         {:else}
           <div class="activity-list">
             {#each summary.recent_matches as match (match.id)}
-              {@const act = getMatchActionStyle(match.action)}
+              {const act = $derived(getMatchActionStyle(match.action))}
               <div class="activity-item">
                 <div class="activity-main">
-                  <span class="activity-title" title={match.release_title}
-                    >{match.release_title}</span
-                  >
+                  <span class="activity-title" title={match.release_title}>
+                    {match.release_title}
+                  </span>
                   <span class="activity-time">{formatRelative(match.created_at)}</span>
                 </div>
                 <div class="activity-meta">
@@ -225,18 +225,18 @@
         {:else}
           <div class="activity-list">
             {#each summary.recent_patterns as pattern (pattern.id)}
-              {@const style = getWatchStatusSolid(pattern.status, pattern.enabled)}
+              {const style = $derived(getWatchStatusSolid(pattern.status, pattern.enabled))}
               <div class="activity-item">
                 <div class="activity-main">
-                  <span class="activity-title" title={getPatternTitle(pattern)}
-                    >{getPatternTitle(pattern)}</span
-                  >
+                  <span class="activity-title" title={getPatternTitle(pattern)}>
+                    {getPatternTitle(pattern)}
+                  </span>
                   <span class="activity-time">{formatRelative(pattern.updated_at)}</span>
                 </div>
                 <div class="activity-meta">
-                  <span class="badge" style="background: {style.bg}; color: {style.color}"
-                    >{style.label}</span
-                  >
+                  <span class="badge" style="background: {style.bg}; color: {style.color}">
+                    {style.label}
+                  </span>
                   <span class="source-tag">{pattern.source_system}</span>
                 </div>
               </div>

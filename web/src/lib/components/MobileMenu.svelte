@@ -246,8 +246,7 @@
       <!-- Home link -->
       <a
         href="/dashboard"
-        class="home-link"
-        class:active={page.url.pathname === '/dashboard'}
+        class={['home-link', { active: page.url.pathname === '/dashboard' }]}
         onclick={onClose}
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">

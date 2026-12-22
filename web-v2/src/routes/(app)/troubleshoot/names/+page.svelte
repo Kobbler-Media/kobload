@@ -74,7 +74,7 @@
 </div>
 
 {#if forgetting}
-	{@const a = forgetting}
+	{const a = $derived(forgetting)}
 	<Confirm
 		title="Forget this name?"
 		message={`Releases called "${a.alias}" stop counting as ${a.scope_label}. You can teach it again from Wanted.`}

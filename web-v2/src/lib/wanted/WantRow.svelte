@@ -30,7 +30,7 @@
 	);
 </script>
 
-<li class="row" class:selected>
+<li class={['row', { selected }]}>
 	{#if selecting}
 		<label class="check-hit">
 			<input type="checkbox" checked={selected} onchange={ontoggle} aria-label="Select {title}" />
@@ -39,7 +39,7 @@
 	<a
 		class="link"
 		href={route('/wanted/[id]', { id: want.id })}
-		use:longpress={onlongpress}
+		{@attach longpress(onlongpress)}
 		onclick={(e) => {
 			if (!selecting) return;
 			e.preventDefault();

@@ -27,7 +27,7 @@
 	} = $props();
 </script>
 
-<section class="card" class:dashed id="section-{id}" aria-labelledby="hub-{id}">
+<section class={['card', { dashed }]} id="section-{id}" aria-labelledby="hub-{id}">
 	<header>
 		<IconTile size="md">{@render icon()}</IconTile>
 		<div class="head">

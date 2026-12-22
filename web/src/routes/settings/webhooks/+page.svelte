@@ -96,15 +96,13 @@
     <div class="empty-state">No webhooks configured.</div>
   {:else}
     {#each webhooks as wh (wh.id)}
-      <article class="card" class:disabled={!wh.enabled}>
+      <article class={['card', { disabled: !wh.enabled }]}>
         <div class="card-header">
           <div class="webhook-info">
             <code class="webhook-url">{wh.url}</code>
             <div class="webhook-meta">
               <span
-                class="badge"
-                class:badge-active={wh.enabled}
-                class:badge-inactive={!wh.enabled}
+                class={['badge', { 'badge-active': wh.enabled, 'badge-inactive': !wh.enabled }]}
               >
                 {wh.enabled ? 'Active' : 'Disabled'}
               </span>

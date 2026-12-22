@@ -122,8 +122,7 @@
 </script>
 
 <button
-  class="release-row"
-  class:is-best={release.is_best}
+  class={['release-row', { 'is-best': release.is_best }]}
   type="button"
   onclick={() => (expanded = !expanded)}
 >
@@ -149,19 +148,19 @@
         <span class="indexer-badge">{release.indexer_name}</span>
       {/if}
       {#if release.match_score !== null}
-        <span class="score-pill match" title="Match score"
-          >M:{formatScore(release.match_score)}</span
-        >
+        <span class="score-pill match" title="Match score">
+          M:{formatScore(release.match_score)}
+        </span>
       {/if}
       {#if release.quality_score !== null}
-        <span class="score-pill quality" title="Quality score"
-          >Q:{(release.quality_score * 100).toFixed(0)}</span
-        >
+        <span class="score-pill quality" title="Quality score">
+          Q:{(release.quality_score * 100).toFixed(0)}
+        </span>
       {/if}
       {#if release.total_score !== null}
-        <span class="score-pill total" title="Total score"
-          >T:{(release.total_score * 100).toFixed(0)}</span
-        >
+        <span class="score-pill total" title="Total score">
+          T:{(release.total_score * 100).toFixed(0)}
+        </span>
       {/if}
       <span
         class="decision-badge"
@@ -169,7 +168,7 @@
       >
         {decisionStyle.label}
       </span>
-      <span class="chevron" class:expanded>&#9656;</span>
+      <span class={['chevron', { expanded }]}>&#9656;</span>
     </div>
   </div>
 
@@ -190,9 +189,9 @@
           <div class="kv-grid">
             {#each parsedQualityEntries as [key, val] (key)}
               <span class="kv-key">{key.replace(/_/g, ' ')}</span>
-              <span class="kv-val"
-                >{typeof val === 'object' ? JSON.stringify(val) : String(val)}</span
-              >
+              <span class="kv-val">
+                {typeof val === 'object' ? JSON.stringify(val) : String(val)}
+              </span>
             {/each}
           </div>
         </div>
@@ -214,11 +213,11 @@
           </h4>
           <div class="breakdown-list">
             {#each qualityBreakdownEntries as [key, val] (key)}
-              <div class="breakdown-item" class:negative={typeof val === 'number' && val < 0}>
+              <div class={['breakdown-item', { negative: typeof val === 'number' && val < 0 }]}>
                 <span class="breakdown-label">{key.replace(/_/g, ' ')}</span>
-                <span class="breakdown-value"
-                  >{typeof val === 'number' ? (val > 0 ? '+' : '') + val.toFixed(2) : val}</span
-                >
+                <span class="breakdown-value">
+                  {typeof val === 'number' ? (val > 0 ? '+' : '') + val.toFixed(2) : val}
+                </span>
               </div>
             {/each}
           </div>
@@ -236,9 +235,13 @@
           <h4 class="section-title">
             Structural Match
             <span
-              class="struct-badge"
-              class:matched={release.structural_result.matched}
-              class:rejected={!release.structural_result.matched}
+              class={[
+                'struct-badge',
+                {
+                  matched: release.structural_result.matched,
+                  rejected: !release.structural_result.matched
+                }
+              ]}
             >
               {release.structural_result.matched ? 'Matched' : 'Rejected'}
             </span>
@@ -291,11 +294,12 @@
             {/if}
             {#if release.matched_pattern}
               <span class="kv-key">pattern matched</span>
-              <span class="kv-val"
-                ><code>{release.matched_pattern}</code
-                >{#if learnedIn(release.matched_pattern, learned)}
-                  <span class="learned">learned alias</span>{/if}</span
-              >
+              <span class="kv-val">
+                <code>
+                  {release.matched_pattern}
+                </code>{#if learnedIn(release.matched_pattern, learned)}
+                  <span class="learned">learned alias</span>{/if}
+              </span>
             {/if}
             {#if release.match_score !== null}
               <span class="kv-key">raw score</span>
