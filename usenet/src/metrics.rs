@@ -8,8 +8,8 @@ use kob_usenet::vendor::nntp::Workload;
 use kob_usenet::{JobStatus, ProviderStats};
 
 use crate::damage::{Damage, ReadFailure};
-use crate::stage_metrics::render_stages;
 use crate::state::AppState;
+use crate::stream_metrics::render_streams;
 
 pub async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/plain; version=0.0.4")], {
@@ -19,7 +19,7 @@ pub async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
             &state.engine.jobs(),
             state.engine.paused_for_space(),
         );
-        render_stages(&mut out, &state.engine.stream_stages().snapshot());
+        render_streams(&mut out, &state.engine, &state.first_bytes);
         out
     })
 }
@@ -119,24 +119,6 @@ fn render(
         "gauge",
         "1 while connects or logins fail with no connection open.",
         |p| u64::from(p.connect_error.is_some()),
-    );
-    per_provider(
-        "kobload_usenet_keep_warm_stats_total",
-        "counter",
-        "STATs sent only to keep an idle connection's congestion window open while someone watches.",
-        |p| p.keep_warm_stats,
-    );
-    per_provider(
-        "kobload_usenet_provider_warm_connections",
-        "gauge",
-        "Open connections that moved a body or a keep-warm reply within the last second.",
-        |p| p.warm_connections as u64,
-    );
-    per_provider(
-        "kobload_usenet_provider_cold_connections",
-        "gauge",
-        "Open connections that have gone idle long enough to restart slow start.",
-        |p| p.connections.len().saturating_sub(p.warm_connections) as u64,
     );
     per_provider(
         "kobload_usenet_breaker_trips_total",

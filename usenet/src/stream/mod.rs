@@ -104,11 +104,9 @@ pub async fn stream(
         first_read,
     } = pump.first().await;
     if let Some(first_read) = first_read {
-        state.engine.stream_stages().record_service(
-            purpose(&claims).workload(),
-            first_read.duration_since(started),
-            started.elapsed(),
-        );
+        state
+            .first_bytes
+            .record(purpose(&claims), first_read.duration_since(started));
     }
     match failure {
         None => reply.body(pump.into_body(bytes)).map_err(internal),

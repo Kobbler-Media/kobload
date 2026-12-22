@@ -17,6 +17,6 @@ mod resume;
 mod settings;
 mod startup;
 mod status;
-mod stream_stages;
+mod stream_metrics;
 mod support;
 mod token;

@@ -9,6 +9,7 @@ use tokio::sync::{Notify, Semaphore};
 use crate::damage::Damage;
 use crate::status::{ProviderHosts, SharedRates};
 use crate::stream::LiveStreams;
+use crate::stream_metrics::FirstBytes;
 use crate::throttle::Throttle;
 
 pub const BYTE_GAP: Duration = Duration::from_secs(7);
@@ -40,6 +41,7 @@ pub struct AppState {
     pub(crate) byte_gap: Duration,
     pub(crate) configured: Configured,
     pub(crate) damage: Arc<Damage>,
+    pub(crate) first_bytes: Arc<FirstBytes>,
     pub(crate) download_dir: Arc<Path>,
     pub(crate) refused_tokens: Arc<Throttle>,
     pub(crate) uploads: Arc<Semaphore>,
@@ -60,6 +62,7 @@ impl AppState {
             byte_gap: BYTE_GAP,
             configured: Configured::default(),
             damage: Arc::default(),
+            first_bytes: Arc::default(),
             download_dir: PathBuf::from(DEFAULT_DOWNLOAD_DIR).into(),
             refused_tokens: Arc::new(Throttle::new(REFUSAL_WARN_EVERY)),
             uploads: Arc::new(Semaphore::new(IMPORTS_AT_ONCE)),

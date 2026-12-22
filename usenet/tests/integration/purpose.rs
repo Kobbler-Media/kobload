@@ -15,7 +15,7 @@ async fn attempts(harness: &Harness, workload: &str) -> u64 {
 }
 
 #[tokio::test]
-async fn play_reads_land_on_the_stream_workload_and_warm_reads_on_warm() {
+async fn play_reads_land_on_the_stream_workload_and_warm_reads_on_health() {
     let fixture = Fixture::season();
     let nntp = LoopbackServer::start(fixture.articles()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -37,24 +37,24 @@ async fn play_reads_land_on_the_stream_workload_and_warm_reads_on_warm() {
 
     let (stream, warm) = (
         attempts(&harness, "stream").await,
-        attempts(&harness, "warm").await,
+        attempts(&harness, "health").await,
     );
     read("Show.S01E01.mkv", Purpose::Play).await;
     let after_play = (
         attempts(&harness, "stream").await,
-        attempts(&harness, "warm").await,
+        attempts(&harness, "health").await,
     );
     assert!(after_play.0 > stream, "play fetched on the stream workload");
-    assert_eq!(after_play.1, warm, "play fetched nothing on warm");
+    assert_eq!(after_play.1, warm, "play fetched nothing on health");
 
     read("Show.S01E02.mkv", Purpose::Warm).await;
     let after_warm = (
         attempts(&harness, "stream").await,
-        attempts(&harness, "warm").await,
+        attempts(&harness, "health").await,
     );
     assert!(
         after_warm.1 > after_play.1,
-        "warm fetched on the warm workload"
+        "warm fetched on the health workload"
     );
     assert_eq!(after_warm.0, after_play.0, "warm fetched nothing on stream");
 
@@ -83,15 +83,15 @@ async fn play_reads_land_on_the_stream_workload_and_warm_reads_on_warm() {
 }
 
 #[tokio::test]
-async fn cache_ahead_reads_land_on_the_cache_workload() {
+async fn cache_ahead_reads_land_on_the_stream_workload() {
     let fixture = Fixture::season();
     let nntp = LoopbackServer::start(fixture.articles()).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let harness = Harness::new(dir.path(), &nntp).await;
     let release = harness.import(&fixture, "idx:guid").await;
-    let (stream, cache) = (
+    let (stream, health) = (
         attempts(&harness, "stream").await,
-        attempts(&harness, "cache").await,
+        attempts(&harness, "health").await,
     );
 
     let index = output(&release, "Show.S01E01.mkv");
@@ -105,6 +105,6 @@ async fn cache_ahead_reads_land_on_the_cache_workload() {
     assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(collect(response).await.1, None);
 
-    assert!(attempts(&harness, "cache").await > cache);
-    assert_eq!(attempts(&harness, "stream").await, stream);
+    assert!(attempts(&harness, "stream").await > stream);
+    assert_eq!(attempts(&harness, "health").await, health);
 }

@@ -11,8 +11,8 @@ pub fn by_purpose(p: &ProviderStats, host: String, quota_used: u64) -> ProviderT
         let bytes = p.workloads[workload as usize].bytes;
         match workload {
             Workload::Queue => download += bytes,
-            Workload::Stream | Workload::Cache | Workload::Import => stream += bytes,
-            Workload::Health | Workload::Warm => background += bytes,
+            Workload::Stream => stream += bytes,
+            Workload::Health => background += bytes,
         }
     }
     ProviderTraffic {

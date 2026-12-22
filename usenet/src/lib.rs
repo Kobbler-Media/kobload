@@ -12,10 +12,10 @@ mod pull;
 mod routes;
 mod servers;
 mod settings;
-mod stage_metrics;
 mod state;
 mod status;
 mod stream;
+mod stream_metrics;
 mod throttle;
 mod watch;
 
