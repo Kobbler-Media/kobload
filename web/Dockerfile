@@ -39,7 +39,7 @@ COPY --from=web-v2 scripts ./scripts
 COPY --from=web-v2 tsconfig.json vite.config.ts ./
 RUN npm run build
 
-FROM nginx:1.31.9-alpine AS prod
+FROM nginx:1.31.11-alpine AS prod
 LABEL org.opencontainers.image.source="https://github.com/Kobbler-Media/kobload"
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /src/mono/web/build /usr/share/nginx/classic

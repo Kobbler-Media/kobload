@@ -206,7 +206,7 @@ async fn send<W: AsyncWrite + Unpin>(write: &mut W, line: &str) -> Result<(), St
 }
 
 fn tls_config(verify_cert: bool) -> Result<ClientConfig, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?;

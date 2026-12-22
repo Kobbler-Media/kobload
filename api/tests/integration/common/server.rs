@@ -50,9 +50,9 @@ async fn init_test_env() {
     // Install rustls crypto provider (only needs to happen once, use std::sync::Once)
     static CRYPTO_INIT: std::sync::Once = std::sync::Once::new();
     CRYPTO_INIT.call_once(|| {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
-            .expect("Failed to install ring crypto provider");
+            .expect("Failed to install rustls crypto provider");
 
         // Initialize logging
         tracing_subscriber::fmt()
