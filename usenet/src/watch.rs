@@ -2,9 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use engine_kit::Throttle;
 use kob_usenet::{Engine, ProviderStats};
-
-use crate::throttle::Throttle;
 
 const WARN_EVERY: Duration = Duration::from_secs(600);
 

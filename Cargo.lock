@@ -1244,6 +1244,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-kit"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mime_guess",
+ "tempfile",
+ "tokio",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2185,10 +2196,10 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
+ "engine-kit",
  "futures-util",
  "http-body-util",
  "kob-usenet",
- "mime_guess",
  "reqwest",
  "serde",
  "serde_json",
@@ -2198,7 +2209,6 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
- "tracing-subscriber",
  "usenet-proto",
 ]
 

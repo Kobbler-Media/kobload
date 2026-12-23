@@ -1,13 +1,13 @@
 mod body;
 mod live;
-mod range;
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
+use engine_kit::Head;
 use kob_usenet::ReleaseKey;
 use usenet_proto::{StreamClaims, StreamKind};
 
@@ -15,7 +15,6 @@ use crate::error::ApiError;
 use crate::state::AppState;
 use body::{First, Pump};
 pub use live::LiveStreams;
-use range::{Span, span};
 
 pub async fn stream(
     State(state): State<AppState>,
@@ -44,33 +43,14 @@ pub async fn stream(
             index: claims.output,
         })?;
     let len = output.size;
-    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-
-    let (start, count, ranged) = match span(range, len) {
-        Span::Unsatisfiable => {
-            return Response::builder()
-                .header(header::ACCEPT_RANGES, "bytes")
-                .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                .header(header::CONTENT_RANGE, format!("bytes */{len}"))
-                .body(Body::empty())
-                .map_err(internal);
-        }
-        Span::Full => (0, len, false),
-        Span::Partial { start, end } => (start, end - start + 1, true),
-    };
-    let content_type = mime_guess::from_path(&output.path).first_or_octet_stream();
-    let content_type = HeaderValue::from_str(content_type.as_ref()).map_err(internal)?;
-    let mut reply = Response::builder()
-        .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, count);
-    reply = if ranged {
-        reply.status(StatusCode::PARTIAL_CONTENT).header(
-            header::CONTENT_RANGE,
-            format!("bytes {start}-{}/{len}", start + count - 1),
-        )
-    } else {
-        reply.status(StatusCode::OK)
+    let (reply, start, count, ranged) = match engine_kit::head(&headers, &output.path, len) {
+        Head::Unsatisfiable(response) => return response.map_err(internal),
+        Head::Serve {
+            reply,
+            start,
+            count,
+            ranged,
+        } => (reply, start, count, ranged),
     };
 
     if method == Method::HEAD || count == 0 {

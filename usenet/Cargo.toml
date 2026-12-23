@@ -22,17 +22,16 @@ path = "tests/integration/main.rs"
 axum = "0.8.9"
 base64 = "0.23.1"
 bytes = "1.12.2"
+engine-kit = { path = "../engine-kit" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 kob-usenet = { path = "../../koblibs/kob-usenet" }
-mime_guess = "2.0.5"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 subtle = "2.6.1"
 thiserror = "2"
-tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time", "io-util"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time", "io-util"] }
 tracing = "0.1.45"
-tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
 usenet-proto = { path = "../usenet-proto" }
 
 [dev-dependencies]

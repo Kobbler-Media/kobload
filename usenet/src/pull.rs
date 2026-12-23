@@ -1,9 +1,8 @@
-use std::io::Write as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use engine_kit::{Throttle, write_private};
 use kob_usenet::Engine;
 use reqwest::header::AUTHORIZATION;
 use tokio::sync::Notify;
@@ -12,7 +11,6 @@ use usenet_proto::{EngineConfigResponse, UsenetServer};
 use crate::servers::engine_server;
 use crate::state::Configured;
 use crate::status::ProviderHosts;
-use crate::throttle::Throttle;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -204,24 +202,11 @@ impl ConfigPull {
         Ok(())
     }
 
-    // The file holds provider passwords, so it is created owner-only and swapped in whole.
     fn persist(&self, servers: &[UsenetServer]) -> Result<(), PullError> {
         let body = serde_json::to_vec(&EngineConfigResponse {
             servers: servers.to_vec(),
         })?;
-        let partial = self.stored.with_extension("json.partial");
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&partial)?;
-        // `mode` applies only to a new file; a partial left by a crash keeps its own.
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(&body)?;
-        file.sync_all()?;
-        std::fs::rename(&partial, &self.stored)?;
-        Ok(())
+        Ok(write_private(&self.stored, &body)?)
     }
 }
 

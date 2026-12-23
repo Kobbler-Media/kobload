@@ -1,0 +1,16 @@
+[package]
+name = "engine-kit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+description = "What kobload's streaming engine services share: Range replies, keys, config files, shutdown"
+
+[dependencies]
+axum = "0.8.9"
+mime_guess = "2.0.5"
+tokio = { version = "1.55.0", features = ["signal"] }
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

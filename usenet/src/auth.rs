@@ -1,8 +1,9 @@
 use axum::body::{Body, HttpBody as _};
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use engine_kit::bearer;
 use serde::Deserialize;
 use usenet_proto::keys_match;
 
@@ -10,16 +11,8 @@ use crate::state::AppState;
 
 const PEEK_LIMIT: usize = 16 << 10;
 
-fn presented(request: &Request) -> Option<&str> {
-    request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-}
-
 async fn gate(expected: Option<&str>, request: Request, next: Next) -> Response {
-    match (presented(&request), expected) {
+    match (bearer(&request), expected) {
         (Some(key), Some(expected)) if keys_match(key, expected) => next.run(request).await,
         _ => StatusCode::UNAUTHORIZED.into_response(),
     }

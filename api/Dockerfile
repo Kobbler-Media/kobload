@@ -10,6 +10,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY .sqlx ./.sqlx
 COPY api ./api
 COPY cardigann ./cardigann
+COPY engine-kit ./engine-kit
 COPY usenet ./usenet
 COPY usenet-proto ./usenet-proto
 
@@ -39,9 +40,10 @@ FROM kobload-tools:latest AS usenet-src
 COPY --from=koblibs kob-usenet /koblibs/kob-usenet
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
+COPY engine-kit ./engine-kit
 COPY usenet ./usenet
 COPY usenet-proto ./usenet-proto
-RUN sed -i 's/^members = .*/members = ["usenet", "usenet-proto"]/' Cargo.toml
+RUN sed -i 's/^members = .*/members = ["engine-kit", "usenet", "usenet-proto"]/' Cargo.toml
 
 FROM usenet-src AS builder-usenet
 # kob-usenet is touched so cargo always recompiles it: BuildKit can reuse an older koblibs

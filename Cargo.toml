@@ -1,5 +1,5 @@
 [workspace]
-members = ["api", "cardigann", "usenet", "usenet-proto"]
+members = ["api", "cardigann", "engine-kit", "usenet", "usenet-proto"]
 resolver = "2"
 
 # Optimize regex in dev builds — debug regex is 50-100x slower than release,
@@ -10,4 +10,3 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.aho-corasick]
 opt-level = 2
-

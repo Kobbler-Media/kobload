@@ -37,7 +37,7 @@ lint-api:
 
 # The usenet engine and its wire crate need no database. Packages are named rather than
 # `--all`, which would also reformat the koblibs path dependencies.
-USENET_PACKAGES := -p kobload-usenet -p usenet-proto
+USENET_PACKAGES := -p kobload-usenet -p usenet-proto -p engine-kit
 
 fmt-usenet:
 	cargo fmt $(USENET_PACKAGES)

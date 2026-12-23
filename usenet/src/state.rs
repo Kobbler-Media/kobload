@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use engine_kit::Throttle;
 use kob_usenet::Engine;
 use tokio::sync::{Notify, Semaphore};
 
@@ -10,7 +11,6 @@ use crate::damage::Damage;
 use crate::status::{ProviderHosts, SharedRates};
 use crate::stream::LiveStreams;
 use crate::stream_metrics::FirstBytes;
-use crate::throttle::Throttle;
 
 pub const BYTE_GAP: Duration = Duration::from_secs(7);
 pub const DEFAULT_DOWNLOAD_DIR: &str = "/downloads";

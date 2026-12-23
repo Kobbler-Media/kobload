@@ -3,10 +3,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_kit::{init_logging, terminated};
 use kob_usenet::EngineConfig;
 use kobload_usenet::{
-    AppState, Booted, ConfigPull, Settings, init_logging, router, sample_every, start_engine,
-    watch_providers,
+    AppState, Booted, ConfigPull, Settings, router, sample_every, start_engine, watch_providers,
 };
 
 const PULL_EVERY: Duration = Duration::from_secs(60);
@@ -69,17 +69,4 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         () = terminated() => tracing::info!("shutting down"),
     }
     Ok(())
-}
-
-// In-flight streams are cut rather than drained: kobbler resumes them with a Range request,
-// and draining a long stream would outlast the container's stop timeout.
-async fn terminated() {
-    let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-    else {
-        return std::future::pending().await;
-    };
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = term.recv() => {}
-    }
 }
