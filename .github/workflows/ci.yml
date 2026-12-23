@@ -41,7 +41,8 @@ jobs:
           workspaces: kobload
       - name: fmt
         working-directory: kobload
-        run: cargo fmt --all -- --check
+        # Named, because `--all` also checks the koblibs path dependencies and their vendored code.
+        run: cargo fmt -p kobload-api -p kobload-usenet -p usenet-proto -p engine-kit -p kobload-torrent -p torrent-proto -- --check
       - name: clippy
         working-directory: kobload
         run: cargo clippy --all-targets --all-features -- -D warnings
