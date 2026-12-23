@@ -1,12 +1,14 @@
+use std::io::ErrorKind;
 use std::time::Duration;
 
-use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Json, Router};
 use engine_kit::Head;
+use serde_json::json;
 use time::OffsetDateTime;
 
 use crate::repositories::torrent_listings;
@@ -14,8 +16,8 @@ use crate::services::stream::transmission_resolve::{STREAM_PATH, started, stream
 use crate::state::AppState;
 use crate::torrents::playback::Playback;
 
-/// Players give up at about a minute.
-const GAP: Duration = Duration::from_secs(45);
+/// Inside the 10 s Kobbler waits for an answer, so that it hears to ask again.
+const GAP: Duration = Duration::from_secs(8);
 
 pub fn routes() -> Router<AppState> {
     Router::new().route(&format!("{STREAM_PATH}/{{token}}"), get(stream))
@@ -24,6 +26,12 @@ pub fn routes() -> Router<AppState> {
 fn failed(error: impl std::fmt::Display) -> Response {
     tracing::warn!(%error, "Transmission stream refused");
     StatusCode::BAD_GATEWAY.into_response()
+}
+
+/// The usenet engine's answer for the same thing, which Kobbler waits out.
+fn not_yet() -> Response {
+    let body = Json(json!({ "error": "timeout" }));
+    (StatusCode::SERVICE_UNAVAILABLE, body).into_response()
 }
 
 /// The signed token is the login: players send no other.
@@ -60,7 +68,10 @@ async fn stream(
         return reply.body(Body::empty()).map_err(failed);
     }
     let mut playback = Playback::new(transmission, hash, torrent, file, (start, count), GAP);
-    let first = playback.next().await.map_err(failed)?;
+    let first = playback.next().await.map_err(|error| match error.kind() {
+        ErrorKind::TimedOut => not_yet(),
+        _ => failed(error),
+    })?;
     reply
         .body(Body::from_stream(playback.into_stream(first)))
         .map_err(failed)

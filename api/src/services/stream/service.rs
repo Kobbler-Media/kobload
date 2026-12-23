@@ -240,7 +240,14 @@ pub async fn stream_search(
     let mut swarm = match swarm_provider {
         Some(provider) => {
             let engine = ctx.debrid_providers.torrent_engine();
-            SwarmListing::open(ctx.pool, provider.id, engine, ctx.indexers.clone()).await
+            SwarmListing::open(
+                ctx.pool,
+                ctx.http_client,
+                provider.id,
+                engine,
+                ctx.indexers.clone(),
+            )
+            .await
         }
         None => None,
     };

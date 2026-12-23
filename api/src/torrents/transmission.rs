@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 
 use crate::download_clients::DownloadClientError;
 use crate::download_clients::transmission::transmission_rpc;
@@ -23,11 +24,26 @@ pub struct File {
     pub offset: u64,
 }
 
+/// A player reads this much before the first picture.
+const HEAD: u64 = 1024 * 1024;
+/// Enough to reach the index of an MP4 that keeps it at the end.
+const TAIL: u64 = 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct Torrent {
     pub files: Vec<File>,
-    pub complete: bool,
+    /// Everything wanted has arrived, though its last pieces may not be checked yet.
+    pub arrived: bool,
+    pub progress: f64,
+    /// Bytes per second.
+    pub speed: i64,
+    pub peers: u64,
+    /// Received so far, checked or not.
+    pub received: u64,
+    /// Its own trouble: a full disk, files gone.
     pub error: Option<String>,
+    pub tracker_error: Option<String>,
+    active_at: i64,
     download_dir: PathBuf,
     piece_size: u64,
     pieces: Vec<u8>,
@@ -50,16 +66,21 @@ impl Torrent {
                 })
             })
             .collect::<Option<_>>()?;
+        let number = |field: &str| torrent[field].as_i64().unwrap_or_default();
+        let bytes = |field: &str| torrent[field].as_u64().unwrap_or_default();
+        let message = torrent["errorString"].as_str().unwrap_or("error");
+        let error = |of: &[i64]| of.contains(&number("error")).then(|| message.to_string());
+        let progress = torrent["percentDone"].as_f64().unwrap_or_default();
         Some(Self {
             files,
-            complete: torrent["percentDone"].as_f64() == Some(1.0),
-            // 3 is a local error (disk full, files gone); 1 and 2 are a tracker's complaints.
-            error: (torrent["error"].as_i64() == Some(3)).then(|| {
-                torrent["errorString"]
-                    .as_str()
-                    .unwrap_or("error")
-                    .to_string()
-            }),
+            arrived: progress >= 1.0,
+            progress,
+            speed: number("rateDownload"),
+            peers: bytes("peersSendingToUs"),
+            received: bytes("haveValid") + bytes("haveUnchecked"),
+            error: error(&[3]),
+            tracker_error: error(&[1, 2]),
+            active_at: number("activityDate").max(number("startDate")),
             download_dir: torrent["downloadDir"].as_str()?.into(),
             piece_size: torrent["pieceSize"].as_u64()?,
             pieces: STANDARD.decode(torrent["pieces"].as_str()?).ok()?,
@@ -74,7 +95,28 @@ impl Torrent {
         let byte = usize::try_from(piece / 8)
             .ok()
             .and_then(|i| self.pieces.get(i));
-        self.complete || byte.is_some_and(|b| b >> (7 - piece % 8) & 1 == 1)
+        byte.is_some_and(|b| b >> (7 - piece % 8) & 1 == 1)
+    }
+
+    /// Where in `file` the first byte is that a player needs to start and is not here yet.
+    pub fn missing_to_start(&self, file: &File) -> Option<u64> {
+        let index_at_end = Path::new(&file.name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| ["mp4", "m4v", "mov"].contains(&e.to_lowercase().as_str()));
+        let head = (0, HEAD.min(file.len));
+        let tail = (file.len.saturating_sub(TAIL), file.len);
+        [Some(head), index_at_end.then_some(tail)]
+            .into_iter()
+            .flatten()
+            .find_map(|(from, to)| {
+                let here = self.ready(file.offset + from, to - from);
+                (from + here < to).then_some(from + here)
+            })
+    }
+
+    pub fn idle_seconds(&self) -> i64 {
+        OffsetDateTime::now_utc().unix_timestamp() - self.active_at
     }
 
     /// How many bytes from `offset` are on disk without a gap, looking no further than `most`.
@@ -117,6 +159,12 @@ impl Transmission {
         let fields = [
             "files",
             "percentDone",
+            "haveValid",
+            "haveUnchecked",
+            "rateDownload",
+            "peersSendingToUs",
+            "activityDate",
+            "startDate",
             "error",
             "errorString",
             "downloadDir",
@@ -157,12 +205,14 @@ impl Transmission {
             return Ok(None);
         }
         let session = self.call("session-get", json!({})).await?;
-        let mut dirs = vec![torrent.download_dir.clone()];
+        let mut dirs = Vec::new();
+        // First, as a finished file is only partly in the other while it is being moved there.
         if session["incomplete-dir-enabled"].as_bool() == Some(true)
             && let Some(dir) = session["incomplete-dir"].as_str()
         {
             dirs.push(dir.into());
         }
+        dirs.push(torrent.download_dir.clone());
         for dir in dirs {
             for suffix in ["", ".part"] {
                 let mut path = dir.join(name).into_os_string();

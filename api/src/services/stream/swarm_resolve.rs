@@ -6,7 +6,7 @@ use torrent_proto::{AddRequest, Purpose, TorrentStatus};
 use tracing::debug;
 use usenet_proto::OutputInfo;
 
-use super::attempt_log::{AttemptLog, Origin, Started, Step};
+use super::attempt_log::{AttemptLog, Origin, Started, Step, raw_torrent_id};
 use super::length_check::{self, Served};
 use super::resolve::{StreamResolveContext, expected, lane, target};
 use super::service::StreamSearchError;
@@ -110,6 +110,17 @@ pub async fn resolve(
         Err("The torrent engine is not configured".to_string())
     };
     match served {
+        Ok(response) if !response.cached => {
+            let change = Change {
+                status: Some("caching"),
+                cached: Some(false),
+                torrent_id: response.torrent_id.as_deref().map(raw_torrent_id),
+                ..Default::default()
+            };
+            let message = "Waiting for Transmission to download the start";
+            log.record(Step::Caching, message, change).await;
+            Ok(response)
+        }
         Ok(response) => {
             log.record(
                 Step::Ready,

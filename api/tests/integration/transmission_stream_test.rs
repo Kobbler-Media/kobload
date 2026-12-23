@@ -136,6 +136,126 @@ impl Rig {
     }
 }
 
+impl Rig {
+    async fn status(&self, body: &Value) -> Value {
+        let path = format!(
+            "/api/v1/stream/resolve/status?provider_id={}&torrent_id={}",
+            self.provider,
+            body["torrent_id"].as_str().unwrap()
+        );
+        let resp = self.tv.server.admin_client().get(&path).await;
+        assert_eq!(resp.status, 200, "{}", resp.text());
+        resp.json()
+    }
+
+    async fn buffering(&self) -> (String, Value) {
+        self.list(vec![self.private_episode()]);
+        let key = self.options().await[0].release_key.clone().unwrap();
+        let (status, body) = self.resolve(&key, "user").await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["cached"], false, "{body}");
+        assert_eq!(body["stream_url"], "");
+        (key, body)
+    }
+}
+
+#[tokio::test]
+async fn a_slow_start_is_waited_for_and_then_plays() {
+    let rig = Rig::start("torrentday", "transmission_for_private").await;
+    let start = rig.transmission.pieces_of(1, 0..=0);
+    rig.transmission.hold(start.clone());
+    let (key, body) = rig.buffering().await;
+
+    let waiting = rig.status(&body).await;
+    assert_eq!(waiting["status"], "downloading", "{waiting}");
+    assert!(waiting["progress"].as_f64().unwrap() > 0.0, "{waiting}");
+    assert_eq!(waiting["speed"], 1_500_000);
+    let message = waiting["message"].as_str().unwrap();
+    assert!(message.contains("start of the video"), "{message}");
+    let asked = rig.transmission.calls_to("torrent-set");
+    assert_eq!(
+        asked.last().unwrap()["sequential_download_from_piece"],
+        *start.start()
+    );
+    let option = &rig.options().await[0];
+    assert!(!option.cached, "it cannot play yet");
+    assert_eq!(option.availability, Some(StreamAvailability::Uncached));
+
+    rig.transmission.release();
+    rig.status(&body).await;
+    assert_eq!(rig.status(&body).await["status"], "ready");
+    let (status, body) = rig.resolve(&key, "user").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["cached"], true);
+    assert_eq!(rig.transmission.calls_to("torrent-add").len(), 1);
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_wait_ends_when_nothing_comes_or_the_disk_fails() {
+    let rig = Rig::start("torrentday", "transmission_for_private").await;
+    rig.transmission.hold(rig.transmission.pieces_of(1, 0..=0));
+    let (key, body) = rig.buffering().await;
+
+    rig.transmission.go_idle(10);
+    rig.transmission.fail(2, "Unregistered torrent");
+    let stalled = rig.status(&body).await;
+    assert_eq!(stalled["status"], "error", "{stalled}");
+    let message = stalled["message"].as_str().unwrap();
+    assert!(message.contains("Unregistered torrent"), "{message}");
+
+    rig.transmission.go_idle(0);
+    rig.transmission.fail(3, "No space left on device");
+    let full = rig.status(&body).await;
+    assert_eq!(full["status"], "error");
+    assert!(full["message"].to_string().contains("No space left"));
+    let (status, body) = rig.resolve(&key, "user").await;
+    assert_eq!(status, 500);
+    assert!(body.to_string().contains("No space left"), "{body}");
+    assert_eq!(rig.transmission.calls_to("torrent-add").len(), 1);
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_gap_answers_in_time_for_the_player_to_ask_again() {
+    let rig = Rig::start("torrentday", "transmission_for_private").await;
+    rig.transmission
+        .hold(rig.transmission.pieces_of(1, 2_500_000..=2_600_000));
+    let url = rig.playing().await;
+    let http = reqwest::Client::new();
+    let read = || {
+        http.get(&url)
+            .header(RANGE, "bytes=2550000-2560000")
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+    };
+
+    let resp = read().await.expect("an answer before Kobbler gives up");
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(resp.json::<Value>().await.unwrap()["error"], "timeout");
+
+    rig.transmission.release();
+    let resp = read().await.unwrap();
+    assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        resp.bytes().await.unwrap(),
+        rig.transmission.bytes(1)[2_550_000..=2_560_000]
+    );
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_mount_that_lags_behind_transmission_is_waited_for() {
+    let rig = Rig::start("torrentday", "transmission_for_private").await;
+    rig.transmission
+        .lag_mount(std::time::Duration::from_millis(700));
+    let url = rig.playing().await;
+    let whole = reqwest::get(&url).await.unwrap();
+    assert_eq!(whole.status(), StatusCode::OK);
+    assert_eq!(whole.bytes().await.unwrap(), rig.transmission.bytes(1));
+    rig.tv.server.cleanup().await;
+}
+
 #[tokio::test]
 async fn a_private_torrent_is_offered_without_starting_it() {
     let rig = Rig::start("torrentday", "transmission_for_private").await;
@@ -150,7 +270,11 @@ async fn a_private_torrent_is_offered_without_starting_it() {
     let option = &options[0];
     assert_eq!(option.debrid_provider, "torrent");
     assert_eq!(option.magnet_url, None, "it carries the tracker login");
-    assert_ne!(option.availability, Some(StreamAvailability::Ready));
+    assert_eq!(
+        option.availability,
+        Some(StreamAvailability::Uncached),
+        "an automatic pick would start one after another"
+    );
     let (status, body) = rig
         .resolve(option.release_key.as_ref().unwrap(), "warm")
         .await;

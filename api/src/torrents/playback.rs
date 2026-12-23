@@ -14,6 +14,8 @@ const CHUNK: u64 = 256 * 1024;
 const POLL: Duration = Duration::from_millis(250);
 /// Another reader of the same torrent may have moved the download elsewhere.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
+/// Once headers are sent there is no status left to answer with, only a cut.
+const MID_STREAM_GAP: Duration = Duration::from_secs(45);
 
 pub struct Playback {
     transmission: Transmission,
@@ -50,13 +52,6 @@ impl Playback {
         }
     }
 
-    /// Waits until the next bytes are on disk and says how many are.
-    pub async fn ready(&mut self) -> io::Result<u64> {
-        timeout(self.gap, self.wait())
-            .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "no data arrived in time"))?
-    }
-
     async fn wait(&mut self) -> io::Result<u64> {
         let offset = self.file.offset + self.position;
         let want = CHUNK.min(self.end - self.position);
@@ -76,15 +71,23 @@ impl Playback {
                 stalled = Instant::now();
             }
             sleep(POLL).await;
-            self.torrent = self
-                .transmission
-                .torrent(&self.hash)
-                .await
-                .map_err(io::Error::other)?
-                .ok_or_else(|| io::Error::other("the torrent was removed"))?;
-            if let Some(error) = &self.torrent.error {
-                return Err(io::Error::other(error.clone()));
-            }
+            self.refresh().await?;
+        }
+    }
+
+    async fn refresh(&mut self) -> io::Result<()> {
+        self.torrent = self
+            .transmission
+            .torrent(&self.hash)
+            .await
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::other("the torrent was removed"))?;
+        // A network mount only looks for what changed since when a file is opened, and
+        // finishing may have moved it.
+        self.disk = None;
+        match &self.torrent.error {
+            Some(error) => Err(io::Error::other(error.clone())),
+            None => Ok(()),
         }
     }
 
@@ -104,7 +107,28 @@ impl Playback {
     }
 
     pub async fn next(&mut self) -> io::Result<Bytes> {
-        let ready = self.ready().await?;
+        let mut unread = None;
+        let read = timeout(self.gap, async {
+            loop {
+                let ready = self.wait().await?;
+                match self.read(ready).await {
+                    // The mount can lag behind what Transmission says it wrote.
+                    Err(error) => unread = Some(error),
+                    read => return read,
+                }
+                sleep(POLL).await;
+                self.refresh().await?;
+            }
+        })
+        .await;
+        read.unwrap_or_else(|_| {
+            Err(unread.unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::TimedOut, "no data arrived in time")
+            }))
+        })
+    }
+
+    async fn read(&mut self, ready: u64) -> io::Result<Bytes> {
         let mut disk = match self.disk.take() {
             Some(disk) => disk,
             None => {
@@ -121,7 +145,8 @@ impl Playback {
     }
 
     /// `first` was read before the reply's headers, so that a failure could still change them.
-    pub fn into_stream(self, first: Bytes) -> impl Stream<Item = io::Result<Bytes>> {
+    pub fn into_stream(mut self, first: Bytes) -> impl Stream<Item = io::Result<Bytes>> {
+        self.gap = MID_STREAM_GAP;
         stream::unfold((Some(self), Some(first)), |(playback, first)| async move {
             if let Some(first) = first {
                 return Some((Ok(first), (playback, None)));

@@ -1,7 +1,9 @@
 //! A Transmission that downloads two pieces each time it is looked at, from where it was told to.
 
+use std::ops::RangeInclusive;
 use std::os::unix::fs::FileExt as _;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::routing::post;
@@ -9,6 +11,7 @@ use axum::{Json, Router};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use time::OffsetDateTime;
 use tokio::net::TcpListener;
 
 pub const HASH: &str = "aaf840d62ec159122abc0804c18324768b807b80";
@@ -27,6 +30,12 @@ struct Progress {
     added: bool,
     next: usize,
     have: Vec<bool>,
+    /// Pieces no peer sends for now.
+    held: Option<RangeInclusive<usize>>,
+    idle_minutes: i64,
+    error: (u8, String),
+    /// How long a finished piece takes to show on kobload's side of a network mount.
+    mount_lag: Duration,
 }
 
 impl MockTransmission {
@@ -77,11 +86,38 @@ impl MockTransmission {
         state.have.iter().filter(|h| **h).count()
     }
 
+    /// The pieces that hold these bytes of a file.
+    pub fn pieces_of(&self, file: usize, bytes: RangeInclusive<usize>) -> RangeInclusive<usize> {
+        let offset: usize = self.files[..file].iter().map(|(_, b)| b.len()).sum();
+        (offset + bytes.start()) / PIECE..=(offset + bytes.end()) / PIECE
+    }
+
+    pub fn hold(&self, pieces: RangeInclusive<usize>) {
+        self.state.lock().unwrap().held = Some(pieces);
+    }
+
+    pub fn release(&self) {
+        self.state.lock().unwrap().held = None;
+    }
+
+    pub fn go_idle(&self, minutes: i64) {
+        self.state.lock().unwrap().idle_minutes = minutes;
+    }
+
+    /// 2 is a tracker's error, 3 a local one.
+    pub fn fail(&self, code: u8, message: &str) {
+        self.state.lock().unwrap().error = (code, message.to_string());
+    }
+
+    pub fn lag_mount(&self, by: Duration) {
+        self.state.lock().unwrap().mount_lag = by;
+    }
+
     fn download_piece(&self, state: &mut Progress) {
         let count = state.have.len();
         let Some(piece) = (0..count)
             .map(|i| (state.next + i) % count)
-            .find(|p| !state.have[*p])
+            .find(|p| !state.have[*p] && !state.held.as_ref().is_some_and(|h| h.contains(p)))
         else {
             return;
         };
@@ -91,18 +127,28 @@ impl MockTransmission {
             let (start, end) = (from.max(offset), to.min(offset + bytes.len()));
             if start < end {
                 let path = self.dir.path().join(format!("{name}.part"));
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                let file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(false)
-                    .open(path)
-                    .unwrap();
-                file.write_all_at(
-                    &bytes[start - offset..end - offset],
-                    (start - offset) as u64,
-                )
-                .unwrap();
+                let data = bytes[start - offset..end - offset].to_vec();
+                let at = (start - offset) as u64;
+                let write = move || {
+                    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    std::fs::OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .truncate(false)
+                        .open(path)
+                        .unwrap()
+                        .write_all_at(&data, at)
+                        .unwrap();
+                };
+                let lag = state.mount_lag;
+                if lag.is_zero() {
+                    write();
+                } else {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(lag);
+                        write();
+                    });
+                }
             }
             offset += bytes.len();
         }
@@ -118,14 +164,21 @@ impl MockTransmission {
             pieces[i / 8] |= 128 >> (i % 8);
         }
         let held = state.have.iter().filter(|h| **h).count();
+        let active = OffsetDateTime::now_utc().unix_timestamp() - state.idle_minutes * 60;
         json!({
             "hashString": HASH,
             "files": self.files.iter()
                 .map(|(name, bytes)| json!({ "name": name, "length": bytes.len() }))
                 .collect::<Vec<_>>(),
             "percentDone": held as f64 / state.have.len() as f64,
-            "error": 0,
-            "errorString": "",
+            "error": state.error.0,
+            "errorString": state.error.1,
+            "haveValid": held * PIECE,
+            "haveUnchecked": 0,
+            "rateDownload": if state.idle_minutes == 0 { 1_500_000 } else { 0 },
+            "peersSendingToUs": if state.idle_minutes == 0 { 3 } else { 0 },
+            "activityDate": active,
+            "startDate": active,
             "downloadDir": self.dir.path(),
             "pieceSize": PIECE,
             "pieces": STANDARD.encode(pieces),

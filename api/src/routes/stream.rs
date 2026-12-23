@@ -16,6 +16,7 @@ use crate::debrid::{
 use crate::repositories::stream_attempts::Change;
 use crate::services::stream::attempt_log::{AttemptLog, Step, raw_torrent_id};
 use crate::services::stream::length_check;
+use crate::services::stream::transmission_resolve::{StartStatus, start_status};
 use crate::services::stream::{
     StreamResolveContext, StreamSearchContext, load_provider_config, stream_resolve, stream_search,
 };
@@ -237,7 +238,7 @@ struct ResolveStatusQuery {
     torrent_id: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 struct ResolveStatusResponse {
     status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -253,6 +254,29 @@ struct ResolveStatusResponse {
     speed: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
+}
+
+impl From<StartStatus> for ResolveStatusResponse {
+    fn from(status: StartStatus) -> Self {
+        match status {
+            StartStatus::Ready => Self {
+                status: "ready".to_string(),
+                ..Self::default()
+            },
+            StartStatus::Waiting(waiting) => Self {
+                status: "downloading".to_string(),
+                progress: Some(waiting.progress),
+                speed: Some(waiting.speed),
+                message: Some(waiting.message),
+                ..Self::default()
+            },
+            StartStatus::Failed(message) => Self {
+                status: "error".to_string(),
+                message: Some(message),
+                ..Self::default()
+            },
+        }
+    }
 }
 
 /// GET /api/v1/stream/resolve/status?provider_id={uuid}&torrent_id={prefixed_id}
@@ -342,6 +366,13 @@ async fn resolve_status(
             StatusCode::BAD_REQUEST,
             "torrent_id prefix doesn't match provider".to_string(),
         ));
+    }
+
+    if db_provider_type == DebridProviderType::Torrent {
+        return start_status(&state.pool, &state.http_client, raw_torrent_id)
+            .await
+            .map(ResolveStatusResponse::from)
+            .map_err(|e| (StatusCode::BAD_GATEWAY, e));
     }
 
     let api_key = &provider_config.api_key;

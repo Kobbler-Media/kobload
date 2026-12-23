@@ -13,16 +13,20 @@ use uuid::Uuid;
 
 use super::availability::known_availability;
 use super::ranking::{KnownAvailability, RankCandidate};
+use super::transmission_resolve::plays_now;
 use crate::debrid::DebridProviderType;
 use crate::indexers::{Access, IndexerResolver};
 use crate::repositories::torrent_listings::{self, Listing};
 use crate::repositories::watch::{self, IndexerSourceRow};
 use crate::torrents::{StreamWith, TorrentEngine, TorrentSettings, access};
+use crate::usenet::outputs::Target;
 use crate::watch::{ProcessedRelease, Release};
 use nats_jobs::types::{StreamOption, StreamSourceType};
 
 /// Trackers answer in a round trip or two; this runs beside the search.
 const SCRAPE_WAIT: Duration = Duration::from_millis(1200);
+/// Transmission answers in milliseconds; the search does not wait for one that is down.
+const LOOK_WAIT: Duration = Duration::from_millis(1500);
 /// Fewer than this rarely keep up with a film.
 const SEEDERS_TO_PLAY: u32 = 5;
 /// Kept per search: each is a second listing of a torrent.
@@ -30,6 +34,7 @@ const LISTED: usize = 15;
 
 pub struct SwarmListing {
     provider_id: Uuid,
+    http: reqwest::Client,
     engine: Option<Arc<TorrentEngine>>,
     stream_with: StreamWith,
     indexers: Arc<dyn IndexerResolver>,
@@ -51,6 +56,7 @@ pub fn is_on_engine(option: &StreamOption) -> bool {
 impl SwarmListing {
     pub async fn open(
         pool: &PgPool,
+        http: &reqwest::Client,
         provider_id: Uuid,
         engine: Option<Arc<TorrentEngine>>,
         indexers: Arc<dyn IndexerResolver>,
@@ -65,6 +71,7 @@ impl SwarmListing {
             .ok()?;
         Some(Self {
             provider_id,
+            http: http.clone(),
             engine: engine.filter(|_| settings.stream_with != StreamWith::Transmission),
             stream_with: settings.stream_with,
             indexers,
@@ -154,10 +161,11 @@ impl SwarmListing {
         self.on_transmission.push((option, listing));
     }
 
-    /// One that Transmission already has plays at once; the rest are only known to be listed.
+    /// One whose start Transmission already has plays at once; the rest have to download first,
+    /// and are listed so that nothing starts several of them looking for one that plays.
     async fn finish_on_transmission(
         pool: &PgPool,
-        provider_id: Uuid,
+        http: &reqwest::Client,
         offers: Vec<(StreamOption, Listing)>,
     ) -> Vec<RankCandidate> {
         let listings: Vec<(String, Listing)> = offers
@@ -174,26 +182,28 @@ impl SwarmListing {
                 return Vec::new();
             }
         };
-        let keys: Vec<String> = listings.into_iter().map(|(key, _)| key).collect();
-        let known = known_availability(pool, provider_id, &keys).await;
-        offers
-            .into_iter()
-            .map(|(option, _)| {
-                let key = option.release_key.as_deref().unwrap_or_default();
-                let availability = if started.contains(key) {
+        let started = &started;
+        let offers = offers.into_iter().map(|(option, _)| async move {
+            let key = option.release_key.as_deref().unwrap_or_default();
+            let target = Target::from_title(&option.release_title);
+            let plays_now = started.contains(key)
+                && tokio::time::timeout(LOOK_WAIT, plays_now(pool, http, key, &target))
+                    .await
+                    .is_ok_and(|looked| {
+                        looked
+                            .inspect_err(|error| warn!(%error, "Could not ask Transmission"))
+                            .unwrap_or(false)
+                    });
+            RankCandidate {
+                availability: if plays_now {
                     KnownAvailability::Available
                 } else {
-                    known
-                        .get(key)
-                        .copied()
-                        .unwrap_or(KnownAvailability::Unknown)
-                };
-                RankCandidate {
-                    option,
-                    availability,
-                }
-            })
-            .collect()
+                    KnownAvailability::LikelyDead
+                },
+                option,
+            }
+        });
+        futures::future::join_all(offers).await
     }
 
     /// Lists `option`, a torrent, from our engine too, if it is certain to be public.
@@ -242,8 +252,7 @@ impl SwarmListing {
             Some(counts) => counts.await.unwrap_or_default(),
             None => HashMap::new(),
         };
-        let mut offers =
-            Self::finish_on_transmission(pool, self.provider_id, self.on_transmission).await;
+        let mut offers = Self::finish_on_transmission(pool, &self.http, self.on_transmission).await;
         offers.extend(self.listed.into_iter().filter_map(|option| {
             let key = option.release_key.as_deref()?;
             if cached.contains(key) {
