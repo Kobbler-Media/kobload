@@ -2519,6 +2519,8 @@ dependencies = [
  "engine-kit",
  "futures-util",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "kob-torrent",
  "nix 0.31.4",
  "reqwest",

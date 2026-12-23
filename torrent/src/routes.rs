@@ -8,7 +8,7 @@ use engine_kit::bearer;
 use torrent_proto::keys_match;
 
 use crate::state::AppState;
-use crate::{jobs, stream};
+use crate::{jobs, proxy, stream};
 
 // The metadata of a large pack runs to a few MB, and base64 adds a third.
 const TORRENT_LIMIT: usize = 16 << 20;
@@ -46,5 +46,10 @@ pub fn router(state: AppState) -> Router {
         .route("/stream/{token}", get(stream::stream).head(stream::stream))
         .route("/healthz", get(jobs::healthz))
         .merge(control)
+        .fallback(async || StatusCode::NOT_FOUND)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            proxy::intercept,
+        ))
         .with_state(state)
 }

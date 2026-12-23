@@ -4,6 +4,7 @@ mod entry;
 mod error;
 mod jobs;
 mod library;
+mod proxy;
 mod pull;
 mod record;
 mod routes;

@@ -24,6 +24,8 @@ base64 = "0.23.1"
 bytes = "1.12.2"
 engine-kit = { path = "../engine-kit" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+hyper = "1.13.1"
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 kob-torrent = { path = "../../koblibs/kob-torrent" }
 nix = { version = "0.31.4", features = ["fs"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }

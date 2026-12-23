@@ -34,6 +34,8 @@ pub enum Error {
     Metainfo(#[from] MetainfoError),
     #[error(transparent)]
     Swarm(#[from] SwarmError),
+    #[error("network: {0}")]
+    Network(#[from] kob_torrent::net::NetError),
     #[error("disk: {0}")]
     Io(#[from] std::io::Error),
     #[error("reply: {0}")]
@@ -66,7 +68,9 @@ impl Error {
             Self::Metainfo(_) | Self::Metadata(MetadataError::Metainfo(_)) => {
                 (S::UNPROCESSABLE_ENTITY, "invalid_torrent")
             }
-            Self::Swarm(_) | Self::Io(_) | Self::Reply(_) => (S::INTERNAL_SERVER_ERROR, "internal"),
+            Self::Swarm(_) | Self::Network(_) | Self::Io(_) | Self::Reply(_) => {
+                (S::INTERNAL_SERVER_ERROR, "internal")
+            }
         }
     }
 }

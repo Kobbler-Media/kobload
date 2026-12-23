@@ -2,16 +2,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kob_torrent::net::{
-    ConnectionState, IncomingConfig, NetError, Network, NetworkConfig, NetworkMode, NetworkOptions,
-    PublicIp, WireGuardConfig,
+    ConnectionState, IncomingConfig, Lease, NetError, Network, NetworkConfig, NetworkMode,
+    NetworkOptions, PublicIp, WireGuardConfig,
 };
 use kob_torrent::swarm::{Swarm, SwarmConfig};
+use tokio::net::TcpStream;
 use torrent_proto::{EngineConfig, EngineStatus, VpnStatus};
 
 use crate::error::Error;
 use crate::library::{Library, LibraryOptions};
 
 const PEER_LIMIT: usize = 80;
+const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
+const PROXY_TIMEOUT: Duration = Duration::from_secs(60);
 const TEND_EVERY: Duration = Duration::from_secs(5);
 const SAVE_EVERY: u32 = 12;
 /// How long an add waits for a tunnel that is still connecting.
@@ -21,6 +24,8 @@ const CONNECT_WAIT: Duration = Duration::from_secs(15);
 pub struct Engine {
     network: Network,
     pub library: Library,
+    /// Reaches public addresses only, through the tunnel.
+    pub(crate) http: reqwest::Client,
 }
 
 fn held(reason: &str) -> NetworkConfig {
@@ -75,9 +80,24 @@ impl Engine {
         swarm.peer_limit = PEER_LIMIT;
         adjust(&mut swarm);
         let swarm = Swarm::start(swarm).await?;
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(PROXY_TIMEOUT);
+        // On loopback, for tests, there is no public address to reach.
+        let http = if network.loopback_only() {
+            network.configure_http(http)?
+        } else {
+            network.configure_http_public(http)?
+        }
+        .build()
+        .map_err(|e| NetError::Http(e.to_string()))?;
         let library = Library::open(swarm, options, config.clone())?;
         library.reconfigure(config);
-        Ok(Self { network, library })
+        Ok(Self {
+            network,
+            library,
+            http,
+        })
     }
 
     pub fn reconfigure(&self, config: EngineConfig) {
@@ -118,6 +138,20 @@ impl Engine {
             return Ok(());
         }
         Err(Error::VpnDown(self.vpn().reason.unwrap_or_default()))
+    }
+
+    /// A connection through the tunnel, to a public address.
+    pub(crate) async fn dial(&self, host: &str, port: u16) -> Result<(TcpStream, Lease), NetError> {
+        let dialled = async {
+            if self.network.loopback_only() {
+                self.network.connect_host(host, port).await
+            } else {
+                self.network.connect_host_public(host, port).await
+            }
+        };
+        tokio::time::timeout(DIAL_TIMEOUT, dialled)
+            .await
+            .map_err(|_| NetError::Timeout)?
     }
 
     /// The address peers see.
