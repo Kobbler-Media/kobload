@@ -1057,6 +1057,7 @@ pub async fn backlog_search_pattern(
                 gates.bypass_upgrade_gate, // upgrade bypass plumbed from caller
                 dl_state,
                 &pr.release.title,
+                pr.size_fit.over,
                 parsed_media_want.as_ref(),
                 &match_config.show_aliases,
                 Some(&pr.release.publish_date),
@@ -1446,6 +1447,7 @@ pub async fn backlog_search_pattern(
                 pattern.upgrade_allowed,
                 false, // manual: backlog auto-path
                 &winner.release.title,
+                winner.size_fit.over,
                 parsed_media_want.as_ref(),
                 &match_config.show_aliases,
                 Some(&winner.release.publish_date),

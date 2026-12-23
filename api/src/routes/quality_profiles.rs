@@ -46,6 +46,7 @@ pub struct QualityProfileCreate {
     #[serde(default)]
     pub is_default: bool,
     pub upgrade_cutoff_score: Option<f64>,
+    pub target_gb_per_hour: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +70,18 @@ pub struct QualityProfileUpdate {
     pub is_default: Option<bool>,
     #[serde(default, deserialize_with = "crate::routes::patch::present")]
     pub upgrade_cutoff_score: Option<Option<f64>>,
+    #[serde(default, deserialize_with = "crate::routes::patch::present")]
+    pub target_gb_per_hour: Option<Option<f64>>,
+}
+
+fn bad_target(target: Option<f64>) -> Option<Response> {
+    target.is_some_and(|t| t <= 0.0).then(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "target size must be more than zero",
+        )
+            .into_response()
+    })
 }
 
 pub fn routes() -> Router<AppState> {
@@ -126,6 +139,9 @@ async fn create_quality_profile(
     if require_auth(&state, &headers).await.is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if let Some(refused) = bad_target(payload.target_gb_per_hour) {
+        return refused;
+    }
 
     let is_default = payload.is_default;
     let media_kind = payload.media_kind.clone();
@@ -158,6 +174,7 @@ async fn create_quality_profile(
         use_trash_filters: payload.use_trash_filters,
         is_default,
         upgrade_cutoff_score: payload.upgrade_cutoff_score,
+        target_gb_per_hour: payload.target_gb_per_hour,
     };
 
     match quality_repo::create_quality_profile(&state.pool, input).await {
@@ -177,6 +194,9 @@ async fn update_quality_profile(
 ) -> impl IntoResponse {
     if require_auth(&state, &headers).await.is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if let Some(refused) = bad_target(payload.target_gb_per_hour.flatten()) {
+        return refused;
     }
 
     let is_default = payload.is_default;
@@ -217,6 +237,7 @@ async fn update_quality_profile(
         use_trash_filters: payload.use_trash_filters,
         is_default,
         upgrade_cutoff_score: payload.upgrade_cutoff_score,
+        target_gb_per_hour: payload.target_gb_per_hour,
     };
 
     match quality_repo::update_quality_profile(&state.pool, id, input).await {

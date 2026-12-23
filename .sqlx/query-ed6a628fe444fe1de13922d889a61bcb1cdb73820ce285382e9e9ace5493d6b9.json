@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n            id, name, media_kind, min_resolution, max_resolution,\n            preferred_sources, preferred_codecs, preferred_audio,\n            preferred_languages, rejected_sources, rejected_languages, rejected_terms,\n            reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,\n            created_at, updated_at\n        FROM quality_profiles ORDER BY created_at DESC",
+  "query": "SELECT\n            id, name, media_kind, min_resolution, max_resolution,\n            preferred_sources, preferred_codecs, preferred_audio,\n            preferred_languages, rejected_sources, rejected_languages, rejected_terms,\n            reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,\n            target_gb_per_hour, created_at, updated_at\n        FROM quality_profiles ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -192,6 +192,17 @@
       },
       {
         "ordinal": 17,
+        "name": "target_gb_per_hour",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "quality_profiles",
+            "name": "target_gb_per_hour"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -234,9 +245,10 @@
       false,
       false,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "eda3d78b5ef9c881bfd25adeca836d9d1a102e45e2a6887ac650f76b65ef940c"
+  "hash": "ed6a628fe444fe1de13922d889a61bcb1cdb73820ce285382e9e9ace5493d6b9"
 }

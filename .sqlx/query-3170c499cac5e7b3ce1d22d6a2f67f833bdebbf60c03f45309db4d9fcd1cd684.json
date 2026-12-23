@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n            id, name, media_kind, min_resolution, max_resolution,\n            preferred_sources, preferred_codecs, preferred_audio,\n            preferred_languages, rejected_sources, rejected_languages, rejected_terms,\n            reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,\n            created_at, updated_at\n        FROM quality_profiles WHERE id = $1",
+  "query": "SELECT\n            id, name, media_kind, min_resolution, max_resolution,\n            preferred_sources, preferred_codecs, preferred_audio,\n            preferred_languages, rejected_sources, rejected_languages, rejected_terms,\n            reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,\n            target_gb_per_hour, created_at, updated_at\n        FROM quality_profiles WHERE media_kind = $1 AND is_default = TRUE",
   "describe": {
     "columns": [
       {
@@ -192,6 +192,17 @@
       },
       {
         "ordinal": 17,
+        "name": "target_gb_per_hour",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "quality_profiles",
+            "name": "target_gb_per_hour"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -215,7 +226,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Text"
       ]
     },
     "nullable": [
@@ -236,9 +247,10 @@
       false,
       false,
       true,
+      true,
       false,
       false
     ]
   },
-  "hash": "b5e5c1425566a2f2453360d6f94cdf49e0a62584aff140ae1493f030351366d2"
+  "hash": "3170c499cac5e7b3ce1d22d6a2f67f833bdebbf60c03f45309db4d9fcd1cd684"
 }

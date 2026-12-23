@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE quality_profiles SET\n            name = COALESCE($2, name),\n            media_kind = COALESCE($3, media_kind),\n            min_resolution = CASE WHEN $18 THEN $4 ELSE min_resolution END,\n            max_resolution = CASE WHEN $19 THEN $5 ELSE max_resolution END,\n            preferred_sources = COALESCE($6, preferred_sources),\n            preferred_codecs = COALESCE($7, preferred_codecs),\n            preferred_audio = COALESCE($8, preferred_audio),\n            preferred_languages = COALESCE($9, preferred_languages),\n            rejected_sources = COALESCE($10, rejected_sources),\n            rejected_languages = COALESCE($11, rejected_languages),\n            rejected_terms = COALESCE($12, rejected_terms),\n            reject_hardcoded_subs = COALESCE($13, reject_hardcoded_subs),\n            reject_remux = COALESCE($14, reject_remux),\n            use_trash_filters = COALESCE($15, use_trash_filters),\n            is_default = COALESCE($16, is_default),\n            upgrade_cutoff_score = CASE WHEN $20 THEN $17 ELSE upgrade_cutoff_score END,\n            target_gb_per_hour = CASE WHEN $22 THEN $21 ELSE target_gb_per_hour END,\n            updated_at = NOW()\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Float8",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Float8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4741d3a3bb7329daa7c01998b12170be109d395e705525e7ab1cf8c2e3b8175"
+}

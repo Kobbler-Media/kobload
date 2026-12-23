@@ -889,6 +889,7 @@ mod tests {
             structural_bonus: 0.0,
             seeder_bonus: 0.0,
             freshness_bonus: 0.0,
+            size_fit: Default::default(),
             context_flags: Vec::new(),
         }
     }

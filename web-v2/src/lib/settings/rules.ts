@@ -161,6 +161,24 @@ function pictureRange(min: string | null, max: string | null): string {
 	return 'any picture';
 }
 
+/** The number typed for the target size; null when it's left empty. */
+export function parseTarget(typed: string | number | null): number | null {
+	if (typed === null || String(typed).trim() === '') return null;
+	const n = Number(typed);
+	if (!Number.isFinite(n) || n <= 0) throw new Error('The size to aim for has to be above 0.');
+	return n;
+}
+
+/** What a target size comes to for something people know the length of. */
+export function targetExample(typed: string | number | null, mediaKind: string): string {
+	const perHour = Number(typed);
+	if (!perHour || !Number.isFinite(perHour) || perHour < 0) return '';
+	const gb = (hours: number) => Number((perHour * hours).toFixed(1));
+	return mediaKind === 'tv'
+		? `About ${gb(0.75)} GB for a 45-minute episode.`
+		: `About ${gb(2)} GB for a 2-hour film.`;
+}
+
 /** One line under a rule set's name. */
 export function rulesSummary(p: QualityProfile): string {
 	const parts = [pictureRange(p.min_resolution, p.max_resolution)];
@@ -173,6 +191,7 @@ export function rulesSummary(p: QualityProfile): string {
 		);
 	if (skipsCinema(p.rejected_sources)) parts.push('skips cinema recordings');
 	if (p.upgrade_cutoff_score !== null) parts.push(`stops improving at ${p.upgrade_cutoff_score}`);
+	if (p.target_gb_per_hour !== null) parts.push(`about ${p.target_gb_per_hour} GB an hour`);
 	const s = parts.join(' · ');
 	return s[0].toUpperCase() + s.slice(1);
 }

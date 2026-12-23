@@ -13,7 +13,10 @@ use super::rank_key::{RankFacts, RankKey};
 use super::release_fit;
 use super::trait_risk::{self, TraitRisk};
 use crate::language::{self, LanguageFit};
+use crate::media::parse_media_kind;
+use crate::parsing::parse_release;
 use crate::repositories::stream_outcomes as repo;
+use crate::size_target::{SizeFit, SizeTarget, episode_file_length, release_length};
 use crate::wanted_name::outside_wanted_name;
 use nats_jobs::MediaWant;
 use nats_jobs::types::{
@@ -85,6 +88,28 @@ pub struct RankPreferences<'a> {
     pub wanted: Option<&'a MediaWant>,
     pub prefer: Option<&'a StreamPreference>,
     pub audio_languages: &'a [String],
+    pub size_target: Option<SizeTarget>,
+}
+
+/// Scoring can't tell what one episode of a pack weighs, so that is judged here, where the
+/// file is known. For anything else the score already counts it.
+fn pack_file_fit(option: &StreamOption, preferences: &RankPreferences<'_>) -> (SizeFit, bool) {
+    let (Some(target), Some(want)) = (preferences.size_target, preferences.wanted) else {
+        return Default::default();
+    };
+    let parsed = parse_release(&option.release_title, parse_media_kind(want));
+    if let Some(length) = release_length(want, &parsed) {
+        return (
+            SizeFit::default(),
+            target.fit_size(option.size, length).over,
+        );
+    }
+    let fit = option
+        .files
+        .first()
+        .and_then(|f| Some(target.fit_size(f.size, episode_file_length(want, &f.path)?)))
+        .unwrap_or_default();
+    (fit, fit.over)
 }
 
 /// A release that played starts again; its availability only matters once a probe says
@@ -304,7 +329,10 @@ pub async fn rank(
                 likely: availability == KnownAvailability::LikelyAvailable,
                 seeded: availability == KnownAvailability::Seeded,
             };
-            let score = fit.sort_score - penalty * fit.sort_score.abs() + facts.score_edge();
+            let (size_fit, over_target_size) = pack_file_fit(&option, preferences);
+            let score = fit.sort_score - penalty * fit.sort_score.abs()
+                + facts.score_edge()
+                + size_fit.score;
             let why = explain(&Explained {
                 availability,
                 same_pack,
@@ -313,6 +341,7 @@ pub async fn rank(
                 language_fit,
                 copy_of_bad,
                 restyled,
+                over_target_size,
             });
             (facts.key(), score, Ranked { option, why })
         })
@@ -329,6 +358,7 @@ struct Explained<'a> {
     language_fit: LanguageFit,
     copy_of_bad: bool,
     restyled: bool,
+    over_target_size: bool,
 }
 
 fn explain(e: &Explained<'_>) -> Vec<String> {
@@ -369,6 +399,9 @@ fn explain(e: &Explained<'_>) -> Vec<String> {
         A::Dead => "Our probe found it not cached",
         A::Blocked => "The provider refused it before",
     });
+    if e.over_target_size {
+        say("Bigger than the target size");
+    }
     if e.facts.hardcoded {
         say("Hardcoded subtitles");
     }

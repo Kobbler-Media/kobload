@@ -32,6 +32,7 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
             structural_bonus: 0.0,
             seeder_bonus: 0.0,
             freshness_bonus: 0.0,
+            size_fit: Default::default(),
             context_flags: vec![],
         };
     }
@@ -61,6 +62,7 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
             structural_bonus: 0.0,
             seeder_bonus: 0.0,
             freshness_bonus: 0.0,
+            size_fit: Default::default(),
             context_flags: vec![],
         };
     }
@@ -224,6 +226,7 @@ pub fn score_release(release: &Release, config: &ScoringConfig) -> ProcessedRele
         structural_bonus: struct_bonus,
         seeder_bonus,
         freshness_bonus: fresh_bonus,
+        size_fit: Default::default(),
         context_flags: vec![],
     }
 }

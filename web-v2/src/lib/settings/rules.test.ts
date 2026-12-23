@@ -13,8 +13,10 @@ import {
 	pictureOptions,
 	pictureToMax,
 	rulesSummary,
+	parseTarget,
 	setCinema,
 	skipsCinema,
+	targetExample,
 	withValues
 } from './rules.js';
 
@@ -35,6 +37,7 @@ const profile = (over: Partial<QualityProfile> = {}): QualityProfile => ({
 	use_trash_filters: true,
 	reject_remux: false,
 	upgrade_cutoff_score: 1.05,
+	target_gb_per_hour: null,
 	is_default: true,
 	created_at: '',
 	updated_at: '',
@@ -141,6 +144,25 @@ describe('rulesSummary', () => {
 			)
 		).toBe(want)
 	);
+});
+
+describe('target size', () => {
+	it('shows in the summary', () =>
+		expect(rulesSummary(profile({ target_gb_per_hour: 3 }))).toContain('about 3 GB an hour'));
+	it.each<[string | number | null, string, string]>([
+		[3, 'movie', 'About 6 GB for a 2-hour film.'],
+		['3', 'tv', 'About 2.3 GB for a 45-minute episode.'],
+		[null, 'movie', ''],
+		['', 'tv', ''],
+		[-1, 'movie', '']
+	])('%s for %s', (gb, kind, want) => expect(targetExample(gb, kind)).toBe(want));
+	it.each<[string | number | null, number | null]>([
+		['', null],
+		[null, null],
+		[2.5, 2.5],
+		['3', 3]
+	])('reads %j as %s', (typed, want) => expect(parseTarget(typed)).toBe(want));
+	it.each([0, -2, 'x'])('turns %s down', (typed) => expect(() => parseTarget(typed)).toThrow());
 });
 
 describe('durations', () => {

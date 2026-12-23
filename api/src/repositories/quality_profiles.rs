@@ -25,6 +25,8 @@ pub struct QualityProfileRow {
     pub use_trash_filters: bool,
     pub is_default: bool,
     pub upgrade_cutoff_score: Option<f64>,
+    /// Preferred size, in decimal gigabytes per hour of video.
+    pub target_gb_per_hour: Option<f64>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -47,6 +49,8 @@ pub struct QualityProfileInput {
     pub use_trash_filters: bool,
     pub is_default: bool,
     pub upgrade_cutoff_score: Option<f64>,
+    /// Preferred size, in decimal gigabytes per hour of video.
+    pub target_gb_per_hour: Option<f64>,
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +71,7 @@ pub struct QualityProfileUpdate {
     pub use_trash_filters: Option<bool>,
     pub is_default: Option<bool>,
     pub upgrade_cutoff_score: Option<Option<f64>>,
+    pub target_gb_per_hour: Option<Option<f64>>,
 }
 
 pub async fn list_quality_profiles<'e, E>(exec: E) -> Result<Vec<QualityProfileRow>>
@@ -80,7 +85,7 @@ where
             preferred_sources, preferred_codecs, preferred_audio,
             preferred_languages, rejected_sources, rejected_languages, rejected_terms,
             reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,
-            created_at, updated_at
+            target_gb_per_hour, created_at, updated_at
         FROM quality_profiles ORDER BY created_at DESC"#
     )
     .fetch_all(exec)
@@ -112,7 +117,7 @@ where
             preferred_sources, preferred_codecs, preferred_audio,
             preferred_languages, rejected_sources, rejected_languages, rejected_terms,
             reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,
-            created_at, updated_at
+            target_gb_per_hour, created_at, updated_at
         FROM quality_profiles WHERE id = $1"#,
         id
     )
@@ -133,9 +138,9 @@ where
             preferred_sources, preferred_codecs, preferred_audio,
             preferred_languages, rejected_sources, rejected_languages, rejected_terms,
             reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,
-            created_at, updated_at
+            target_gb_per_hour, created_at, updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW())
         "#,
         id,
         &input.name,
@@ -154,6 +159,7 @@ where
         input.use_trash_filters,
         input.is_default,
         input.upgrade_cutoff_score,
+        input.target_gb_per_hour,
     )
     .execute(exec)
     .await?;
@@ -189,6 +195,7 @@ where
             use_trash_filters = COALESCE($15, use_trash_filters),
             is_default = COALESCE($16, is_default),
             upgrade_cutoff_score = CASE WHEN $20 THEN $17 ELSE upgrade_cutoff_score END,
+            target_gb_per_hour = CASE WHEN $22 THEN $21 ELSE target_gb_per_hour END,
             updated_at = NOW()
         WHERE id = $1
         "#,
@@ -212,6 +219,8 @@ where
         input.min_resolution.is_some(),
         input.max_resolution.is_some(),
         input.upgrade_cutoff_score.is_some(),
+        input.target_gb_per_hour.flatten(),
+        input.target_gb_per_hour.is_some(),
     )
     .execute(exec)
     .await?;
@@ -244,9 +253,9 @@ where
             preferred_sources, preferred_codecs, preferred_audio,
             preferred_languages, rejected_sources, rejected_languages, rejected_terms,
             reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,
-            created_at, updated_at
+            target_gb_per_hour, created_at, updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW())
         ON CONFLICT (name, media_kind) DO UPDATE SET
             min_resolution = EXCLUDED.min_resolution,
             max_resolution = EXCLUDED.max_resolution,
@@ -262,6 +271,7 @@ where
             use_trash_filters = EXCLUDED.use_trash_filters,
             is_default = EXCLUDED.is_default,
             upgrade_cutoff_score = EXCLUDED.upgrade_cutoff_score,
+            target_gb_per_hour = EXCLUDED.target_gb_per_hour,
             updated_at = NOW()
         RETURNING id
         "#,
@@ -282,6 +292,7 @@ where
         input.use_trash_filters,
         input.is_default,
         input.upgrade_cutoff_score,
+        input.target_gb_per_hour,
     )
     .fetch_one(exec)
     .await?;
@@ -314,7 +325,7 @@ where
             preferred_sources, preferred_codecs, preferred_audio,
             preferred_languages, rejected_sources, rejected_languages, rejected_terms,
             reject_hardcoded_subs, reject_remux, use_trash_filters, is_default, upgrade_cutoff_score,
-            created_at, updated_at
+            target_gb_per_hour, created_at, updated_at
         FROM quality_profiles WHERE media_kind = $1 AND is_default = TRUE"#,
         media_kind
     )

@@ -39,6 +39,7 @@ fn profile() -> QualityProfileRow {
         use_trash_filters: false,
         reject_remux: false,
         upgrade_cutoff_score: None,
+        target_gb_per_hour: None,
         created_at: time::OffsetDateTime::now_utc(),
         updated_at: time::OffsetDateTime::now_utc(),
     }

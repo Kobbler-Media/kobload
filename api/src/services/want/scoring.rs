@@ -11,6 +11,7 @@ use crate::quality::{parse_quality, score_quality_parsed};
 use crate::repositories::quality_profiles::QualityProfileRow;
 use crate::scene_titles::{SceneNumbering, alternate_titles_of, scene_numbering};
 use crate::services::want::release_facts::ReleaseFacts;
+use crate::size_target::{SizeTarget, release_length};
 use crate::trash_filters::TrashFilterSet;
 use crate::wanted_name::outside_wanted_name;
 use crate::watch::episode_key::place_absolute;
@@ -1093,6 +1094,7 @@ pub fn score_release_facts(facts: &ReleaseFacts, config: &ScoringConfig) -> Proc
             structural_bonus: 0.0,
             seeder_bonus: 0.0,
             freshness_bonus: 0.0,
+            size_fit: Default::default(),
             context_flags: vec![],
         };
     }
@@ -1122,6 +1124,7 @@ pub fn score_release_facts(facts: &ReleaseFacts, config: &ScoringConfig) -> Proc
             structural_bonus: 0.0,
             seeder_bonus: 0.0,
             freshness_bonus: 0.0,
+            size_fit: Default::default(),
             context_flags: vec![],
         };
     }
@@ -1240,9 +1243,21 @@ pub fn score_release_facts(facts: &ReleaseFacts, config: &ScoringConfig) -> Proc
         )
     });
     let fresh_bonus = freshness_tiebreaker(release);
+    let size_fit = config
+        .media_want
+        .and_then(|want| {
+            let target = SizeTarget::new(config.quality_profile, config.quality_overrides)?;
+            let parsed = facts.parsed(crate::media::parse_media_kind(want));
+            Some(target.fit(&quality.parsed, release.size, release_length(want, &parsed)))
+        })
+        .unwrap_or_default();
 
-    let total_score =
-        match_score.unwrap_or(0.0) + quality.score + seeder_bonus + struct_bonus + fresh_bonus;
+    let total_score = match_score.unwrap_or(0.0)
+        + quality.score
+        + seeder_bonus
+        + struct_bonus
+        + fresh_bonus
+        + size_fit.score;
 
     // Protocol preference
     let is_preferred_protocol = config
@@ -1296,6 +1311,7 @@ pub fn score_release_facts(facts: &ReleaseFacts, config: &ScoringConfig) -> Proc
         structural_bonus: struct_bonus,
         seeder_bonus,
         freshness_bonus: fresh_bonus,
+        size_fit,
         context_flags: vec![],
     }
 }

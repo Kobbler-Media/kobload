@@ -1507,6 +1507,7 @@ mod tests {
             reject_remux: false,
             is_default: false,
             upgrade_cutoff_score: None,
+            target_gb_per_hour: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         };
@@ -1601,6 +1602,7 @@ mod tests {
             reject_remux: false,
             is_default: false,
             upgrade_cutoff_score: None,
+            target_gb_per_hour: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         };
@@ -1737,6 +1739,7 @@ mod tests {
             reject_remux: false,
             is_default: false,
             upgrade_cutoff_score: None,
+            target_gb_per_hour: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         }

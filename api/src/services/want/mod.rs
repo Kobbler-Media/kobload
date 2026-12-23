@@ -149,8 +149,7 @@ impl EpisodeUpgradeContext {
 pub(super) async fn should_skip_episode(
     pool: &sqlx::PgPool,
     episode_key: &str,
-    release_title: &str,
-    release_publish_date: Option<&str>,
+    scored: &ProcessedRelease,
     uc: &EpisodeUpgradeContext,
     quality_profile: Option<&QualityProfileRow>,
     trash_filters: Option<&std::sync::Arc<TrashFilterSet>>,
@@ -165,10 +164,11 @@ pub(super) async fn should_skip_episode(
         episode_key,
         uc.upgrade_allowed,
         uc.asked_for(Some(episode_key)),
-        release_title,
+        &scored.release.title,
+        scored.size_fit.over,
         uc.media_want.as_ref(),
         &uc.show_aliases,
-        release_publish_date,
+        Some(&scored.release.publish_date),
         quality_profile,
         trash_filters.map(|a| a.as_ref()),
         library_quality,
@@ -179,7 +179,7 @@ pub(super) async fn should_skip_episode(
         let reason = check.skip_reason.unwrap_or("upgrade check: skip");
         debug!(
             episode_key,
-            release = release_title,
+            release = %scored.release.title,
             reason,
             "Want handler: skipping episode (upgrade/library check)"
         );

@@ -27,11 +27,13 @@
 		SOURCES,
 		fromNeverTake,
 		neverTake,
+		parseTarget,
 		pictureOf,
 		pictureOptions,
 		pictureToMax,
 		setCinema,
 		skipsCinema,
+		targetExample,
 		withValues
 	} from '../rules.js';
 	import { ChipSelect } from '@koblibs/ui';
@@ -60,6 +62,7 @@
 		use_trash_filters: true,
 		reject_remux: false,
 		upgrade_cutoff_score: null,
+		target_gb_per_hour: null,
 		is_default: false
 	};
 
@@ -74,6 +77,7 @@
 	const startCutoff = () =>
 		profile?.upgrade_cutoff_score == null ? '' : String(profile.upgrade_cutoff_score);
 	let cutoff = $state(untrack(startCutoff));
+	let target = $state<string | number | null>(untrack(() => profile?.target_gb_per_hour ?? null));
 	let never = $state(neverTake(d));
 	let deleting = $state(false);
 
@@ -100,7 +104,12 @@
 		const score = cutoff.trim() === '' ? null : Number(cutoff);
 		if (score !== null && (!Number.isFinite(score) || score < 0))
 			throw new Error('The score to stop improving at has to be a number, 0 or more.');
-		const body = { ...d, name, upgrade_cutoff_score: score };
+		const body = {
+			...d,
+			name,
+			upgrade_cutoff_score: score,
+			target_gb_per_hour: parseTarget(target)
+		};
 		if (profile) await updateQualityProfile(profile.id, body);
 		else await createQualityProfile(body);
 		toasts.show(profile ? `Saved ${name}` : `Added ${name}`);
@@ -169,6 +178,22 @@
 			The best picture we go for. We still take lower if nothing better turns up, and swap it later.
 		</span>
 	</div>
+	<label class="wide">
+		Size to aim for (GB an hour)
+		<input
+			class="input score"
+			type="number"
+			inputmode="decimal"
+			min="0"
+			step="any"
+			bind:value={target}
+			placeholder="Any size"
+		/>
+		<span class="help">
+			{targetExample(target, d.media_kind)} For slower internet: we pick the best release around this
+			size, and if none fits, the smallest. Leave it empty if size doesn't matter.
+		</span>
+	</label>
 	<div class="wide toggle">
 		<div>
 			<span class="name">Skip cinema recordings</span><span class="help">CAM, TS, telecine</span>

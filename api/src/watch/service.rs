@@ -1511,6 +1511,7 @@ async fn select_and_execute_winners(
                 pattern.upgrade_allowed,
                 false, // manual: RSS watch auto-path
                 &winner.processed.release.title,
+                winner.processed.size_fit.over,
                 media_want.as_ref(),
                 &match_config.show_aliases,
                 Some(&winner.processed.release.publish_date),
@@ -1552,6 +1553,7 @@ async fn select_and_execute_winners(
                 false, // manual: RSS watch auto-path
                 &dl_state,
                 &winner.processed.release.title,
+                winner.processed.size_fit.over,
                 media_want.as_ref(),
                 &match_config.show_aliases,
                 Some(&winner.processed.release.publish_date),
@@ -2559,6 +2561,7 @@ mod tests {
             structural_bonus: 0.0,
             seeder_bonus: 0.0,
             freshness_bonus: 0.0,
+            size_fit: Default::default(),
             context_flags: Vec::new(),
         }
     }

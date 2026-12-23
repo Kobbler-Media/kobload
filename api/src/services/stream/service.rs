@@ -29,6 +29,7 @@ use crate::scene_titles::TvNaming;
 use crate::services::search::IndexerSearch;
 use crate::services::search::SourceFilter;
 use crate::services::want::scoring::SearchContext;
+use crate::size_target::SizeTarget;
 use crate::trash_filters::TrashFilterCache;
 use crate::usenet::outputs::Target;
 use crate::video_length::Expected;
@@ -1024,6 +1025,7 @@ pub async fn stream_search(
         wanted: request.media_want.as_ref(),
         prefer: request.prefer.as_ref(),
         audio_languages: &request.audio_languages,
+        size_target: SizeTarget::for_want(quality_profile.as_ref(), request.media_want.as_ref()),
     };
     let ranked = super::ranking::rank(ctx.pool, &rank_provider, ranked, &preferences).await;
     let mut why: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();

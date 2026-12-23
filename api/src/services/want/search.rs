@@ -540,8 +540,7 @@ pub(super) async fn do_immediate_search(
                                 && let Some(reason) = super::should_skip_episode(
                                     ctx.pool,
                                     key,
-                                    &best.release.title,
-                                    Some(&best.release.publish_date),
+                                    best,
                                     &episode_upgrade_ctx,
                                     quality_profile.as_ref(),
                                     ctx.trash_filters.as_ref(),

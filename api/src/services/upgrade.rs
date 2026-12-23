@@ -76,6 +76,7 @@ pub async fn check_pattern_upgrade(
     manual: bool,
     dl_state: &PatternDownloadState,
     release_title: &str,
+    over_target_size: bool,
     media_want: Option<&MediaWant>,
     show_aliases: &[String],
     release_publish_date: Option<&str>,
@@ -101,6 +102,7 @@ pub async fn check_pattern_upgrade(
             None, // no episode_key for pattern-level
             dl_state.has_imported,
             release_title,
+            over_target_size,
             media_want,
             show_aliases,
             quality_profile,
@@ -137,6 +139,7 @@ pub async fn check_episode_upgrade(
     upgrade_allowed: bool,
     manual: bool,
     release_title: &str,
+    over_target_size: bool,
     media_want: Option<&MediaWant>,
     show_aliases: &[String],
     release_publish_date: Option<&str>,
@@ -169,6 +172,7 @@ pub async fn check_episode_upgrade(
             Some(episode_key),
             ep_has_imported,
             release_title,
+            over_target_size,
             media_want,
             show_aliases,
             quality_profile,
@@ -291,6 +295,7 @@ async fn check_upgrade_inner(
     episode_key: Option<&str>,
     has_imported: bool,
     release_title: &str,
+    over_target_size: bool,
     media_want: Option<&MediaWant>,
     show_aliases: &[String],
     quality_profile: Option<&QualityProfileRow>,
@@ -359,6 +364,14 @@ async fn check_upgrade_inner(
                 "Upgrade skipped: same-or-lower resolution tier (not a PROPER/REPACK)"
             );
             return UpgradeCheck::skip("same-or-lower resolution tier");
+        }
+
+        if over_target_size
+            && best_title
+                .as_deref()
+                .is_none_or(|held| resolution_tier_of(release_title) <= resolution_tier_of(held))
+        {
+            return UpgradeCheck::skip("bigger than the target size at the same resolution");
         }
 
         let upgrade_defaults = app_settings::get_upgrade_defaults(pool)
@@ -609,6 +622,7 @@ mod tests {
             reject_remux: false,
             is_default: false,
             upgrade_cutoff_score: cutoff,
+            target_gb_per_hour: None,
             created_at: time::OffsetDateTime::UNIX_EPOCH,
             updated_at: time::OffsetDateTime::UNIX_EPOCH,
         }

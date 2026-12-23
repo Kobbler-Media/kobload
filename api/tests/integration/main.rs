@@ -72,6 +72,7 @@ mod scoring_replay_test;
 mod search_flow_test;
 mod seeding_limits_test;
 mod settings_summary_test;
+mod size_target_test;
 mod sport_alias_match_test;
 mod sport_location_code_test;
 mod sport_match_explanation_test;

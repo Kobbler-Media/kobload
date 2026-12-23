@@ -1017,6 +1017,7 @@ async fn test_backlog_search_skips_dup_upgrade_while_in_flight_pattern() {
                 reject_remux: false,
                 is_default: true,
                 upgrade_cutoff_score: None,
+                target_gb_per_hour: None,
             },
         )
         .await
@@ -1400,6 +1401,7 @@ async fn create_profile_with_cutoff(
             reject_remux: false,
             is_default: false,
             upgrade_cutoff_score: cutoff_score,
+            target_gb_per_hour: None,
         },
     )
     .await

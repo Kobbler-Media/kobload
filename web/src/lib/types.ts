@@ -455,6 +455,7 @@ export type QualityProfile = {
   use_trash_filters: boolean;
   reject_remux: boolean;
   upgrade_cutoff_score: number | null;
+  target_gb_per_hour: number | null;
   is_default: boolean;
   created_at: string;
   updated_at: string;

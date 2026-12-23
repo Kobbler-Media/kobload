@@ -724,6 +724,7 @@ mod quality_unit_tests {
             use_trash_filters: true,
             reject_remux: true,
             upgrade_cutoff_score: None,
+            target_gb_per_hour: None,
             created_at: time::OffsetDateTime::now_utc(),
             updated_at: time::OffsetDateTime::now_utc(),
         }

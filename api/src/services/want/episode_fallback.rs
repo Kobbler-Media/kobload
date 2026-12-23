@@ -205,8 +205,7 @@ pub(super) async fn run_episode_fallback(
                 if let Some(reason) = super::should_skip_episode(
                     ctx.pool,
                     &ep_key_str,
-                    &best.release.title,
-                    Some(&best.release.publish_date),
+                    best,
                     upgrade_ctx,
                     quality_profile,
                     ctx.trash_filters.as_ref(),
@@ -405,8 +404,7 @@ pub(super) async fn run_episode_fallback(
                 if let Some(reason) = super::should_skip_episode(
                     ctx.pool,
                     &ep_key_str,
-                    &best.release.title,
-                    Some(&best.release.publish_date),
+                    best,
                     upgrade_ctx,
                     quality_profile,
                     ctx.trash_filters.as_ref(),

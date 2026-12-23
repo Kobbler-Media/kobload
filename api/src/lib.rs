@@ -40,6 +40,7 @@ pub mod routes;
 pub mod scene_mappings;
 pub mod scene_titles;
 pub mod services;
+pub mod size_target;
 pub mod startup;
 pub mod state;
 #[cfg(test)]

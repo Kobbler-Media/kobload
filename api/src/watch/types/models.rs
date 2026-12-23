@@ -223,6 +223,10 @@ pub struct ProcessedRelease {
     pub structural_bonus: f64,
     pub seeder_bonus: f64,
     pub freshness_bonus: f64,
+    /// Against the profile's target size. Kept out of the golden replay, whose captures
+    /// predate it.
+    #[serde(skip)]
+    pub size_fit: crate::size_target::SizeFit,
 
     // ── Contextual analysis (populated by score_batch phase 2) ──
     pub context_flags: Vec<nats_jobs::ContextFlag>,
@@ -241,6 +245,7 @@ impl ProcessedRelease {
             + self.structural_bonus
             + self.seeder_bonus
             + self.freshness_bonus
+            + self.size_fit.score
     }
 
     pub fn is_better_than(&self, other: &Self) -> bool {

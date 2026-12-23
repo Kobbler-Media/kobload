@@ -264,7 +264,12 @@ async fn patch_clears_nullable_fields_with_null_and_keeps_them_when_absent() {
     let id = create_profile(&server, "Clearable", "movie", false).await;
     let client = server.admin_client();
     let path = format!("/api/v1/admin/quality-profiles/{id}");
-    let fields = ["min_resolution", "max_resolution", "upgrade_cutoff_score"];
+    let fields = [
+        "min_resolution",
+        "max_resolution",
+        "upgrade_cutoff_score",
+        "target_gb_per_hour",
+    ];
     let read = |profiles: Vec<Value>| {
         let p = find_profile(&profiles, &id).clone();
         fields.map(|f| p[f].clone())
@@ -273,11 +278,12 @@ async fn patch_clears_nullable_fields_with_null_and_keeps_them_when_absent() {
     client
         .patch_json(
             &path,
-            &json!({ "min_resolution": "720p", "max_resolution": "1080p", "upgrade_cutoff_score": 1.05 }),
+            &json!({ "min_resolution": "720p", "max_resolution": "1080p", "upgrade_cutoff_score": 1.05,
+                     "target_gb_per_hour": 3.0 }),
         )
         .await
         .assert_status(StatusCode::NO_CONTENT);
-    let set = [json!("720p"), json!("1080p"), json!(1.05)];
+    let set = [json!("720p"), json!("1080p"), json!(1.05), json!(3.0)];
     assert_eq!(read(list_profiles(&server).await), set);
 
     client
@@ -289,13 +295,18 @@ async fn patch_clears_nullable_fields_with_null_and_keeps_them_when_absent() {
     client
         .patch_json(
             &path,
-            &json!({ "min_resolution": null, "max_resolution": null, "upgrade_cutoff_score": null }),
+            &json!({ "min_resolution": null, "max_resolution": null, "upgrade_cutoff_score": null,
+                     "target_gb_per_hour": null }),
         )
         .await
         .assert_status(StatusCode::NO_CONTENT);
     assert_eq!(
         read(list_profiles(&server).await),
-        [Value::Null, Value::Null, Value::Null]
+        [Value::Null, Value::Null, Value::Null, Value::Null]
     );
+    client
+        .patch_json(&path, &json!({ "target_gb_per_hour": 0 }))
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
     server.cleanup().await;
 }

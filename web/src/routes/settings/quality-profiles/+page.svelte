@@ -190,6 +190,7 @@
       use_trash_filters: profile.use_trash_filters,
       reject_remux: profile.reject_remux,
       upgrade_cutoff_score: profile.upgrade_cutoff_score,
+      target_gb_per_hour: profile.target_gb_per_hour,
       is_default: profile.is_default
     };
   }
@@ -408,6 +409,28 @@
                     />
                   </label>
                   <label>
+                    Target size (GB per hour)
+                    <input
+                      type="number"
+                      value={editForm.target_gb_per_hour ?? ''}
+                      oninput={(e) => {
+                        const v = Number(e.currentTarget.value);
+                        editForm.target_gb_per_hour = v > 0 ? v : null;
+                      }}
+                      min="0"
+                      step="any"
+                      placeholder="Any size"
+                    />
+                    <span class="helper-text">
+                      {#if editForm.target_gb_per_hour}
+                        About {Number((editForm.target_gb_per_hour * 2).toFixed(1))} GB for 2 hours, or
+                        {Number((editForm.target_gb_per_hour * 0.75).toFixed(1))} GB for 45 minutes.
+                      {/if}
+                      Picks the best release around this size, or the smallest if none fits. Leave blank
+                      if size doesn't matter.
+                    </span>
+                  </label>
+                  <label>
                     Upgrade Cutoff Score
                     <input
                       type="number"
@@ -523,6 +546,12 @@
                   <div class="detail">
                     <span class="label">Rejected terms:</span>
                     {profile.rejected_terms.join(', ')}
+                  </div>
+                {/if}
+                {#if profile.target_gb_per_hour !== null}
+                  <div class="detail">
+                    <span class="label">Target size:</span>
+                    {profile.target_gb_per_hour} GB per hour
                   </div>
                 {/if}
                 {#if profile.upgrade_cutoff_score !== null}

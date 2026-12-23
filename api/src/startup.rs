@@ -380,6 +380,7 @@ pub async fn seed_quality_presets(pool: &PgPool) {
             reject_remux: preset.reject_remux,
             use_trash_filters: preset.use_trash_filters,
             upgrade_cutoff_score: preset.upgrade_cutoff_score,
+            target_gb_per_hour: None,
         };
         if let Ok(id) = quality_repo::upsert_quality_profile(pool, input).await {
             kept_ids.push(id);
