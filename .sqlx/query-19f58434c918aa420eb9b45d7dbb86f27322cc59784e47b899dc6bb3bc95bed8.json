@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH upserted AS (\n            INSERT INTO torrent_listings (key, indexer_source_id, indexer, title, download_url)\n            SELECT DISTINCT ON (key) key, indexer_source_id, indexer, title, download_url\n            FROM UNNEST($1::text[], $2::uuid[], $3::text[], $4::text[], $5::text[])\n                AS l(key, indexer_source_id, indexer, title, download_url)\n            ON CONFLICT (key) DO UPDATE SET\n                title = EXCLUDED.title,\n                download_url = EXCLUDED.download_url,\n                updated_at = NOW()\n            RETURNING key, download_id\n        )\n        SELECT u.key AS \"key!\" FROM upserted u\n        JOIN downloads d ON d.id = u.download_id\n        WHERE d.status NOT IN ('failed', 'cancelled', 'deleted') AND d.external_id IS NOT NULL\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "torrent_listings",
+            "name": "key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "19f58434c918aa420eb9b45d7dbb86f27322cc59784e47b899dc6bb3bc95bed8"
+}

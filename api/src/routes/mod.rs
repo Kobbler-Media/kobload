@@ -32,6 +32,7 @@ pub mod stream_attempts;
 pub mod stream_plays;
 pub mod system_health;
 pub mod torrents;
+pub mod transmission_stream;
 pub mod usenet;
 pub mod vpn;
 pub mod want;

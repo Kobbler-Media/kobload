@@ -8,6 +8,7 @@ use super::{
     TestServerOptions,
 };
 use kobload_api::debrid::DebridProviderResolver;
+use kobload_api::download_clients::DownloadClientResolver;
 use kobload_api::repositories::hash_index::{self, HashIndexEntry};
 use kobload_api::repositories::{clients as clients_repo, watch as watch_repo};
 use kobload_api::services::stream::{StreamSearchContext, stream_search};
@@ -30,11 +31,17 @@ impl TvWatch {
     }
 
     pub async fn start_with_debrid(debrid: Arc<dyn DebridProviderResolver>) -> Self {
+        let clients = MockDownloadClientResolver::new(Arc::new(MockDownloadClient::new()));
+        Self::start_with(Arc::new(clients), debrid).await
+    }
+
+    pub async fn start_with(
+        download_clients: Arc<dyn DownloadClientResolver>,
+        debrid: Arc<dyn DebridProviderResolver>,
+    ) -> Self {
         let indexer = Arc::new(MockIndexer::new());
         let options = TestServerOptions {
-            download_clients: Arc::new(MockDownloadClientResolver::new(Arc::new(
-                MockDownloadClient::new(),
-            ))),
+            download_clients,
             indexers: Arc::new(MockIndexerResolver::new(indexer.clone())),
         };
         let server = TestServer::start_inner(options, debrid).await;

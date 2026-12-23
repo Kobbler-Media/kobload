@@ -143,6 +143,10 @@ async fn test_download_grab_reuses_a_torrent_a_stream_already_added() {
         pool: &f.server.pool,
         http_client: &f.server.app_state.http_client,
         debrid_providers: resolver.as_ref(),
+        download_clients: f.server.app_state.download_clients.as_ref(),
+        indexers: f.server.app_state.indexers.as_ref(),
+        download_events: &f.server.app_state.download_events,
+        public_base_url: &f.server.app_state.public_base_url,
     };
     let request = StreamResolveRequest {
         runtime_minutes: None,

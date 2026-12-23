@@ -211,7 +211,10 @@ pub async fn stream_search(
         .await
         .map_err(|e| StreamSearchError::Database(e.to_string()))?;
 
-    if debrid_sources.is_empty() {
+    let swarm_provider = providers
+        .iter()
+        .find(|p| DebridProviderType::parse(&p.provider_type) == Some(DebridProviderType::Torrent));
+    if debrid_sources.is_empty() && swarm_provider.is_none() {
         return Ok(StreamSearchResponse {
             options: Vec::new(),
             errors: vec![
@@ -236,21 +239,12 @@ pub async fn stream_search(
         .collect();
     let default_provider = torrent_provider.unwrap_or(&providers[0]);
 
-    let swarm_provider = providers
-        .iter()
-        .find(|p| DebridProviderType::parse(&p.provider_type) == Some(DebridProviderType::Torrent));
-    let mut swarm = match (swarm_provider, ctx.debrid_providers.torrent_engine()) {
-        (Some(provider), Some(engine)) => {
-            SwarmListing::open(
-                ctx.pool,
-                provider.id,
-                engine,
-                &debrid_sources,
-                ctx.definitions,
-            )
-            .await
+    let mut swarm = match swarm_provider {
+        Some(provider) => {
+            let engine = ctx.debrid_providers.torrent_engine();
+            SwarmListing::open(ctx.pool, provider.id, engine, ctx.definitions).await
         }
-        _ => None,
+        None => None,
     };
 
     // A resolve has to list the account before adding (RD does not dedup), and the
@@ -891,6 +885,9 @@ pub async fn stream_search(
 
     for result in &candidates {
         if result.release.protocol == "torrent" {
+            if let Some(swarm) = &mut swarm {
+                swarm.offer_on_transmission(result);
+            }
             if let Some(hash) = find_info_hash_for_result(result)
                 .filter(|_| torrent_provider.is_some() || swarm.is_some())
             {

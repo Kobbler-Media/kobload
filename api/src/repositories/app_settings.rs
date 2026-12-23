@@ -59,6 +59,21 @@ where
     Ok(())
 }
 
+pub async fn set_if_absent<'e, E>(exec: E, key: &str, value: &serde_json::Value) -> Result<()>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    sqlx::query!(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, NOW())
+         ON CONFLICT (key) DO NOTHING",
+        key,
+        value,
+    )
+    .execute(exec)
+    .await?;
+    Ok(())
+}
+
 /// A setting that must not quietly fall back to its default: an unreadable one is an error.
 pub async fn get_as<'e, E, T>(exec: E, key: &str) -> Result<T>
 where
@@ -93,6 +108,7 @@ pub mod keys {
     pub const MIN_VIDEO_MINUTES: &str = "min_video_minutes";
     pub const VPN: &str = "vpn";
     pub const TORRENTS: &str = "torrents";
+    pub const TRANSMISSION_STREAM_SECRET: &str = "transmission_stream_secret";
 }
 
 /// Protocol defaults stored in app_settings.

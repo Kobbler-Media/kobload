@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM torrent_listings\n         WHERE updated_at < NOW() - INTERVAL '30 days' AND download_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1b94a0fa5e7ef42d362f1a919abe3373a4a0df42293584aa136c6752337ee4af"
+}

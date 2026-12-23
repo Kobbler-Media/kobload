@@ -88,6 +88,10 @@ impl Fixture {
             pool: &self.server.pool,
             http_client: &self.server.app_state.http_client,
             debrid_providers: self.resolver.as_ref(),
+            download_clients: self.server.app_state.download_clients.as_ref(),
+            indexers: self.server.app_state.indexers.as_ref(),
+            download_events: &self.server.app_state.download_events,
+            public_base_url: &self.server.app_state.public_base_url,
         };
         stream_resolve(
             &ctx,

@@ -1,6 +1,7 @@
 //! Stream resolve service — converts a stream option into a direct playable URL.
 
 use sqlx::PgPool;
+use tokio::sync::broadcast;
 use tracing::{debug, info};
 use uuid::Uuid;
 
@@ -16,8 +17,11 @@ use super::flight::{self, Acquired, FlightContext, Job, REFUSED_MESSAGE};
 use super::length_check::{self, Served};
 use super::service::StreamSearchError;
 use super::warm_cache::{self, WarmCacheEntry, WarmCacheKey};
+use crate::download_clients::DownloadClientResolver;
+use crate::indexers::IndexerResolver;
 use crate::repositories::stream_attempts::Change;
 use crate::repositories::usenet_releases::{self, UsenetRelease};
+use crate::types::DownloadStreamEvent;
 use crate::usenet::outputs::Target;
 use crate::video_length::Expected;
 
@@ -35,6 +39,10 @@ pub struct StreamResolveContext<'a> {
     pub pool: &'a PgPool,
     pub http_client: &'a reqwest::Client,
     pub debrid_providers: &'a dyn DebridProviderResolver,
+    pub download_clients: &'a dyn DownloadClientResolver,
+    pub indexers: &'a dyn IndexerResolver,
+    pub download_events: &'a broadcast::Sender<DownloadStreamEvent>,
+    pub public_base_url: &'a str,
 }
 
 /// Debrid provider config from DB.

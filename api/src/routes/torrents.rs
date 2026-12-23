@@ -6,7 +6,7 @@ use axum::{Json, Router};
 
 use crate::auth::require_auth;
 use crate::state::AppState;
-use crate::torrents::{self, TorrentSettings};
+use crate::torrents::{self, StreamWith, TorrentSettings};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -72,6 +72,12 @@ async fn update(
     }
     if let Err(error) = settings.save(&state.pool).await {
         tracing::warn!(%error, "Failed to save torrent settings");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    if settings.stream_with != StreamWith::Engine
+        && let Err(error) = crate::startup::ensure_torrent_provider(&state.pool).await
+    {
+        tracing::warn!(%error, "Failed to list torrents as a stream provider");
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     if let Some(engine) = state.debrid_providers.torrent_engine() {

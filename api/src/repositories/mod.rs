@@ -29,6 +29,7 @@ pub mod stream_play_speeds;
 pub mod stream_plays;
 pub mod stream_searches;
 pub mod stream_torrents;
+pub mod torrent_listings;
 pub mod trash_filters;
 pub mod usenet_releases;
 pub mod usenet_servers;

@@ -21,6 +21,7 @@ mod swarm_listing;
 mod swarm_resolve;
 mod swarm_warm;
 mod trait_risk;
+pub mod transmission_resolve;
 mod usenet_failure;
 mod usenet_files;
 mod usenet_flight;

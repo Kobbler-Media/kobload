@@ -10,9 +10,11 @@ use super::attempt_log::{AttemptLog, Origin, Started, Step};
 use super::length_check::{self, Served};
 use super::resolve::{StreamResolveContext, expected, lane, target};
 use super::service::StreamSearchError;
+use super::transmission_resolve;
 use super::warm_cache::{UnavailableReason, record_availability};
 use crate::engine_settings::STREAM_TTL;
 use crate::repositories::stream_attempts::Change;
+use crate::repositories::torrent_listings::KEY_PREFIX;
 use crate::torrents::{TorrentEngine, TorrentEngineError};
 use crate::usenet::outputs;
 use nats_jobs::types::{StreamResolveRequest, StreamResolveResponse};
@@ -79,10 +81,6 @@ pub async fn resolve(
     request: &StreamResolveRequest,
 ) -> Result<StreamResolveResponse, StreamSearchError> {
     let failed = |message: &str| StreamSearchError::DebridError(message.to_string());
-    let engine = ctx
-        .debrid_providers
-        .torrent_engine()
-        .ok_or_else(|| failed("The torrent engine is not configured"))?;
     let info_hash = request
         .release_key
         .as_deref()
@@ -104,7 +102,14 @@ pub async fn resolve(
         },
     )
     .await;
-    match serve(ctx, &engine, &info_hash, request).await {
+    let served = if info_hash.starts_with(KEY_PREFIX) {
+        transmission_resolve::serve(ctx, &info_hash, request).await
+    } else if let Some(engine) = ctx.debrid_providers.torrent_engine() {
+        serve(ctx, &engine, &info_hash, request).await
+    } else {
+        Err("The torrent engine is not configured".to_string())
+    };
+    match served {
         Ok(response) => {
             log.record(
                 Step::Ready,

@@ -99,6 +99,7 @@ mod stream_searches_test;
 mod stream_trait_learning_test;
 mod submit_dedup_test;
 mod swarm_stream_test;
+mod transmission_stream_test;
 mod tv_disambiguation_test;
 mod tv_search_targets_test;
 mod upgrade_dedup_test;

@@ -49,6 +49,7 @@ tokio-util = { version = "0.7.20", features = ["io"] }
 argon2 = "0.6.0"
 rand = "0.10.5"
 base64 = "0.23.1"
+bytes = "1.12.2"
 sha2 = "0.11.3"
 const-hex = "1.20.0"
 subtle = "2.6.1"
@@ -95,6 +96,7 @@ lz-str = "0.2.1"
 
 # Cardigann YAML indexer engine
 cardigann = { path = "../cardigann" }
+engine-kit = { path = "../engine-kit" }
 torrent-proto = { path = "../torrent-proto" }
 usenet-proto = { path = "../usenet-proto" }
 # NNTP login test for usenet servers.

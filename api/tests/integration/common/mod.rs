@@ -16,6 +16,7 @@ pub mod server;
 pub mod sport;
 pub mod stream_fixtures;
 pub mod torrents;
+pub mod transmission;
 pub mod tv_watch;
 pub mod usenet;
 pub mod usenet_jobs;

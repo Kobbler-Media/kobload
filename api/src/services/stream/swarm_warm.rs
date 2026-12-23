@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use torrent_proto::Purpose;
 use tracing::{debug, info};
 
-use super::swarm_listing::is_swarm;
+use super::swarm_listing::is_on_engine;
 use super::swarm_resolve::open;
 use super::warm_cache::record_availability;
 use crate::torrents::TorrentEngine;
@@ -33,7 +33,7 @@ pub async fn warm(
     let picks = options
         .iter()
         .take(AMONG_FIRST)
-        .filter(|o| is_swarm(o) && o.group != Some(StreamGroup::Failed))
+        .filter(|o| is_on_engine(o) && o.group != Some(StreamGroup::Failed))
         .take(AT_ONCE);
     join_all(picks.map(|option| warm_one(pool, http, &engine, option))).await;
 }

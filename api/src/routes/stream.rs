@@ -85,6 +85,10 @@ async fn stream_resolve_handler(
         pool: &state.pool,
         http_client: &state.http_client,
         debrid_providers: state.debrid_providers.as_ref(),
+        download_clients: state.download_clients.as_ref(),
+        indexers: state.indexers.as_ref(),
+        download_events: &state.download_events,
+        public_base_url: &state.public_base_url,
     };
 
     let response = stream_resolve(&ctx, &request)
