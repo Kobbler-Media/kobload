@@ -37,7 +37,8 @@
     { value: 'alldebrid', label: 'AllDebrid' },
     { value: 'premiumize', label: 'Premiumize' },
     { value: 'torbox', label: 'TorBox' },
-    { value: 'usenet', label: 'Usenet (own engine)' }
+    { value: 'usenet', label: 'Usenet (own engine)' },
+    { value: 'torrent', label: 'Torrents (own engine)' }
   ];
 
   const providerDisplayNames: Record<string, string> = {
@@ -45,7 +46,8 @@
     alldebrid: 'AllDebrid',
     premiumize: 'Premiumize',
     torbox: 'TorBox',
-    usenet: 'Usenet (own engine)'
+    usenet: 'Usenet (own engine)',
+    torrent: 'Torrents (own engine)'
   };
 
   const refresh = async () => {

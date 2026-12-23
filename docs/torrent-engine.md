@@ -1,9 +1,9 @@
-# Torrent streaming
+# Torrents
 
-Kobload can play a torrent without a debrid service. What plays it depends on the torrent:
+Kobload can play a torrent, or download it, without a debrid service. What does that depends on the torrent:
 
-- **Public torrents** play on the built-in engine, `kobload-torrent`. It finds peers, fetches the pieces the player asks for first, then downloads the rest. Everything it sends goes through a WireGuard tunnel inside the engine.
-- **Private torrents** play on your Transmission. Private trackers approve clients by name, and the built-in engine is not one they know, so it refuses private torrents outright and never pretends to be another client.
+- **Public torrents** use the built-in engine, `kobload-torrent`. It finds peers, fetches the pieces the player asks for first, then downloads the rest. Everything it sends goes through a WireGuard tunnel inside the engine.
+- **Private torrents** use your Transmission. Private trackers approve clients by name, and the built-in engine is not one they know, so it refuses private torrents outright and never pretends to be another client.
 
 Search results show both beside debrid and usenet, under one provider called "Torrents". Cached debrid copies rank first; public torrents are ranked by how many people the trackers say are sharing them right now.
 
@@ -27,7 +27,7 @@ The API refuses to start with only some of these set. Torrents are stored under 
 
 ### 2. The VPN
 
-In Settings, How we download, VPN, paste a WireGuard file from your provider. Until there is one, and whenever the tunnel drops, the engine sends nothing at all.
+In Settings, under VPN (Torrents and VPN in the classic UI), paste a WireGuard file from your provider. Until there is one, and whenever the tunnel drops, the engine sends nothing at all.
 
 The nearest location is usually the fastest. The tunnel lives inside the engine, so it needs no extra container permissions and leaves the rest of the server's traffic alone. Two switches send more through it, both off by default:
 
@@ -46,7 +46,7 @@ Streaming needs Transmission 4.1 or later as a download app, and its download fo
 
 ## What plays what
 
-Settings, How we download, Torrent streaming, "Play torrents with":
+Settings, Torrents, "Play torrents with":
 
 | Choice | Public torrents | Private torrents |
 |---|---|---|
@@ -54,7 +54,22 @@ Settings, How we download, Torrent streaming, "Play torrents with":
 | Built-in engine only | Engine | Not offered |
 | Always Transmission | Transmission, on its own connection | Transmission |
 
-Kobload only treats a torrent as public or private when its source says so: a site definition's type, or a built-in handler such as MyAnonamouse. Torznab feeds (Prowlarr, Jackett) don't say, so their torrents are not offered here; debrid can still play them.
+Kobload only treats a torrent as public or private when its source says so: a site definition's type, or a built-in handler such as MyAnonamouse. Torznab feeds (Prowlarr, Jackett) don't say, so their torrents are not offered here and download on Transmission; debrid can still play them.
+
+## Downloads
+
+Once a VPN is added, ordinary downloads from public sites use the engine too. It appears among the download apps as "Torrent engine", and kobload picks it by itself; there is no default to set.
+
+- Which protocol goes first, and how long the other one waits, is decided before a client is picked. With usenet first and a delay, the engine only gets what usenet didn't have by then.
+- A debrid download client, if you have one, still takes the releases of sites that are set to use it.
+- A private torrent never stays on the engine. If one turns up on a site that calls itself public, it goes to Transmission instead.
+- While the VPN is down, or nobody shares the torrent yet, the download waits and is tried again. It never goes out on the server's own connection.
+- A download that gets nothing new for six hours fails, and kobload looks for another release.
+- Once imported, a torrent seeds until its ratio or time is reached, and is then deleted.
+
+To keep downloads on Transmission, set "Use the built-in engine for" to "Streaming only", or turn the "Torrent engine" app off.
+
+Sites have a setting of their own: one marked "Streaming only" is never searched for downloads. Public sites added in one go start that way, so set those you also want to download from to "Both".
 
 ## Private torrents
 
@@ -72,7 +87,7 @@ The engine shares while it plays, then keeps seeding until the ratio or time in 
 
 ## Limits
 
-The engine speaks plain BitTorrent over TCP. It has no uTP and no protocol encryption, so peers that insist on either are out of reach.
+The engine reaches peers over TCP and uTP, encrypted if they insist on it. Peers can only connect to it if the VPN forwards a port, and then only over TCP.
 
 ## How it reaches the engine
 

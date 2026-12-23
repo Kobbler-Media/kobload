@@ -512,6 +512,9 @@ import type {
   QualityProfile,
   MediaWant,
   PaginatedResponse,
+  TorrentSettings,
+  Vpn,
+  VpnInput,
   UsenetServer,
   UsenetServerInput,
   UsenetStatusResponse,
@@ -873,6 +876,31 @@ export async function testUsenetServer(
 
 export async function testUsenetServerById(id: string): Promise<UsenetTestResult> {
   return request(`/api/v1/admin/usenet/servers/${id}/test`, { method: 'POST' });
+}
+
+// Torrent engine and VPN
+
+export async function getTorrentSettings(): Promise<TorrentSettings> {
+  return request('/api/v1/admin/torrents/settings');
+}
+
+export async function saveTorrentSettings(settings: TorrentSettings): Promise<TorrentSettings> {
+  return request('/api/v1/admin/torrents/settings', {
+    method: 'PUT',
+    body: JSON.stringify(settings)
+  });
+}
+
+export async function getVpn(): Promise<Vpn> {
+  return request('/api/v1/admin/vpn');
+}
+
+export async function saveVpn(vpn: VpnInput): Promise<Vpn> {
+  return request('/api/v1/admin/vpn', { method: 'PUT', body: JSON.stringify(vpn) });
+}
+
+export async function testVpn(): Promise<TestConnectionResult> {
+  return request('/api/v1/admin/vpn/test', { method: 'POST' });
 }
 
 // Debrid - Public Tracker Setup

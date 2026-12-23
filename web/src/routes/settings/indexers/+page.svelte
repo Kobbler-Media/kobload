@@ -328,8 +328,10 @@
           {/if}
           {#if source.debrid_mode !== 'never'}
             <div>
-              <span class="label">Debrid</span>
-              <span>{source.debrid_mode === 'always' ? 'Debrid only' : 'Both'}</span>
+              <span class="label">Streaming</span>
+              <span>
+                {source.debrid_mode === 'always' ? 'Streaming only' : 'Streaming and downloads'}
+              </span>
             </div>
           {/if}
           {#if source.caps_fetched_at}

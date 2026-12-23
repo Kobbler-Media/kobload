@@ -4,6 +4,8 @@ export type StreamWith = 'engine' | 'transmission_for_private' | 'transmission';
 
 export type TorrentSettings = {
 	stream_with: StreamWith;
+	/** Downloads from public sites go to Transmission instead of the built-in engine. */
+	streaming_only: boolean;
 	download_limit_bps: number | null;
 	upload_limit_bps: number | null;
 	seed_ratio: number | null;

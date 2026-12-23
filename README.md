@@ -16,7 +16,7 @@ do with what it retrieves, is your responsibility under the laws that apply to y
 - **Pluggable indexers** — Prowlarr, direct Newznab/Torznab, MyAnonaMouse, TorrentDay, and Cardigann YAML definitions (auto-downloaded from Prowlarr's definition repo)
 - **Pluggable download clients** — Transmission (torrents), SABnzbd (usenet), and debrid providers (Real-Debrid, AllDebrid, Premiumize, TorBox)
 - **Built-in usenet engine** (optional) — streams usenet releases on demand and downloads NZBs with PAR2 repair and unpacking, over one connection pool with provider priority tiers; see [docs/usenet-engine.md](docs/usenet-engine.md)
-- **Built-in torrent engine** (optional) — streams public torrents through a WireGuard tunnel of its own while they download; private ones play on your Transmission; see [docs/torrent-engine.md](docs/torrent-engine.md)
+- **Built-in torrent engine** (optional) — plays and downloads public torrents through a WireGuard tunnel of its own; private ones stay on your Transmission; see [docs/torrent-engine.md](docs/torrent-engine.md)
 - **Release interpretation** — parses release names and file paths into structured metadata for TV, movies, books, audiobooks, music, games, software and sports
 - **Quality profiles** — resolution, codec, source, audio and language preferences with scoring and upgrade rules
 - **Watch patterns** — standing searches that fire when a matching release appears
@@ -99,7 +99,7 @@ Neither side is required: Kobload runs standalone and its API is generic.
 
 The optional usenet engine (compose profile `usenet`) adds usenet streaming for Kobbler and can replace SABnzbd for downloads. Setup, server tiers and connection caps are in [docs/usenet-engine.md](docs/usenet-engine.md).
 
-The optional torrent engine (compose profile `torrent`) plays torrents without a debrid service, and needs a WireGuard VPN. Setup and what happens to private torrents are in [docs/torrent-engine.md](docs/torrent-engine.md).
+The optional torrent engine (compose profile `torrent`) plays and downloads public torrents without a debrid service, and needs a WireGuard VPN. Setup and what happens to private torrents are in [docs/torrent-engine.md](docs/torrent-engine.md).
 
 ## Configuration
 

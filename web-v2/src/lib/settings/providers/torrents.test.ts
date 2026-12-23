@@ -4,6 +4,7 @@ import { torrentDraft, torrentPayload, vpnPill } from './torrents.js';
 
 const settings: TorrentSettings = {
 	stream_with: 'transmission_for_private',
+	streaming_only: true,
 	download_limit_bps: 12_500_000,
 	upload_limit_bps: null,
 	seed_ratio: 1.5,

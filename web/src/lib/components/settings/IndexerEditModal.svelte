@@ -107,7 +107,7 @@
 
   const debridModeItems: SearchSelectItem[] = [
     { value: 'never', label: 'Never' },
-    { value: 'always', label: 'Debrid only' },
+    { value: 'always', label: 'Streaming only' },
     { value: 'both', label: 'Both' }
   ];
 
@@ -516,7 +516,7 @@
           <span class="hint">Full = RSS + interactive + backlog</span>
         </label>
         <label>
-          Debrid mode
+          Streaming
           <SearchSelect
             id="debrid-mode"
             items={debridModeItems}
@@ -526,7 +526,7 @@
             }}
             placeholder="Never"
           />
-          <span class="hint">Debrid only = stream search only</span>
+          <span class="hint">Streaming only = never searched for downloads</span>
         </label>
         <label>
           Daily API limit

@@ -35,8 +35,10 @@
     if (!info) return null;
     return {
       name: info.name,
-      is_default: !existingClients.some((c) => c.protocol === info.protocol && c.is_default),
-      delete_after_import: info.protocol === 'usenet'
+      is_default:
+        typeId !== 'torrent' &&
+        !existingClients.some((c) => c.protocol === info.protocol && c.is_default),
+      delete_after_import: info.protocol === 'usenet' || typeId === 'torrent'
     };
   };
 
@@ -77,6 +79,9 @@
 
   const selectedType = $derived(clientTypes.find((t) => t.id === form.client_type));
 
+  // It takes public torrents by itself, and deletes them once they have seeded.
+  const torrentEngine = $derived(form.client_type === 'torrent');
+
   const missingFields = $derived(
     (selectedType?.fields ?? []).filter((f) => {
       const value = form[f.name as keyof typeof form];
@@ -92,9 +97,7 @@
     if (!form.name || allTypeNames.includes(form.name)) {
       form.name = seed.name;
     }
-    if (seed.is_default) {
-      form.is_default = true;
-    }
+    form.is_default = seed.is_default || (form.is_default && form.client_type !== 'torrent');
   });
 
   // Only a change of type resets it, so an untick survives edits to other fields.
@@ -231,14 +234,16 @@
     </div>
 
     <div class="checkbox-row">
-      <label class="checkbox">
-        <input type="checkbox" bind:checked={form.is_default} />
-        Default
-      </label>
-      <label class="checkbox">
-        <input type="checkbox" bind:checked={form.delete_after_import} />
-        Delete after import
-      </label>
+      {#if !torrentEngine}
+        <label class="checkbox">
+          <input type="checkbox" bind:checked={form.is_default} />
+          Default
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" bind:checked={form.delete_after_import} />
+          Delete after import
+        </label>
+      {/if}
       <label class="checkbox">
         <input type="checkbox" bind:checked={form.enabled} />
         Enabled

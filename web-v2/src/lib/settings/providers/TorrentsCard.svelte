@@ -17,10 +17,10 @@
 		saving = true;
 		try {
 			d = torrentDraft(await saveTorrentSettings(torrentPayload(d)));
-			toasts.show('Saved torrent streaming');
+			toasts.show('Saved torrents');
 			await refreshAll();
 		} catch (e) {
-			toasts.error("Couldn't save torrent streaming", e);
+			toasts.error("Couldn't save torrents", e);
 		} finally {
 			saving = false;
 		}
@@ -29,14 +29,28 @@
 
 <SectionCard
 	id="torrents"
-	title="Torrent streaming"
-	help="Plays torrents straight from the people sharing them, without a debrid service."
+	title="Torrents"
+	help="Plays and downloads torrents straight from the people sharing them, without a debrid service."
 >
 	<SettingRow label="Play torrents with" help={choice?.help} forId="{id}-with">
 		<select id="{id}-with" class="select" bind:value={d.stream_with}>
 			{#each STREAM_WITH as s (s.value)}<option value={s.value}>{s.label}</option>{/each}
 		</select>
 	</SettingRow>
+	{#if d.stream_with !== 'transmission'}
+		<SettingRow
+			label="Use the built-in engine for"
+			help={d.streaming_only
+				? 'Downloads from public sites go to Transmission.'
+				: 'Downloads from public sites use the engine and the VPN too. Usenet still goes first if you set it to.'}
+			forId="{id}-for"
+		>
+			<select id="{id}-for" class="select" bind:value={d.streaming_only}>
+				<option value={false}>Streaming and downloads</option>
+				<option value={true}>Streaming only</option>
+			</select>
+		</SettingRow>
+	{/if}
 	<SettingRow
 		label="Fastest download"
 		help="MB a second for the built-in engine. Empty is no limit."

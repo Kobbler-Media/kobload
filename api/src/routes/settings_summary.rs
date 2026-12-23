@@ -192,6 +192,7 @@ async fn downloaders(state: &AppState, now: OffsetDateTime) -> Result<Vec<Row>, 
             "sabnzbd" => "SABnzbd",
             "transmission" => "Transmission",
             "usenet" => "Built-in usenet engine",
+            "torrent" => "Built-in torrent engine",
             "debrid" => "Debrid",
             other => other,
         };

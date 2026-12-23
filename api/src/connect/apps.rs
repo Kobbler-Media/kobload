@@ -15,6 +15,7 @@ fn label(client_type: &str) -> &str {
         "sabnzbd" => "SABnzbd",
         "transmission" => "Transmission",
         "usenet" => "the usenet engine",
+        "torrent" => "the torrent engine",
         other => other,
     }
 }

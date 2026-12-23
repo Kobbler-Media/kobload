@@ -216,7 +216,7 @@ pub async fn stream_search(
         return Ok(StreamSearchResponse {
             options: Vec::new(),
             errors: vec![
-                "No indexers enabled for debrid streaming. Set debrid_mode to 'Always' or 'Both' on at least one indexer in Settings \u{2192} Indexer Sources.".to_string(),
+                "No indexer is used for streaming. Set Streaming to 'Streaming only' or 'Both' on at least one in Settings \u{2192} Indexers.".to_string(),
             ],
         });
     }

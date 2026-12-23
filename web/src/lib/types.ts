@@ -725,6 +725,37 @@ export type ReviewItem = {
 
 export type IpPreference = 'any' | 'v4' | 'v6';
 
+export type StreamWith = 'engine' | 'transmission_for_private' | 'transmission';
+
+export interface TorrentSettings {
+  stream_with: StreamWith;
+  streaming_only: boolean;
+  download_limit_bps: number | null;
+  upload_limit_bps: number | null;
+  seed_ratio: number | null;
+  seed_minutes: number | null;
+  keep_days: number;
+  trackers: string[];
+}
+
+export interface Vpn {
+  configured: boolean;
+  endpoint: string | null;
+  listen_port: number | null;
+  indexers: boolean;
+  debrid: boolean;
+  engine: 'not_configured' | 'unavailable' | 'available';
+  status?: { configured: boolean; connected: boolean; reason?: string | null };
+}
+
+export interface VpnInput {
+  /** Left out keeps the saved file, null removes it. */
+  wireguard?: string | null;
+  listen_port: number | null;
+  indexers: boolean;
+  debrid: boolean;
+}
+
 export type UsenetServer = {
   id: string;
   name: string;

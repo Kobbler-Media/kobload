@@ -28,6 +28,13 @@
 
   const formId = 'debrid-provider-edit-form';
 
+  const OWN_ENGINES: Record<string, string> = {
+    usenet:
+      'Streams from your own usenet servers through the kobload usenet engine. Configure servers under Settings → Usenet Servers.',
+    torrent:
+      'Streams torrents from the people sharing them. Configure it under Settings → Torrents and VPN.'
+  };
+
   // A new provider is named after the picked service until the user renames it.
   // Seeded into the initial value too, so an untouched Add dialog stays pristine.
   let form = $state(
@@ -46,7 +53,7 @@
   let testResult = $state<DebridTestResult | null>(null);
   let showApiKey = $state(false);
 
-  const needsApiKey = $derived(form.provider_type !== 'usenet');
+  const needsApiKey = $derived(!OWN_ENGINES[form.provider_type]);
   // The server never sends a saved key back, so a blank key on an existing provider keeps it.
   const keepsSavedKey = $derived(!!provider && !form.api_key.trim());
 
@@ -221,8 +228,7 @@
 
     {#if !needsApiKey}
       <p class="hint">
-        Streams from your own usenet servers through the kobload usenet engine. Configure servers
-        under Settings → Usenet Servers.
+        {OWN_ENGINES[form.provider_type]}
       </p>
     {/if}
 

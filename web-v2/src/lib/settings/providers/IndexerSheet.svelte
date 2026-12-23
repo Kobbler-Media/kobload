@@ -442,10 +442,10 @@
 					<Segmented options={SEARCH_MODES} bind:value={d.search_mode} label="Search mode" />
 				</Field>
 				<Field
-					label="Debrid streaming"
-					help="Only for streams: used just to find torrents a debrid service can play straight away."
+					label="Streaming"
+					help="Streaming only: used to find something to play, and never for downloads."
 				>
-					<Segmented options={DEBRID_MODES} bind:value={d.debrid_mode} label="Debrid streaming" />
+					<Segmented options={DEBRID_MODES} bind:value={d.debrid_mode} label="Streaming" />
 				</Field>
 				<Field
 					label="Categories it searches"

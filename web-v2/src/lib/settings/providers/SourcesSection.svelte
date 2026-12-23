@@ -58,8 +58,8 @@
 		},
 		{
 			id: 'streaming',
-			title: 'Only for streaming',
-			help: 'Used just to find torrents a debrid service can play straight away.',
+			title: 'Streaming only',
+			help: 'Used to find something to play, and never for downloads.',
 			items: shown.filter(
 				(x) =>
 					x.handler_type !== 'prowlarr' &&

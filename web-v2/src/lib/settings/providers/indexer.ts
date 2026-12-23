@@ -27,7 +27,7 @@ export const SEARCH_MODES: { value: SearchMode; label: string }[] = [
 
 export const DEBRID_MODES: { value: DebridMode; label: string }[] = [
 	{ value: 'never', label: 'Never' },
-	{ value: 'always', label: 'Only for streams' },
+	{ value: 'always', label: 'Streaming only' },
 	{ value: 'both', label: 'Both' }
 ];
 
@@ -234,7 +234,7 @@ export function indexerSub(
 	const parts = [indexerKind(src.handler_type)];
 	const kinds = src.media_type_ids.map((id) => mediaTypeNames[id]).filter(Boolean);
 	if (kinds.length) parts.push(`searches ${kinds.join(', ').toLowerCase()}`);
-	if (src.debrid_mode === 'always') parts.push('only used to stream through debrid');
+	if (src.debrid_mode === 'always') parts.push('streaming only');
 	if (!src.enabled && src.last_check_at)
 		parts.push(`turned off, last checked ${new Date(src.last_check_at).toLocaleDateString()}`);
 	return parts.join(' · ');

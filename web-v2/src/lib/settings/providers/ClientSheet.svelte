@@ -19,6 +19,7 @@
 	import ChecksPanel from './ChecksPanel.svelte';
 	import { testTicks } from './checks.js';
 	import {
+		TORRENT_ENGINE,
 		clientDraft,
 		clientPayload,
 		clientProblem,
@@ -198,22 +199,24 @@
 				{/each}
 			</FieldGrid>
 			<div>
-				<SettingRow
-					label="Default for {type?.protocol ?? 'its kind'}"
-					help="New downloads of this kind go here unless something says otherwise."
-				>
-					<Switch checked={d.is_default} label="Default" onchange={(v) => (d.is_default = v)} />
-				</SettingRow>
-				<SettingRow
-					label="Remove once Kobbler has it"
-					help="Deletes the download from the app after Kobbler imports it. On by default for usenet."
-				>
-					<Switch
-						checked={d.delete_after_import}
+				{#if d.client_type !== TORRENT_ENGINE}
+					<SettingRow
+						label="Default for {type?.protocol ?? 'its kind'}"
+						help="New downloads of this kind go here unless something says otherwise."
+					>
+						<Switch checked={d.is_default} label="Default" onchange={(v) => (d.is_default = v)} />
+					</SettingRow>
+					<SettingRow
 						label="Remove once Kobbler has it"
-						onchange={(v) => (d.delete_after_import = v)}
-					/>
-				</SettingRow>
+						help="Deletes the download from the app after Kobbler imports it. On by default for usenet."
+					>
+						<Switch
+							checked={d.delete_after_import}
+							label="Remove once Kobbler has it"
+							onchange={(v) => (d.delete_after_import = v)}
+						/>
+					</SettingRow>
+				{/if}
 				<SettingRow label="Use this app" help="Turned off, nothing new is sent to it.">
 					<Switch checked={d.enabled} label="Use this app" onchange={(v) => (d.enabled = v)} />
 				</SettingRow>

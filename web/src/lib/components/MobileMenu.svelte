@@ -23,6 +23,15 @@
     definitions: ['cardigann', 'yaml', 'indexer definitions'],
     clients: ['transmission', 'sabnzbd', 'downloader'],
     'usenet servers': ['usenet', 'nntp', 'newsgroup', 'provider', 'backbone', 'engine'],
+    'torrents and vpn': [
+      'torrent',
+      'vpn',
+      'wireguard',
+      'engine',
+      'streaming',
+      'seeding',
+      'trackers'
+    ],
     protocol: ['usenet', 'torrent', 'priority', 'delay', 'fallback'],
     'media types': ['types', 'categories', 'routing'],
     'quality profiles': ['quality', 'resolution', 'format'],
@@ -142,6 +151,11 @@
       href: '/settings/usenet',
       label: 'Usenet Servers',
       icon: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z'
+    },
+    {
+      href: '/settings/torrents',
+      label: 'Torrents and VPN',
+      icon: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 15l-4-4 1.41-1.41L11 13.17l5.59-5.59L18 9l-7 7z'
     },
     {
       href: '/settings/indexers',

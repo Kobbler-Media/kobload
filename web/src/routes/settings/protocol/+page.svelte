@@ -16,8 +16,8 @@
   let saving = $state(false);
 
   const PROTOCOL_OPTIONS: MultiSearchSelectItem[] = [
-    { value: 'usenet', label: 'Usenet', description: 'NZB downloads via SABnzbd' },
-    { value: 'torrent', label: 'Torrent', description: 'Torrent downloads via Transmission' }
+    { value: 'usenet', label: 'Usenet', description: 'NZB downloads' },
+    { value: 'torrent', label: 'Torrent', description: 'Torrent downloads' }
   ];
 
   const refresh = async () => {

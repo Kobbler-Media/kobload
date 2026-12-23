@@ -22,14 +22,20 @@ const FIELD_KEYS = [
 	'seed_time_minutes'
 ] as const;
 
+/** The built-in torrent engine takes public torrents by itself and deletes them once they have
+ *  seeded, so being the default or not means nothing to it. */
+export const TORRENT_ENGINE = 'torrent';
+
 /** A new app is named after its type, is the default when its protocol has none, and
  *  usenet apps delete after import. */
 export function typeDefaults(type: ClientType | undefined, existing: DownloadClient[]) {
 	if (!type) return null;
 	return {
 		name: type.name,
-		is_default: !existing.some((c) => c.protocol === type.protocol && c.is_default),
-		delete_after_import: type.protocol === 'usenet'
+		is_default:
+			type.id !== TORRENT_ENGINE &&
+			!existing.some((c) => c.protocol === type.protocol && c.is_default),
+		delete_after_import: type.protocol === 'usenet' || type.id === TORRENT_ENGINE
 	};
 }
 
@@ -85,7 +91,7 @@ export function switchType(
 		...d,
 		client_type: typeId,
 		name: untouched ? seed.name : d.name,
-		is_default: d.is_default || seed.is_default,
+		is_default: typeId !== TORRENT_ENGINE && (d.is_default || seed.is_default),
 		delete_after_import: seed.delete_after_import
 	};
 }
@@ -152,10 +158,11 @@ export function clientSub(c: DownloadClient, types: ClientType[]): string {
 				? 'Torrent app'
 				: 'Download app';
 	const parts = [kind];
-	if (c.client_type === 'usenet') parts.push('built in');
+	if (c.client_type === 'usenet' || c.client_type === TORRENT_ENGINE) parts.push('built in');
 	else if (c.base_url) parts.push(`at ${host(c.base_url)}`);
 	else if (type) parts.push(type.name);
-	if (c.delete_after_import) parts.push('removes files once Kobbler has them');
+	if (c.client_type === TORRENT_ENGINE) parts.push('public torrents, removed once seeded');
+	else if (c.delete_after_import) parts.push('removes files once Kobbler has them');
 	return parts.join(' · ');
 }
 
