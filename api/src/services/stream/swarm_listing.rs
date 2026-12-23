@@ -65,21 +65,26 @@ impl SwarmListing {
             .await
             .inspect_err(|error| warn!(%error, "Could not read torrent settings"))
             .ok()?;
-        let sources = watch::list_enabled_sources(pool)
-            .await
-            .inspect_err(|error| warn!(%error, "Could not read indexer sources"))
-            .ok()?;
         Some(Self {
             provider_id,
             http: http.clone(),
             engine: engine.filter(|_| settings.stream_with != StreamWith::Transmission),
             stream_with: settings.stream_with,
             indexers,
-            sources: sources.into_iter().map(|s| (s.id, s)).collect(),
+            sources: HashMap::new(),
             counts: None,
             listed: Vec::new(),
             on_transmission: Vec::new(),
         })
+    }
+
+    /// To be called once the search is over: a site's first answer may be what tells that it
+    /// is private.
+    pub async fn read_sources(&mut self, pool: &PgPool) {
+        match watch::list_indexer_sources(pool).await {
+            Ok(sources) => self.sources = sources.into_iter().map(|s| (s.id, s)).collect(),
+            Err(error) => warn!(%error, "Could not read indexer sources"),
+        }
     }
 
     /// Asks the trackers about these torrents while the search goes on.

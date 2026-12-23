@@ -241,6 +241,7 @@ impl IndexerHandler for MockIndexer {
         match source.handler_type.as_str() {
             "mam" | "torrentday" => Some(Access::Private),
             "cardigann" => Some(Access::Public),
+            "torznab" => kobload_api::indexers::newznab::NewznabIndexer.access(source),
             _ => None,
         }
     }

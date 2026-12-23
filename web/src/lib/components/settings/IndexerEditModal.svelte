@@ -48,6 +48,7 @@
       enabled: src?.enabled ?? true,
       base_url: (config.base_url as string) ?? '',
       api_key: (config.api_key as string) ?? '',
+      access: (config.access as string) ?? '',
       definition: (config.definition as string) ?? '',
       settings: (config.settings as Record<string, string>) ?? {},
       poll_interval_minutes: String(config.poll_interval_minutes ?? 15),
@@ -110,6 +111,15 @@
     { value: 'always', label: 'Streaming only' },
     { value: 'both', label: 'Both' }
   ];
+
+  const accessItems = $derived<SearchSelectItem[]>([
+    {
+      value: '',
+      label: source?.tracker_access === 'private' ? 'Automatic (private)' : 'Automatic (public)'
+    },
+    { value: 'public', label: 'Public' },
+    { value: 'private', label: 'Private' }
+  ]);
 
   const selectedDef = $derived(
     form.handler_type === 'cardigann' && form.definition
@@ -176,7 +186,8 @@
         return {
           base_url: form.base_url.trim(),
           api_key: form.api_key.trim() || undefined,
-          poll_interval_minutes: parseInt(form.poll_interval_minutes) || 15
+          poll_interval_minutes: parseInt(form.poll_interval_minutes) || 15,
+          ...(form.handler_type === 'torznab' && form.access ? { access: form.access } : {})
         };
       case 'cardigann':
         return {
@@ -311,6 +322,23 @@
             placeholder="API key"
             autocomplete="one-time-code"
           />
+        </label>
+      {/if}
+
+      {#if form.handler_type === 'torznab'}
+        <label>
+          Tracker
+          <SearchSelect
+            items={accessItems}
+            value={form.access}
+            onchange={(v) => {
+              form.access = v;
+            }}
+            placeholder={accessItems[0].label}
+          />
+          {@render fieldHelp(
+            'Private torrents only ever go to Transmission. Automatic goes by the feed, and public if it does not say.'
+          )}
         </label>
       {/if}
 

@@ -638,6 +638,11 @@ pub async fn stream_search(
                 source_filter,
                 indexer_search::TvScope::AsWanted,
                 None,
+                if usenet_search.is_some() {
+                    indexer_search::PATIENCE_BESIDE_USENET
+                } else {
+                    indexer_search::PATIENCE
+                },
             )
             .await
             .unwrap_or_else(|e| {
@@ -889,6 +894,9 @@ pub async fn stream_search(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
+    if let Some(swarm) = &mut swarm {
+        swarm.read_sources(ctx.pool).await;
+    }
     for result in &candidates {
         if result.release.protocol == "torrent" {
             if let Some(swarm) = &mut swarm {

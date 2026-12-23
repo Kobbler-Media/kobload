@@ -189,6 +189,7 @@ async fn search(
         Some(is_usenet_source),
         scope,
         Some(&on_source_answered),
+        indexer_search::PATIENCE,
     )
     .await
     .unwrap_or_else(|e| {

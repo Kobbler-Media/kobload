@@ -4,7 +4,8 @@ import type {
 	IndexerHandler,
 	IndexerInput,
 	IndexerSource,
-	SearchMode
+	SearchMode,
+	TrackerAccess
 } from '#lib/api/indexers.js';
 import type { Pill } from '#lib/api/types.js';
 
@@ -31,11 +32,24 @@ export const DEBRID_MODES: { value: DebridMode; label: string }[] = [
 	{ value: 'both', label: 'Both' }
 ];
 
+/** The first choice says what going by the feed comes to right now. */
+export function accessOptions(
+	said: TrackerAccess | null | undefined
+): { value: TrackerAccess | ''; label: string }[] {
+	return [
+		{ value: '', label: said === 'private' ? 'Automatic (private)' : 'Automatic (public)' },
+		{ value: 'public', label: 'Public' },
+		{ value: 'private', label: 'Private' }
+	];
+}
+
 export type IndexerDraft = {
 	name: string;
 	handler_type: string;
 	base_url: string;
 	api_key: string;
+	/** Empty goes by the feed. */
+	access: TrackerAccess | '';
 	definition: string;
 	settings: Record<string, string>;
 	poll_interval_minutes: number;
@@ -69,6 +83,7 @@ export function indexerDraft(
 		handler_type: handler,
 		base_url: s(cfg.base_url),
 		api_key: s(cfg.api_key),
+		access: cfg.access === 'public' || cfg.access === 'private' ? cfg.access : '',
 		definition: s(cfg.definition),
 		settings: { ...((cfg.settings as Record<string, string>) ?? {}) },
 		poll_interval_minutes: Number(cfg.poll_interval_minutes ?? 15) || 15,
@@ -139,7 +154,8 @@ export function handlerConfig(
 			return {
 				base_url: d.base_url.trim(),
 				api_key: d.api_key.trim() || undefined,
-				poll_interval_minutes: d.poll_interval_minutes || 15
+				poll_interval_minutes: d.poll_interval_minutes || 15,
+				...(d.handler_type === 'torznab' && d.access ? { access: d.access } : {})
 			};
 		case 'cardigann':
 			return {

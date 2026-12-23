@@ -1,4 +1,5 @@
 pub mod cardigann;
+mod feed_access;
 mod mam;
 pub mod newznab;
 mod prowlarr;

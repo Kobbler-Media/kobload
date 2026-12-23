@@ -54,7 +54,13 @@ Settings, Torrents, "Play torrents with":
 | Built-in engine only | Engine | Not offered |
 | Always Transmission | Transmission, on its own connection | Transmission |
 
-Kobload only treats a torrent as public or private when its source says so: a site definition's type, or a built-in handler such as MyAnonamouse. Torznab feeds (Prowlarr, Jackett) don't say, so their torrents are not offered here and download on Transmission; debrid can still play them.
+Kobload goes by the site a torrent came from:
+
+- A site definition says whether its site is public. MyAnonamouse and TorrentDay are private.
+- A Torznab site is what its "Tracker" setting says. On Automatic, kobload goes by the feed, as Prowlarr and Jackett mark each result public or private, and takes the site as public if the feed doesn't say. Semi-private counts as private, and so does a feed that mixes both.
+- Feeds synced from a connected Prowlarr use what Prowlarr says about each site. Results of searches made through that connection don't say, so those stay on Transmission.
+
+If a private torrent does turn up on a site taken as public, the engine sees the torrent's private flag and refuses it. For a site reached by magnet links that is only known after asking its tracker, so set such a site to Private yourself.
 
 ## Downloads
 

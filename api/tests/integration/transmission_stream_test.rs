@@ -292,13 +292,47 @@ async fn the_setting_and_the_tracker_decide_what_plays_a_torrent() {
         ("torrentday", "transmission_for_private", 1),
         ("torrentday", "transmission", 1),
         ("torrentday", "engine", 0),
-        ("torznab", "transmission_for_private", 0),
-        ("torznab", "transmission", 0),
+        ("torznab", "transmission_for_private", 1),
+        ("torznab", "transmission", 1),
+        ("private torznab", "transmission_for_private", 1),
+        ("private torznab", "engine", 0),
     ] {
-        let rig = Rig::start(handler_type, stream_with).await;
+        let private = handler_type.strip_prefix("private ");
+        let rig = Rig::start(private.unwrap_or(handler_type), stream_with).await;
+        sqlx::query("UPDATE indexer_sources SET tracker_access = $2 WHERE id = $1")
+            .bind(rig.tv.source.id)
+            .bind(private.map(|_| "private"))
+            .execute(&rig.tv.server.pool)
+            .await
+            .unwrap();
         rig.list(vec![rig.private_episode()]);
         let options = rig.options().await;
         assert_eq!(options.len(), offered, "{handler_type} {stream_with}");
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn streaming_only_sites_play_from_our_engine() {
+    for mode in ["both", "always"] {
+        let rig = Rig::start("torznab", "transmission_for_private").await;
+        sqlx::query("UPDATE indexer_sources SET debrid_mode = $2 WHERE id = $1")
+            .bind(rig.tv.source.id)
+            .bind(mode)
+            .execute(&rig.tv.server.pool)
+            .await
+            .unwrap();
+        let mut release = rig.private_episode();
+        release.info_hash = Some(hash('d'));
+        rig.engine.share(&hash('d'), 500, &["Show.S01E05.mkv"]);
+        rig.list(vec![release]);
+        let keys: Vec<_> = rig
+            .options()
+            .await
+            .into_iter()
+            .map(|o| o.release_key)
+            .collect();
+        assert_eq!(keys, [Some(hash('d'))], "{mode}");
         rig.tv.server.cleanup().await;
     }
 }

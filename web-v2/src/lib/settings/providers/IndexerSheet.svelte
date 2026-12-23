@@ -40,6 +40,7 @@
 	import FieldGrid from './FieldGrid.svelte';
 	import FilledIn from './FilledIn.svelte';
 	import {
+		accessOptions,
 		DEBRID_MODES,
 		FALLBACK_HANDLERS,
 		handlerConfig,
@@ -325,6 +326,20 @@
 						</Field>
 						<Field label="API key" forId="{id}-key">
 							<SecretInput id="{id}-key" bind:value={d.api_key} />
+						</Field>
+					{/if}
+
+					{#if d.handler_type === 'torznab'}
+						<Field
+							label="Tracker"
+							wide
+							help="Private torrents only ever go to Transmission. Automatic goes by what the feed says, and public if it doesn't say."
+						>
+							<Segmented
+								options={accessOptions(editing?.tracker_access)}
+								bind:value={d.access}
+								label="Tracker"
+							/>
 						</Field>
 					{/if}
 

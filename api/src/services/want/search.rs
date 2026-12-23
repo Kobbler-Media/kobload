@@ -813,6 +813,7 @@ mod tests {
             episode: None,
             source_filter: None,
             on_source_answered: None,
+            for_streaming: None,
         })
         .await;
 

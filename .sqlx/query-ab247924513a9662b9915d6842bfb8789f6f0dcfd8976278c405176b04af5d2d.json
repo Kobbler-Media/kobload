@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\"\n        FROM indexer_sources WHERE enabled = true AND debrid_mode != 'always' ORDER BY priority DESC, name",
+  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access\n        FROM indexer_sources WHERE handler_type = $1",
   "describe": {
     "columns": [
       {
@@ -299,10 +299,23 @@
             "name": "debrid_mode"
           }
         }
+      },
+      {
+        "ordinal": 27,
+        "name": "tracker_access",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "indexer_sources",
+            "name": "tracker_access"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
       false,
@@ -331,8 +344,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "fdc5f5bf44fe5a18518b848762c62a9a3b4e292e0f30d02f0f73151bfae814ae"
+  "hash": "ab247924513a9662b9915d6842bfb8789f6f0dcfd8976278c405176b04af5d2d"
 }

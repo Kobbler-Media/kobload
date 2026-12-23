@@ -365,6 +365,7 @@ export type IndexerSource = {
   search_mode: string;
   auto_throttle: boolean;
   debrid_mode: string;
+  tracker_access: 'public' | 'private' | null;
 };
 
 export type IndexerCategoryMapping = {

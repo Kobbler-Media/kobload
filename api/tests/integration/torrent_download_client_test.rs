@@ -26,6 +26,7 @@ use crate::common::tv_watch::{TvWatch, episode_want, torrent_release, usenet_rel
 const PUBLIC: &str = "cardigann";
 const PRIVATE: &str = "torrentday";
 const UNKNOWN: &str = "newznab";
+const TORZNAB: &str = "torznab";
 const WIREGUARD: &str = "[Interface]\nPrivateKey = c2VjcmV0LWtleQ==\nAddress = 10.14.0.2/16\n\n[Peer]\nPublicKey = cHVibGlj\nEndpoint = nl-ams.vpn.example:51820\nAllowedIPs = 0.0.0.0/0\n";
 
 struct Rig {
@@ -179,6 +180,7 @@ async fn only_torrents_known_to_be_public_go_to_the_engine() {
         (PUBLIC, "watch", true, Value::Null, (1, 0)),
         (PRIVATE, "watch", true, Value::Null, (0, 1)),
         (UNKNOWN, "watch", true, Value::Null, (0, 1)),
+        (TORZNAB, "watch", true, Value::Null, (1, 0)),
         (PUBLIC, "watch", false, Value::Null, (0, 1)),
         (PUBLIC, "watch", false, hash_index, (1, 0)),
         (PUBLIC, "hash_index:torrentio", false, Value::Null, (1, 0)),

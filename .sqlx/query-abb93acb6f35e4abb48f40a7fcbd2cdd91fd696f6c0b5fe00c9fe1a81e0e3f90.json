@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE indexer_sources SET tracker_access = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "abb93acb6f35e4abb48f40a7fcbd2cdd91fd696f6c0b5fe00c9fe1a81e0e3f90"
+}

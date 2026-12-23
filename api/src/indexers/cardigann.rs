@@ -41,11 +41,7 @@ impl IndexerHandler for CardigannIndexer {
         let definition = self
             .definitions
             .get(source.handler_config["definition"].as_str()?)?;
-        match definition.site_type.as_deref()? {
-            "public" => Some(Access::Public),
-            "private" | "semi-private" => Some(Access::Private),
-            _ => None,
-        }
+        Access::parse(definition.site_type.as_deref()?)
     }
 
     fn capabilities(&self) -> IndexerCapabilities {

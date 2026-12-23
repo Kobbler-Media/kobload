@@ -25,5 +25,8 @@ pub fn access(
             .then_some(Access::Public);
     }
     let source = source?;
+    if source.handler_type == "prowlarr_rss" {
+        return Access::parse(source.tracker_access.as_deref()?);
+    }
     indexers.get(&source.handler_type)?.access(source)
 }

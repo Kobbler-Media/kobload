@@ -257,12 +257,28 @@ pub enum Access {
     Private,
 }
 
+impl Access {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "public" => Some(Self::Public),
+            "private" | "semi-private" | "semiPrivate" => Some(Self::Private),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Public => "public",
+            Self::Private => "private",
+        }
+    }
+}
+
 #[async_trait::async_trait]
 pub trait IndexerHandler: Send + Sync {
     fn handler_type(&self) -> &'static str;
 
-    /// `None` when nothing says: a Torznab feed can carry either kind, and guessing wrong puts
-    /// a private torrent on our own engine or a public one outside the VPN.
+    /// `None` when nothing says.
     fn access(&self, _source: &watch_repo::IndexerSourceRow) -> Option<Access> {
         None
     }

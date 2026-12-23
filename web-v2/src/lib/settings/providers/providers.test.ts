@@ -91,6 +91,7 @@ const source = (o: Partial<IndexerSource> = {}): IndexerSource => ({
 	search_mode: 'full',
 	auto_throttle: true,
 	debrid_mode: 'never',
+	tracker_access: null,
 	created_at: '',
 	...o
 });
@@ -301,6 +302,19 @@ describe('indexers', () => {
 			'prowlarr',
 			source({ handler_type: 'prowlarr', handler_config: { base_url: 'http://p', api_key: 'x' } }),
 			{ base_url: 'http://p', api_key: 'x' }
+		],
+		[
+			'private torznab',
+			source({
+				handler_type: 'torznab',
+				handler_config: { base_url: 'http://t', api_key: 'x', access: 'private' }
+			}),
+			{ base_url: 'http://t', api_key: 'x', access: 'private', poll_interval_minutes: 15 }
+		],
+		[
+			'automatic torznab',
+			source({ handler_type: 'torznab', handler_config: { base_url: 'http://t', api_key: 'x' } }),
+			{ base_url: 'http://t', api_key: 'x', poll_interval_minutes: 15 }
 		],
 		[
 			'cardigann',

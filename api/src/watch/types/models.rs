@@ -92,6 +92,7 @@ pub struct IndexerSource {
     pub search_mode: String,
     pub auto_throttle: bool,
     pub debrid_mode: String,
+    pub tracker_access: Option<String>,
 }
 
 /// Database model for watch matches

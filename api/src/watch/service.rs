@@ -2213,6 +2213,7 @@ fn synthetic_hash_index_source() -> watch_repo::IndexerSourceRow {
         search_mode: "full".to_string(),
         auto_throttle: false,
         debrid_mode: "always".to_string(),
+        tracker_access: None,
     }
 }
 
@@ -2263,6 +2264,7 @@ async fn check_indexer_source(
                 search_mode: source.search_mode.clone(),
                 auto_throttle: source.auto_throttle,
                 debrid_mode: source.debrid_mode.clone(),
+                tracker_access: source.tracker_access.clone(),
             };
             let result = super::prowlarr_rss::check_prowlarr_rss_with_watermark(
                 pool,

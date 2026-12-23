@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use tracing::info;
 use uuid::Uuid;
 
+use crate::indexers::Access;
 use crate::prowlarr::ProwlarrClient;
 use crate::repositories::watch as watch_repo;
 
@@ -120,7 +121,7 @@ pub async fn sync_prowlarr_indexers(
             Some(category_ids)
         };
 
-        if let Some(existing_source) = existing_by_indexer_id.remove(&indexer.id) {
+        let source_id = if let Some(existing_source) = existing_by_indexer_id.remove(&indexer.id) {
             watch_repo::update_indexer_source_from_sync(
                 pool,
                 existing_source.id,
@@ -132,8 +133,9 @@ pub async fn sync_prowlarr_indexers(
             .map_err(|e| e.to_string())?;
 
             updated += 1;
+            existing_source.id
         } else {
-            watch_repo::create_indexer_source_from_sync(
+            let id = watch_repo::create_indexer_source_from_sync(
                 pool,
                 &indexer.name,
                 &handler_config,
@@ -143,7 +145,12 @@ pub async fn sync_prowlarr_indexers(
             .map_err(|e| e.to_string())?;
 
             created += 1;
-        }
+            id
+        };
+        let access = indexer.privacy.as_deref().and_then(Access::parse);
+        watch_repo::set_tracker_access(pool, source_id, access.map(Access::as_str))
+            .await
+            .map_err(|e| e.to_string())?;
     }
 
     for (_, source) in existing_by_indexer_id {

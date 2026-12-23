@@ -239,6 +239,7 @@ async fn search_releases(
             episode: None,
             source_filter: None,
             on_source_answered: None,
+            for_streaming: None,
         })
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e))?

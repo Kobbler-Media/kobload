@@ -3,7 +3,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Deserialize;
 use time::OffsetDateTime;
-use tracing::debug;
+use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::prowlarr::parse_newznab_rss;
@@ -12,9 +12,10 @@ use crate::repositories::watch as watch_repo;
 use crate::vpn::{Traffic, via};
 use crate::watch::Release;
 
+use super::feed_access::feed_access;
 use super::types::{
-    IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
-    NewznabCaps, RssPageResult, SearchType, SearchTypeCaps,
+    Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler,
+    IndexerSearchRequest, NewznabCaps, RssPageResult, SearchType, SearchTypeCaps,
 };
 
 #[derive(Debug, Deserialize)]
@@ -37,6 +38,19 @@ pub struct NewznabIndexer;
 impl IndexerHandler for NewznabIndexer {
     fn handler_type(&self) -> &'static str {
         "newznab"
+    }
+
+    /// Public unless told otherwise. A private torrent that slips through is refused by our
+    /// engine once it reads the torrent's private flag, and goes to Transmission.
+    fn access(&self, source: &watch_repo::IndexerSourceRow) -> Option<Access> {
+        if source.handler_type != "torznab" {
+            return None;
+        }
+        source.handler_config["access"]
+            .as_str()
+            .and_then(Access::parse)
+            .or_else(|| source.tracker_access.as_deref().and_then(Access::parse))
+            .or(Some(Access::Public))
     }
 
     fn capabilities(&self) -> IndexerCapabilities {
@@ -185,6 +199,8 @@ impl IndexerHandler for NewznabIndexer {
         let releases = parse_newznab_rss(&body, indexer_id)
             .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
 
+        remember_access(ctx, source, &body).await;
+
         // Parse and store API limits if the response includes them
         if let Some(limits) = crate::prowlarr::parse_api_limits(&body) {
             let _ = crate::repositories::watch::update_api_limits_from_response(
@@ -267,6 +283,8 @@ impl IndexerHandler for NewznabIndexer {
         let releases = parse_newznab_rss(&body, indexer_id)
             .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
 
+        remember_access(ctx, source, &body).await;
+
         // Parse and store API limits if the response includes them
         if let Some(limits) = crate::prowlarr::parse_api_limits(&body) {
             let _ = crate::repositories::watch::update_api_limits_from_response(
@@ -288,6 +306,25 @@ impl IndexerHandler for NewznabIndexer {
             releases,
             supports_pagination: true,
         })
+    }
+}
+
+async fn remember_access(
+    ctx: &IndexerContext<'_>,
+    source: &watch_repo::IndexerSourceRow,
+    body: &str,
+) {
+    let known = source.tracker_access.as_deref().and_then(Access::parse);
+    if source.handler_type != "torznab" || known == Some(Access::Private) {
+        return;
+    }
+    let Some(said) = feed_access(body).filter(|said| Some(*said) != known) else {
+        return;
+    };
+    if let Err(error) =
+        watch_repo::set_tracker_access(ctx.pool, source.id, Some(said.as_str())).await
+    {
+        warn!(%error, source = source.name, "Could not store whether a tracker is private");
     }
 }
 

@@ -41,6 +41,14 @@ async fn two_indexers(show: &str) -> TwoIndexers {
 }
 
 async fn searched(rig: &UsenetRig, media_type_id: Option<Uuid>) -> Result<IndexerSearch, String> {
+    searched_within(rig, media_type_id, SHORT_TIMEOUT).await
+}
+
+async fn searched_within(
+    rig: &UsenetRig,
+    media_type_id: Option<Uuid>,
+    per_source_timeout: Duration,
+) -> Result<IndexerSearch, String> {
     let ctx = IndexerContext::new(&rig.tv.server.pool, &rig.tv.server.app_state.http_client);
     search_indexers(&SearchIndexersParams {
         ctx: &ctx,
@@ -51,11 +59,12 @@ async fn searched(rig: &UsenetRig, media_type_id: Option<Uuid>) -> Result<Indexe
         external_ids: &[],
         media_want: None,
         media_type_id,
-        per_source_timeout: Some(SHORT_TIMEOUT),
+        per_source_timeout: Some(per_source_timeout),
         season: None,
         episode: None,
         source_filter: None,
         on_source_answered: None,
+        for_streaming: Some(Duration::from_secs(30)),
     })
     .await
 }
@@ -99,6 +108,24 @@ async fn test_the_search_reports_whether_every_source_answered() {
         assert_eq!(titles(&found.releases), [setup.title.as_str()], "{name}");
         setup.rig.tv.server.cleanup().await;
     }
+}
+
+#[tokio::test]
+async fn test_a_slow_site_does_not_hold_up_one_that_found_something() {
+    let setup = two_indexers("Slow Site Show").await;
+    let indexer = &setup.rig.tv.indexer;
+    indexer.set_source_delay(setup.other, Duration::from_secs(20));
+
+    let started = Instant::now();
+    let found = searched_within(&setup.rig, None, Duration::from_secs(30))
+        .await
+        .unwrap();
+    let took = started.elapsed();
+
+    assert!(took < Duration::from_secs(10), "waited {took:?}");
+    assert!(!found.complete);
+    assert_eq!(titles(&found.releases), [setup.title.as_str()]);
+    setup.rig.tv.server.cleanup().await;
 }
 
 #[tokio::test]

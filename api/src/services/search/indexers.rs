@@ -4,6 +4,11 @@
 //! For Newznab sources with stored capabilities, tries ID-based structured search
 //! first (no free-text query), then falls back to the text-based cascade.
 
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::stream::FuturesUnordered;
+use tokio::time::Instant;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -13,6 +18,9 @@ use crate::indexers::{IndexerContext, IndexerResolver, IndexerSearchRequest};
 use crate::repositories::watch::{self as watch_repo, SearchContext};
 use crate::services::search::search_type_from_media_want;
 use crate::watch::{ExternalId, ExternalIdSource, Release};
+
+/// How much longer slower sites get once one has found something to play.
+const STRAGGLERS: Duration = Duration::from_secs(4);
 
 pub type SourceFilter = fn(&watch_repo::IndexerSourceRow) -> bool;
 pub type SourceAnswered<'a> = &'a (dyn Fn(usize, &[Release]) + Send + Sync);
@@ -35,6 +43,9 @@ pub struct SearchIndexersParams<'a> {
     pub episode: Option<String>,
     pub source_filter: Option<SourceFilter>,
     pub on_source_answered: Option<SourceAnswered<'a>>,
+    /// How long someone waiting to press play gives the sites. Those kept for streaming are
+    /// asked too, and the slow ones are not waited for once another has found something.
+    pub for_streaming: Option<Duration>,
 }
 
 #[derive(Clone)]
@@ -49,9 +60,12 @@ pub async fn search_indexers(params: &SearchIndexersParams<'_>) -> Result<Indexe
 
     let search_type = search_type_from_media_want(params.media_want);
 
-    let enabled_sources = watch_repo::list_enabled_sources(pool)
-        .await
-        .map_err(|e| e.to_string())?;
+    let enabled_sources = if params.for_streaming.is_some() {
+        watch_repo::list_streaming_sources(pool).await
+    } else {
+        watch_repo::list_enabled_sources(pool).await
+    }
+    .map_err(|e| e.to_string())?;
 
     let searchable_sources: Vec<_> = enabled_sources
         .iter()
@@ -81,6 +95,8 @@ pub async fn search_indexers(params: &SearchIndexersParams<'_>) -> Result<Indexe
             .enumerate()
             .map(|(index, source)| search_source(params, search_type, index, source));
         outcomes = futures::future::join_all(searches).await;
+    } else if let Some(patience) = params.for_streaming {
+        outcomes = search_side_by_side(params, search_type, &searchable_sources, patience).await;
     } else {
         for (index, source) in searchable_sources.iter().enumerate() {
             outcomes.push(search_source(params, search_type, index, source).await);
@@ -88,6 +104,42 @@ pub async fn search_indexers(params: &SearchIndexersParams<'_>) -> Result<Indexe
     }
 
     combine(outcomes)
+}
+
+async fn search_side_by_side(
+    params: &SearchIndexersParams<'_>,
+    search_type: SearchType,
+    sources: &[&watch_repo::IndexerSourceRow],
+    patience: Duration,
+) -> Vec<SourceOutcome> {
+    let mut searches: FuturesUnordered<_> = sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| async move {
+            let outcome = search_source(params, search_type, index, source).await;
+            (index, outcome)
+        })
+        .collect();
+    let mut outcomes = Vec::new();
+    let mut give_up_at = Instant::now() + patience;
+    loop {
+        match tokio::time::timeout_at(give_up_at, searches.next()).await {
+            Ok(Some((index, outcome))) => {
+                if matches!(&outcome, SourceOutcome::Answered(found) if !found.is_empty()) {
+                    give_up_at = give_up_at.min(Instant::now() + STRAGGLERS);
+                }
+                outcomes.push((index, outcome));
+            }
+            Ok(None) => break,
+            Err(_) => {
+                info!(sites = searches.len(), "Not waiting for the slower sites");
+                outcomes.push((sources.len(), SourceOutcome::NoAnswer));
+                break;
+            }
+        }
+    }
+    outcomes.sort_by_key(|(index, _)| *index);
+    outcomes.into_iter().map(|(_, outcome)| outcome).collect()
 }
 
 enum SourceOutcome {
@@ -628,6 +680,7 @@ mod tests {
             search_mode: "full".to_string(),
             auto_throttle: true,
             debrid_mode: "never".to_string(),
+            tracker_access: None,
         }
     }
 

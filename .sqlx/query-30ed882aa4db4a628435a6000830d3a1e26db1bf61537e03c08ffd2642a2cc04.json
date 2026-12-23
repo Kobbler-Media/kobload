@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE indexer_sources SET\n            name = COALESCE($2, name),\n            handler_type = COALESCE($3, handler_type),\n            handler_config = COALESCE($4, handler_config),\n            category_ids = COALESCE($5, category_ids),\n            media_type_ids = COALESCE($6, media_type_ids),\n            enabled = COALESCE($7, enabled),\n            priority = COALESCE($8, priority),\n            seed_ratio = COALESCE($9, seed_ratio),\n            seed_time_minutes = COALESCE($10, seed_time_minutes),\n            search_mode = COALESCE($11, search_mode),\n            auto_throttle = COALESCE($12, auto_throttle),\n            api_limit_daily = COALESCE($13, api_limit_daily),\n            debrid_mode = COALESCE($14, debrid_mode),\n            tracker_access = CASE\n                WHEN $4->>'base_url' IS DISTINCT FROM handler_config->>'base_url' AND $4 IS NOT NULL\n                THEN NULL ELSE tracker_access END\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int4Array",
+        "UuidArray",
+        "Bool",
+        "Int4",
+        "Float8",
+        "Int4",
+        "Text",
+        "Bool",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30ed882aa4db4a628435a6000830d3a1e26db1bf61537e03c08ffd2642a2cc04"
+}

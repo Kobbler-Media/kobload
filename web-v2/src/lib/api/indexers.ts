@@ -26,11 +26,14 @@ export type IndexerSource = {
 	search_mode: SearchMode;
 	auto_throttle: boolean;
 	debrid_mode: DebridMode;
+	/** What its feed says the tracker is. */
+	tracker_access: TrackerAccess | null;
 	created_at: string;
 };
 
 export type SearchMode = 'full' | 'rss_only' | 'backlog_only';
 export type DebridMode = 'never' | 'always' | 'both';
+export type TrackerAccess = 'public' | 'private';
 
 export type IndexerInput = {
 	name: string;

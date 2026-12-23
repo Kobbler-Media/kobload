@@ -156,7 +156,9 @@ impl TvWatch {
     pub async fn stream_options(&self, want: &nats_jobs::MediaWant) -> Vec<StreamOption> {
         let pool = &self.server.pool;
         self.debrid_provider().await;
-        sqlx::query("UPDATE indexer_sources SET debrid_mode = 'both' WHERE id = $1")
+        sqlx::query(
+            "UPDATE indexer_sources SET debrid_mode = 'both' WHERE id = $1 AND debrid_mode = 'never'",
+        )
             .bind(self.source.id)
             .execute(pool)
             .await

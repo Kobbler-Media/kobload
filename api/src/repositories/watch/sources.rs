@@ -35,6 +35,8 @@ pub struct IndexerSourceRow {
     pub search_mode: String,
     pub auto_throttle: bool,
     pub debrid_mode: String,
+    /// What its feed said the tracker is: `public` or `private`.
+    pub tracker_access: Option<String>,
 }
 
 /// Input for creating/updating an indexer source.
@@ -88,7 +90,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!"
+               debrid_mode as "debrid_mode!", tracker_access
         FROM indexer_sources ORDER BY name"#
     )
     .fetch_all(exec)
@@ -111,12 +113,23 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!"
+               debrid_mode as "debrid_mode!", tracker_access
         FROM indexer_sources WHERE enabled = true AND debrid_mode != 'always' ORDER BY priority DESC, name"#
     )
     .fetch_all(exec)
     .await?;
     Ok(rows)
+}
+
+/// Every enabled source: a stream search also asks the ones kept out of downloads.
+pub async fn list_streaming_sources<'e, E>(exec: E) -> Result<Vec<IndexerSourceRow>>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let mut sources = list_indexer_sources(exec).await?;
+    sources.retain(|s| s.enabled);
+    sources.sort_by_key(|s| std::cmp::Reverse(s.priority));
+    Ok(sources)
 }
 
 /// List enabled indexer sources that support debrid streaming (debrid_mode 'always' or 'both').
@@ -134,7 +147,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!"
+               debrid_mode as "debrid_mode!", tracker_access
         FROM indexer_sources WHERE enabled = true AND debrid_mode IN ('always', 'both') ORDER BY priority DESC, name"#
     )
     .fetch_all(exec)
@@ -160,7 +173,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!"
+               debrid_mode as "debrid_mode!", tracker_access
         FROM indexer_sources WHERE handler_type = $1"#,
         handler_type
     )
@@ -184,7 +197,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!"
+               debrid_mode as "debrid_mode!", tracker_access
         FROM indexer_sources WHERE id = $1"#,
         id
     )
@@ -210,7 +223,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!"
+               debrid_mode as "debrid_mode!", tracker_access
         FROM indexer_sources
         WHERE enabled = TRUE
           AND handler_type != 'prowlarr'
@@ -290,7 +303,10 @@ where
             search_mode = COALESCE($11, search_mode),
             auto_throttle = COALESCE($12, auto_throttle),
             api_limit_daily = COALESCE($13, api_limit_daily),
-            debrid_mode = COALESCE($14, debrid_mode)
+            debrid_mode = COALESCE($14, debrid_mode),
+            tracker_access = CASE
+                WHEN $4->>'base_url' IS DISTINCT FROM handler_config->>'base_url' AND $4 IS NOT NULL
+                THEN NULL ELSE tracker_access END
         WHERE id = $1
         "#,
         id,
@@ -368,6 +384,20 @@ where
     .execute(exec)
     .await?;
     Ok(id)
+}
+
+pub async fn set_tracker_access<'e, E>(exec: E, id: Uuid, access: Option<&str>) -> Result<()>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    sqlx::query!(
+        "UPDATE indexer_sources SET tracker_access = $2 WHERE id = $1",
+        id,
+        access
+    )
+    .execute(exec)
+    .await?;
+    Ok(())
 }
 
 /// Disable an indexer source.
