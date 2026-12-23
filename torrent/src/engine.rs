@@ -78,6 +78,7 @@ impl Engine {
         let mut swarm = SwarmConfig::new(options.download_dir.clone());
         swarm.network = Some(network.clone());
         swarm.enable_dht = true;
+        swarm.enable_utp = true;
         swarm.accept_incoming = true;
         swarm.peer_limit = PEER_LIMIT;
         swarm.max_connecting = DIALS_AT_ONCE;
