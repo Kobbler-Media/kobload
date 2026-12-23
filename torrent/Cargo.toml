@@ -1,0 +1,42 @@
+[package]
+name = "kobload-torrent"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+description = "Torrent engine service: streams Range reads and downloads public torrents over kob-torrent, inside a VPN"
+
+[lib]
+name = "kobload_torrent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kobload-torrent"
+path = "src/main.rs"
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+[dependencies]
+axum = "0.8.9"
+base64 = "0.23.1"
+bytes = "1.12.2"
+engine-kit = { path = "../engine-kit" }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+kob-torrent = { path = "../../koblibs/kob-torrent" }
+nix = { version = "0.31.4", features = ["fs"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2"
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time", "io-util"] }
+torrent-proto = { path = "../torrent-proto" }
+tracing = "0.1.45"
+url = "2.5.8"
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+sha1 = "0.11.0"
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }

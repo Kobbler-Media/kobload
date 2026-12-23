@@ -1,5 +1,5 @@
 [workspace]
-members = ["api", "cardigann", "engine-kit", "usenet", "usenet-proto"]
+members = ["api", "cardigann", "engine-kit", "torrent", "torrent-proto", "usenet", "usenet-proto"]
 resolver = "2"
 
 # Optimize regex in dev builds — debug regex is 50-100x slower than release,

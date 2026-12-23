@@ -1,0 +1,11 @@
+[package]
+name = "torrent-proto"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-only"
+description = "Wire types shared by kobload-api and kobload-torrent"
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+usenet-proto = { path = "../usenet-proto" }

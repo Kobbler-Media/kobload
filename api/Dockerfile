@@ -11,6 +11,8 @@ COPY .sqlx ./.sqlx
 COPY api ./api
 COPY cardigann ./cardigann
 COPY engine-kit ./engine-kit
+COPY torrent ./torrent
+COPY torrent-proto ./torrent-proto
 COPY usenet ./usenet
 COPY usenet-proto ./usenet-proto
 
@@ -79,6 +81,42 @@ USER kobload
 ENV USENET_DATA_DIR=/data
 EXPOSE 7090
 CMD ["/app/kobload-usenet"]
+
+# As for the usenet engine: its own crates only, so an unrelated change leaves it running.
+FROM kobload-tools:latest AS torrent-src
+COPY --from=koblibs kob-torrent /koblibs/kob-torrent
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY engine-kit ./engine-kit
+COPY torrent ./torrent
+COPY torrent-proto ./torrent-proto
+COPY usenet-proto ./usenet-proto
+RUN sed -i 's/^members = .*/members = ["engine-kit", "torrent", "torrent-proto", "usenet-proto"]/' Cargo.toml
+
+FROM torrent-src AS builder-torrent
+RUN --mount=type=cache,id=kobload-torrent-registry,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=kobload-torrent-git,target=/usr/local/cargo/git \
+    --mount=type=cache,id=kobload-torrent-target,target=/app/target \
+    find /koblibs/kob-torrent -name '*.rs' -exec touch {} + && \
+    cargo build --release -p kobload-torrent && \
+    cp /app/target/release/kobload-torrent /app/kobload-torrent-binary && \
+    touch -d @0 /app/kobload-torrent-binary
+
+FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS prod-torrent
+LABEL org.opencontainers.image.source="https://github.com/Kobbler-Media/kobload"
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt /var/log/dpkg.log \
+    && groupadd --system --gid 10001 kobload \
+    && useradd --system --uid 10001 --gid kobload --home-dir /data --no-create-home kobload \
+    && install -d -o kobload -g kobload -m 0750 /data /downloads
+COPY --link --from=koblibs kob-torrent/vendor/LICENSE-MIT kob-torrent/vendor/LICENSE-APACHE /usr/share/doc/kobload-torrent/
+COPY --link --from=builder-torrent --chmod=0755 /app/kobload-torrent-binary /app/kobload-torrent
+WORKDIR /app
+USER kobload
+ENV TORRENT_DATA_DIR=/data
+EXPOSE 7091
+CMD ["/app/kobload-torrent"]
 
 FROM debian:trixie-slim AS definitions
 RUN apt-get update && apt-get install -y ca-certificates curl && rm -rf /var/lib/apt/lists/*

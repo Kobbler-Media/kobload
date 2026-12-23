@@ -1,0 +1,11 @@
+mod config;
+mod status;
+mod torrent;
+
+pub use config::EngineConfig;
+pub use status::{EngineStatus, VpnStatus};
+pub use torrent::{AddRequest, TorrentFile, TorrentState, TorrentStatus};
+// Both engines are reached through the same signed URLs and keys.
+pub use usenet_proto::{
+    Purpose, SecretError, StreamClaims, TokenError, check_secrets, keys_match, sign, verify,
+};

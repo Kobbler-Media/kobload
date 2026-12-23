@@ -5,7 +5,7 @@ TEST_DATABASE_URL ?= postgres://kobload:kobload@localhost:$(KOBLOAD_TEST_DB_PORT
 # Exported so docker-compose.test.yml sees the same port.
 export KOBLOAD_TEST_DB_PORT
 
-.PHONY: all quick web install up fmt fmt-api fmt-usenet fmt-web lint lint-api lint-usenet lint-web check check-web check-web-v2 sqlx-check sqlx-prepare sqlx-migrate build build-api build-usenet build-web build-web-v2 test test-api test-usenet test-web-v2 test-db-up test-db-down docker-push tools
+.PHONY: all quick web install up fmt fmt-api fmt-usenet fmt-torrent fmt-web lint lint-api lint-usenet lint-torrent lint-web check check-web check-web-v2 sqlx-check sqlx-prepare sqlx-migrate build build-api build-usenet build-torrent build-web build-web-v2 test test-api test-usenet test-torrent test-web-v2 test-db-up test-db-down docker-push tools
 
 # sqlx-cli is needed only by the sqlx-* targets. Fail with instructions rather
 # than cargo's opaque "no such subcommand".
@@ -24,10 +24,10 @@ quick: fmt lint check build
 # Web-only checks - for frontend-only changes
 web: fmt-web lint-web check-web check-web-v2 build-web build-web-v2 test-web-v2
 
-fmt: fmt-api fmt-usenet fmt-web
-lint: lint-api lint-usenet lint-web
+fmt: fmt-api fmt-usenet fmt-torrent fmt-web
+lint: lint-api lint-usenet lint-torrent lint-web
 check: check-web check-web-v2 sqlx-check
-build: build-api build-usenet build-web build-web-v2
+build: build-api build-usenet build-torrent build-web build-web-v2
 
 fmt-api:
 	cargo fmt --manifest-path api/Cargo.toml
@@ -50,6 +50,20 @@ build-usenet:
 
 test-usenet:
 	cargo test $(USENET_PACKAGES)
+
+TORRENT_PACKAGES := -p kobload-torrent -p torrent-proto
+
+fmt-torrent:
+	cargo fmt $(TORRENT_PACKAGES)
+
+lint-torrent:
+	cargo clippy $(TORRENT_PACKAGES) --all-targets -- -D warnings
+
+build-torrent:
+	cargo build -p kobload-torrent
+
+test-torrent:
+	cargo test $(TORRENT_PACKAGES)
 
 # Verify .sqlx cache matches code. If stale, run: make sqlx-prepare
 # `-- --all-targets` so test-only query macros (api/tests/) are included; without
@@ -107,7 +121,7 @@ build-web-v2:
 test-web-v2:
 	@if [ -d web-v2/node_modules ]; then npm --prefix web-v2 test; else echo "web-v2: skipping tests (run 'make install')"; fi
 
-test: test-api test-usenet test-web-v2
+test: test-api test-usenet test-torrent test-web-v2
 
 test-db-up:
 	docker compose -f docker-compose.test.yml up -d --wait
@@ -136,13 +150,14 @@ export KOBLOAD_TAG := $(TAG)
 endif
 
 docker-push: tools
-	docker compose build api web usenet
-	docker compose push api web usenet
+	docker compose build api web usenet torrent
+	docker compose push api web usenet torrent
 	@echo ""
 	@echo "=== Pushed digests ==="
 	@docker inspect $(REGISTRY)/kobload:$(KOBLOAD_TAG) --format '  api: {{index .RepoDigests 0}}' 2>/dev/null || true
 	@docker inspect $(REGISTRY)/kobload-web:$(KOBLOAD_TAG) --format '  web: {{index .RepoDigests 0}}' 2>/dev/null || true
 	@docker inspect $(REGISTRY)/kobload-usenet:$(KOBLOAD_TAG) --format '  usenet: {{index .RepoDigests 0}}' 2>/dev/null || true
+	@docker inspect $(REGISTRY)/kobload-torrent:$(KOBLOAD_TAG) --format '  torrent: {{index .RepoDigests 0}}' 2>/dev/null || true
 	@echo ""
 	@echo "Pruning old build artifacts..."
 	docker image prune -f --filter "dangling=true"
