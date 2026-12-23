@@ -1,6 +1,7 @@
 use axum::http::StatusCode;
 use base64::{Engine as _, engine::general_purpose};
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -10,11 +11,8 @@ use crate::types::{DownloadClientConfig, TestConnectionResult};
 /// Transmission seed ratio/idle modes.
 /// See: https://github.com/transmission/transmission/blob/main/docs/rpc-spec.md
 mod seed_mode {
-    /// Use the torrent-specific limit, overriding global settings.
     pub const SINGLE: i32 = 1;
-    // Other modes (for reference):
-    // pub const GLOBAL: i32 = 0;     // Follow global settings
-    // pub const UNLIMITED: i32 = 2;  // No limit
+    pub const UNLIMITED: i32 = 2;
 }
 
 pub async fn transmission_rpc(
@@ -76,6 +74,67 @@ fn parse_transmission_add_response(
     Ok(hash.to_string())
 }
 
+/// The seeding time is left to the `seeding_limits` job: Transmission can only limit idle time,
+/// which would stop a quiet torrent long before a tracker's minimum. For the same reason a
+/// torrent with rules of its own never falls back to the daemon's global limits.
+async fn set_seed_limits(http_client: &reqwest::Client, client: &DownloadClientConfig, hash: &str) {
+    if client.seed_ratio.is_none() && client.seed_time_minutes.is_none() {
+        return;
+    }
+    let mut args = json!({
+        "ids": [hash],
+        "seedIdleMode": seed_mode::UNLIMITED,
+        "seedRatioMode": seed_mode::UNLIMITED,
+    });
+    if let Some(seed_ratio) = client.seed_ratio {
+        args["seedRatioLimit"] = json!(seed_ratio);
+        args["seedRatioMode"] = json!(seed_mode::SINGLE);
+    }
+    let payload = json!({ "method": "torrent-set", "arguments": args });
+    if let Err(e) = transmission_rpc(
+        http_client,
+        &client.base_url,
+        client.username.as_deref(),
+        client.password.as_deref(),
+        None,
+        payload,
+    )
+    .await
+    {
+        tracing::warn!(hash, error = %e, "Failed to set seeding limits");
+    }
+}
+
+pub async fn transmission_seconds_seeding(
+    http_client: &reqwest::Client,
+    client: &DownloadClientConfig,
+    hashes: &[&str],
+) -> Result<HashMap<String, i64>, DownloadClientError> {
+    let payload = json!({
+        "method": "torrent-get",
+        "arguments": { "fields": ["hashString", "secondsSeeding"], "ids": hashes }
+    });
+    let response = transmission_rpc(
+        http_client,
+        &client.base_url,
+        client.username.as_deref(),
+        client.password.as_deref(),
+        None,
+        payload,
+    )
+    .await?;
+    let torrents = response["arguments"]["torrents"]
+        .as_array()
+        .ok_or_else(|| DownloadClientError::Message("transmission missing torrents".to_string()))?;
+    Ok(torrents
+        .iter()
+        .filter_map(|t| {
+            let hash = t["hashString"].as_str()?.to_string();
+            Some((hash, t["secondsSeeding"].as_i64()?))
+        })
+        .collect())
+}
+
 pub async fn add_transmission_bytes(
     http_client: &reqwest::Client,
     client: &DownloadClientConfig,
@@ -104,27 +163,7 @@ pub async fn add_transmission_bytes(
 
     let hash = parse_transmission_add_response(response)?;
 
-    if client.seed_ratio.is_some() || client.seed_time_minutes.is_some() {
-        let mut args = json!({ "ids": [hash.clone()] });
-        if let Some(seed_ratio) = client.seed_ratio {
-            args["seedRatioLimit"] = json!(seed_ratio);
-            args["seedRatioMode"] = json!(seed_mode::SINGLE);
-        }
-        if let Some(seed_time_minutes) = client.seed_time_minutes {
-            args["seedIdleLimit"] = json!(seed_time_minutes);
-            args["seedIdleMode"] = json!(seed_mode::SINGLE);
-        }
-        let payload = json!({ "method": "torrent-set", "arguments": args });
-        let _ = transmission_rpc(
-            http_client,
-            &client.base_url,
-            client.username.as_deref(),
-            client.password.as_deref(),
-            None,
-            payload,
-        )
-        .await;
-    }
+    set_seed_limits(http_client, client, &hash).await;
 
     Ok(hash)
 }
@@ -156,27 +195,7 @@ pub async fn add_transmission_url(
 
     let hash = parse_transmission_add_response(response)?;
 
-    if client.seed_ratio.is_some() || client.seed_time_minutes.is_some() {
-        let mut args = json!({ "ids": [hash.clone()] });
-        if let Some(seed_ratio) = client.seed_ratio {
-            args["seedRatioLimit"] = json!(seed_ratio);
-            args["seedRatioMode"] = json!(seed_mode::SINGLE);
-        }
-        if let Some(seed_time_minutes) = client.seed_time_minutes {
-            args["seedIdleLimit"] = json!(seed_time_minutes);
-            args["seedIdleMode"] = json!(seed_mode::SINGLE);
-        }
-        let payload = json!({ "method": "torrent-set", "arguments": args });
-        let _ = transmission_rpc(
-            http_client,
-            &client.base_url,
-            client.username.as_deref(),
-            client.password.as_deref(),
-            None,
-            payload,
-        )
-        .await;
-    }
+    set_seed_limits(http_client, client, &hash).await;
 
     Ok(hash)
 }

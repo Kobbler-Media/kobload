@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -13,7 +14,7 @@ use super::usenet::UsenetHandler;
 use super::{
     DownloadClientError, PollResult, add_sabnzbd, add_transmission_bytes, add_transmission_url,
     pause_sabnzbd, pause_transmission, poll_sabnzbd, poll_transmission, remove_sabnzbd,
-    remove_transmission,
+    remove_transmission, transmission_seconds_seeding,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -73,6 +74,16 @@ pub trait DownloadClientHandler: Send + Sync {
         _paused: bool,
     ) -> Result<(), DownloadClientError> {
         Ok(())
+    }
+
+    /// Seconds each download has seeded; one the client no longer has is left out.
+    async fn seconds_seeding(
+        &self,
+        _http_client: &reqwest::Client,
+        _client: &DownloadClientConfig,
+        _external_ids: &[&str],
+    ) -> Result<HashMap<String, i64>, DownloadClientError> {
+        Ok(HashMap::new())
     }
 
     async fn test_connection(
@@ -190,6 +201,15 @@ impl DownloadClientHandler for TransmissionHandler {
         paused: bool,
     ) -> Result<(), DownloadClientError> {
         pause_transmission(http_client, client, external_id, paused).await
+    }
+
+    async fn seconds_seeding(
+        &self,
+        http_client: &reqwest::Client,
+        client: &DownloadClientConfig,
+        external_ids: &[&str],
+    ) -> Result<HashMap<String, i64>, DownloadClientError> {
+        transmission_seconds_seeding(http_client, client, external_ids).await
     }
 
     async fn test_connection(

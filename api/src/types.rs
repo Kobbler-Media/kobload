@@ -249,7 +249,7 @@ pub struct ProwlarrConfig {
     pub api_key: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DownloadClientConfig {
     pub id: Uuid,
     pub name: String,

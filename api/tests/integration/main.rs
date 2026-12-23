@@ -70,6 +70,7 @@ mod sabnzbd_cleanup_test;
 mod scoring_capture_test;
 mod scoring_replay_test;
 mod search_flow_test;
+mod seeding_limits_test;
 mod settings_summary_test;
 mod sport_alias_match_test;
 mod sport_location_code_test;

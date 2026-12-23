@@ -5,6 +5,7 @@ pub mod history;
 mod lifecycle;
 mod polling;
 mod reconcile;
+mod seeding;
 pub mod story;
 pub mod throughput;
 
@@ -106,6 +107,8 @@ pub use reconcile::{
     InFlightDownload, MAX_SUBMISSION_ATTEMPTS, Requeue, in_flight_for_client_type,
     known_external_ids, requeue_submission,
 };
+
+pub use seeding::{SeedingTorrent, clear_seed_time, seeding_torrents, set_seed_time};
 
 // Re-export lifecycle operations
 pub use lifecycle::{

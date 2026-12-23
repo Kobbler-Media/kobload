@@ -26,7 +26,7 @@ pub use types::{DownloadClientError, PollResult, ScannedFile, get_extension};
 pub use sabnzbd::{add_sabnzbd, pause_sabnzbd, poll_sabnzbd, remove_sabnzbd, test_sabnzbd};
 pub use transmission::{
     add_transmission_bytes, add_transmission_url, pause_transmission, poll_transmission,
-    remove_transmission, test_transmission,
+    remove_transmission, test_transmission, transmission_seconds_seeding,
 };
 
 /// Enabled or not: disabling a client only stops new grabs, so the jobs it already

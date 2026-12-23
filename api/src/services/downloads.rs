@@ -12,7 +12,7 @@ use crate::indexers::{IndexerContext, IndexerResolver};
 use crate::repositories::{
     clients as clients_repo, downloads as downloads_repo, watch as watch_repo,
 };
-use crate::types::DownloadStreamEvent;
+use crate::types::{DownloadClientConfig, DownloadStreamEvent};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
 
@@ -263,14 +263,10 @@ pub async fn submit_download(
         }
     }
 
-    // Apply per-indexer seeding overrides to the download client config
-    let mut download_client = download_client;
-    if let Some(ratio) = input.url_context.seed_ratio {
-        download_client.seed_ratio = Some(ratio);
-    }
-    if let Some(time) = input.url_context.seed_time_minutes {
-        download_client.seed_time_minutes = Some(time);
-    }
+    let download_client = with_indexer_seed_rules(download_client, &input.url_context);
+    downloads_repo::set_seed_time(ctx.pool, id, download_client.seed_time_minutes)
+        .await
+        .map_err(db_error)?;
 
     let (external_id, status, error, submission_error) =
         // Boxed: inline, this future overflows the 2 MB test-thread stack in debug builds.
@@ -721,22 +717,24 @@ async fn fetch_release_payload(
         .map_err(DownloadClientError::Request)
 }
 
+fn with_indexer_seed_rules(
+    mut client: DownloadClientConfig,
+    context: &DownloadUrlContext,
+) -> DownloadClientConfig {
+    client.seed_ratio = context.seed_ratio.or(client.seed_ratio);
+    client.seed_time_minutes = context.seed_time_minutes.or(client.seed_time_minutes);
+    client
+}
+
 /// Retry submitting a download to a download client.
 /// Used by the polling loop for downloads in pending_retry status.
 pub async fn retry_submission(
     pool: &PgPool,
     http_client: &reqwest::Client,
     download: &downloads_repo::PendingRetryDownload,
-    client: &crate::types::DownloadClientConfig,
+    client: &DownloadClientConfig,
     handler: &dyn crate::download_clients::DownloadClientHandler,
 ) -> Result<String, DownloadClientError> {
-    // For magnet URLs, just add directly
-    if is_magnet_url(&download.download_url) {
-        return handler
-            .add_url(http_client, client, &download.download_url)
-            .await;
-    }
-
     let source = download
         .release_payload
         .as_ref()
@@ -744,6 +742,17 @@ pub async fn retry_submission(
     let context = crate::helpers::download_url_context_for_indexer_source(pool, source)
         .await
         .map_err(DownloadClientError::Message)?;
+    let client = with_indexer_seed_rules(client.clone(), &context);
+    downloads_repo::set_seed_time(pool, download.id, client.seed_time_minutes)
+        .await
+        .map_err(|e| DownloadClientError::Message(e.to_string()))?;
+
+    if is_magnet_url(&download.download_url) {
+        return handler
+            .add_url(http_client, &client, &download.download_url)
+            .await;
+    }
+
     let resp = get_payload(&download.download_url, &context).await?;
 
     if !resp.status().is_success() {
@@ -762,7 +771,7 @@ pub async fn retry_submission(
         password: release_password(download.release_payload.as_ref()),
     };
     handler
-        .add_bytes(http_client, client, &bytes, &new_download)
+        .add_bytes(http_client, &client, &bytes, &new_download)
         .await
 }
 

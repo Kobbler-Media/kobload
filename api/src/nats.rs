@@ -15,8 +15,9 @@ use crate::jobs::handlers::{
     DefinitionUpdateHandler, GrabHeldMatchHandler, HashIndexBootstrapHandler,
     HashIndexImportHandler, IndexerSyncHandler, JobCleanupHandler, MetadataExtractionHandler,
     RefreshIndexerCapsHandler, ReviewQueueHandler, SearchPatternNowHandler, SearchRequestHandler,
-    TrashFilterSyncHandler, UpgradeCleanupHandler, WantRequestHandler, WatchDirectoryNotifyHandler,
-    WatchDirectoryScanCheckHandler, WatchDirectoryScanHandler, WatchPatternDeleteHandler,
+    SeedingLimitsHandler, TrashFilterSyncHandler, UpgradeCleanupHandler, WantRequestHandler,
+    WatchDirectoryNotifyHandler, WatchDirectoryScanCheckHandler, WatchDirectoryScanHandler,
+    WatchPatternDeleteHandler,
 };
 use crate::jobs::worker::JobHandler;
 
@@ -186,6 +187,12 @@ pub async fn start_nats_worker(
         state.debrid_providers.clone(),
     )));
 
+    worker.register_handler(HandlerAdapter::new(SeedingLimitsHandler::new(
+        state.pool.clone(),
+        state.http_client.clone(),
+        state.download_clients.clone(),
+    )));
+
     // Watch directory handlers
     worker.register_handler(HandlerAdapter::new(WatchDirectoryScanCheckHandler::new(
         state.pool.clone(),
@@ -310,6 +317,13 @@ pub async fn start_scheduler(nats: NatsClient, shutdown_rx: watch::Receiver<bool
         )
         .run_immediately(),
     );
+
+    scheduler.register(ScheduledJob::new(
+        "seeding-limits",
+        "kobload",
+        "seeding_limits",
+        std::time::Duration::from_secs(300),
+    ));
 
     // Watch directory scan check every 5 minutes
     scheduler.register(ScheduledJob::new(
