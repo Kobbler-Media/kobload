@@ -81,3 +81,19 @@ impl TorrentStatus {
         self.downloaded_bytes as f64 / self.total_bytes as f64
     }
 }
+
+/// Asks the public trackers how well seeded torrents are right now.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScrapeRequest {
+    pub info_hashes: Vec<String>,
+    pub wait_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwarmCounts {
+    pub seeders: u32,
+    pub leechers: u32,
+}
+
+/// By info hash. One no tracker answered for is left out.
+pub type ScrapeResponse = std::collections::HashMap<String, SwarmCounts>;

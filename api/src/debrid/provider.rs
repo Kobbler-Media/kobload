@@ -38,49 +38,59 @@ pub trait DebridProvider: Send + Sync {
         100
     }
 
-    // ── Torrent operations ──────────────────────────────────────────────
+    // ── Torrent operations (accounts only, our own engines have none) ───
 
     /// Check instant availability for a batch of info hashes.
     /// Returns only entries for hashes that are cached.
     async fn check_availability(
         &self,
-        http_client: &reqwest::Client,
-        api_key: &str,
-        hashes: &[&str],
-    ) -> Result<Vec<CachedAvailability>, DebridError>;
+        _http_client: &reqwest::Client,
+        _api_key: &str,
+        _hashes: &[&str],
+    ) -> Result<Vec<CachedAvailability>, DebridError> {
+        Ok(Vec::new())
+    }
 
     /// Submit a magnet link for caching. Returns a provider-specific torrent ID.
     async fn add_magnet(
         &self,
-        http_client: &reqwest::Client,
-        api_key: &str,
-        magnet: &str,
-    ) -> Result<String, DebridError>;
+        _http_client: &reqwest::Client,
+        _api_key: &str,
+        _magnet: &str,
+    ) -> Result<String, DebridError> {
+        Err(DebridError::UnsupportedOperation)
+    }
 
     /// Select which files to download from a submitted torrent.
     async fn select_files(
         &self,
-        http_client: &reqwest::Client,
-        api_key: &str,
-        torrent_id: &str,
-        file_ids: &[i32],
-    ) -> Result<(), DebridError>;
+        _http_client: &reqwest::Client,
+        _api_key: &str,
+        _torrent_id: &str,
+        _file_ids: &[i32],
+    ) -> Result<(), DebridError> {
+        Err(DebridError::UnsupportedOperation)
+    }
 
     /// Get the current status and download links for a submitted torrent.
     async fn get_torrent(
         &self,
-        http_client: &reqwest::Client,
-        api_key: &str,
-        torrent_id: &str,
-    ) -> Result<DebridTorrent, DebridError>;
+        _http_client: &reqwest::Client,
+        _api_key: &str,
+        _torrent_id: &str,
+    ) -> Result<DebridTorrent, DebridError> {
+        Err(DebridError::UnsupportedOperation)
+    }
 
     /// Convert a provider download link to a direct, unrestricted stream URL.
     async fn unrestrict_link(
         &self,
-        http_client: &reqwest::Client,
-        api_key: &str,
-        link: &str,
-    ) -> Result<UnrestrictedLink, DebridError>;
+        _http_client: &reqwest::Client,
+        _api_key: &str,
+        _link: &str,
+    ) -> Result<UnrestrictedLink, DebridError> {
+        Err(DebridError::UnsupportedOperation)
+    }
 
     /// Torrents already on the account, keyed by lowercase info hash, every copy of a hash
     /// best-first: copies select different files, and RD allows selecting only once.

@@ -11,6 +11,7 @@ use super::availability::known_availability;
 use super::ranking::{KnownAvailability, RankCandidate, RankPreferences, RankProvider};
 use super::search_log::ListedSearch;
 use super::shared_lookup::SharedLookups;
+use super::swarm_listing::{SwarmListing, is_swarm};
 use super::{indexer_search, usenet_listing, usenet_pack_slot, usenet_search};
 use crate::debrid::{DebridProviderResolver, DebridProviderType};
 use crate::decision_log::types::{LogProviderCall, LogRelease};
@@ -235,6 +236,23 @@ pub async fn stream_search(
         .collect();
     let default_provider = torrent_provider.unwrap_or(&providers[0]);
 
+    let swarm_provider = providers
+        .iter()
+        .find(|p| DebridProviderType::parse(&p.provider_type) == Some(DebridProviderType::Torrent));
+    let mut swarm = match (swarm_provider, ctx.debrid_providers.torrent_engine()) {
+        (Some(provider), Some(engine)) => {
+            SwarmListing::open(
+                ctx.pool,
+                provider.id,
+                engine,
+                &debrid_sources,
+                ctx.definitions,
+            )
+            .await
+        }
+        _ => None,
+    };
+
     // A resolve has to list the account before adding (RD does not dedup), and the
     // listing takes about a second; starting it now hides it behind the search.
     if let Some(provider) = torrent_provider
@@ -402,6 +420,9 @@ pub async fn stream_search(
     // additions (Cardigann) get a supplementary synchronous query below.
     let default_provider_id = default_provider.id;
     let initial_dead_hash_inputs = collect_torrent_hashes(&fast_releases);
+    if let Some(swarm) = &mut swarm {
+        swarm.count_seeders(initial_dead_hash_inputs.clone());
+    }
     let dead_hashes_handle = {
         let pool = ctx.pool.clone();
         let hashes = initial_dead_hash_inputs.clone();
@@ -870,8 +891,8 @@ pub async fn stream_search(
 
     for result in &candidates {
         if result.release.protocol == "torrent" {
-            if let Some(hash) =
-                find_info_hash_for_result(result).filter(|_| torrent_provider.is_some())
+            if let Some(hash) = find_info_hash_for_result(result)
+                .filter(|_| torrent_provider.is_some() || swarm.is_some())
             {
                 let normalized = hash.to_lowercase();
 
@@ -956,10 +977,15 @@ pub async fn stream_search(
                     group: None,
                     audio_languages: Vec::new(),
                 };
-                ranked.push(RankCandidate {
-                    option,
-                    availability,
-                });
+                if let Some(swarm) = &mut swarm {
+                    swarm.offer(&result.release, &option);
+                }
+                if torrent_provider.is_some() {
+                    ranked.push(RankCandidate {
+                        option,
+                        availability,
+                    });
+                }
             }
         } else if result.release.protocol == "usenet"
             && let Some(ref download_url) = result.release.download_url
@@ -969,6 +995,10 @@ pub async fn stream_search(
             ranked.extend(usenet_listing::options(result, &listing, &usenet_providers));
             usenet_listings.push(listing);
         }
+    }
+    if let Some(swarm) = swarm {
+        let offers = swarm.finish(ctx.pool, &ranked).await;
+        ranked.extend(offers);
     }
     if !usenet_listings.is_empty() {
         let wanted = request
@@ -1080,15 +1110,26 @@ fn warm_args(
 impl WarmArgs {
     /// Probes the top results on the provider, so a play is near-instant.
     async fn run(self) {
-        super::warm_cache::warm_top_results(
-            self.pool,
-            self.http_client,
-            self.providers,
+        let swarm = async {
+            if let Some(engine) = self.providers.torrent_engine() {
+                super::swarm_warm::warm(&self.pool, &self.http_client, engine, &self.options).await;
+            }
+        };
+        let on_account: Vec<StreamOption> = self
+            .options
+            .iter()
+            .filter(|o| !is_swarm(o))
+            .cloned()
+            .collect();
+        let accounts = super::warm_cache::warm_top_results(
+            self.pool.clone(),
+            self.http_client.clone(),
+            self.providers.clone(),
             self.events,
-            self.options,
+            on_account,
             self.expected,
-        )
-        .await;
+        );
+        tokio::join!(swarm, accounts);
     }
 }
 

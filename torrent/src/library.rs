@@ -6,7 +6,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use kob_torrent::swarm::{Magnet, Metainfo, Swarm};
-use torrent_proto::{AddRequest, EngineConfig, TorrentStatus};
+use torrent_proto::{
+    AddRequest, EngineConfig, ScrapeRequest, ScrapeResponse, SwarmCounts, TorrentStatus,
+};
 use url::Url;
 
 use crate::disk;
@@ -15,6 +17,7 @@ use crate::error::Error;
 use crate::record::{Keep, Record, Records};
 
 const METADATA_DEADLINE: Duration = Duration::from_secs(45);
+const SCRAPE_LIMIT: Duration = Duration::from_secs(5);
 /// A torrent nobody played is forgotten after this long.
 const LISTED_FOR: i64 = 30 * 60;
 const DAY: i64 = 24 * 60 * 60;
@@ -42,6 +45,11 @@ pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn parse(info_hash: &str) -> Option<[u8; 20]> {
+    let magnet = Magnet::parse(&format!("magnet:?xt=urn:btih:{info_hash}")).ok()?;
+    Some(magnet.info_hash)
 }
 
 fn one_folder(name: &str) -> bool {
@@ -193,6 +201,29 @@ impl Library {
             .fetch_metadata(&magnet, METADATA_DEADLINE)
             .await?;
         Ok((found.torrent, found.meta, found.peers))
+    }
+
+    pub async fn scrape(&self, request: &ScrapeRequest) -> ScrapeResponse {
+        let mut trackers = Vec::new();
+        self.add_trackers(&mut trackers);
+        let hashes: Vec<[u8; 20]> = request
+            .info_hashes
+            .iter()
+            .filter_map(|h| parse(h))
+            .collect();
+        let wait = Duration::from_millis(request.wait_ms).min(SCRAPE_LIMIT);
+        self.swarm
+            .scrape(&trackers, &hashes, wait)
+            .await
+            .into_iter()
+            .map(|(hash, counts)| {
+                let counts = SwarmCounts {
+                    seeders: counts.seeders,
+                    leechers: counts.leechers,
+                };
+                (hash.iter().map(|b| format!("{b:02x}")).collect(), counts)
+            })
+            .collect()
     }
 
     fn add_trackers(&self, trackers: &mut Vec<Url>) {

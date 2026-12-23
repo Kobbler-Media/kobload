@@ -12,6 +12,8 @@ pub enum DebridProviderType {
     Premiumize,
     TorBox,
     Usenet,
+    /// Our own engine, from peers.
+    Torrent,
 }
 
 impl DebridProviderType {
@@ -22,6 +24,7 @@ impl DebridProviderType {
             Self::Premiumize => "premiumize",
             Self::TorBox => "torbox",
             Self::Usenet => "usenet",
+            Self::Torrent => "torrent",
         }
     }
 
@@ -32,6 +35,7 @@ impl DebridProviderType {
             "premiumize" => Some(Self::Premiumize),
             "torbox" => Some(Self::TorBox),
             "usenet" => Some(Self::Usenet),
+            "torrent" => Some(Self::Torrent),
             _ => None,
         }
     }
@@ -43,6 +47,7 @@ impl DebridProviderType {
             Self::Premiumize => "Premiumize",
             Self::TorBox => "TorBox",
             Self::Usenet => "Usenet",
+            Self::Torrent => "Torrents",
         }
     }
 
@@ -50,8 +55,9 @@ impl DebridProviderType {
         matches!(self, Self::TorBox | Self::Usenet)
     }
 
+    /// Whether it is an account torrents can be added to.
     pub fn supports_torrents(&self) -> bool {
-        *self != Self::Usenet
+        !matches!(self, Self::Usenet | Self::Torrent)
     }
 
     /// Short prefix used in provider-prefixed torrent IDs (e.g. "rd_abc123").
@@ -62,6 +68,7 @@ impl DebridProviderType {
             Self::Premiumize => "pm",
             Self::TorBox => "tb",
             Self::Usenet => "nz",
+            Self::Torrent => "bt",
         }
     }
 
@@ -79,6 +86,7 @@ impl DebridProviderType {
             "pm" => Self::Premiumize,
             "tb" => Self::TorBox,
             "nz" => Self::Usenet,
+            "bt" => Self::Torrent,
             _ => return None,
         };
         Some((provider, raw))

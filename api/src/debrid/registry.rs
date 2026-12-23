@@ -5,6 +5,7 @@ use super::premiumize::PremiumizeProvider;
 use super::provider::DebridProvider;
 use super::real_debrid::RealDebridProvider;
 use super::torbox::TorBoxProvider;
+use super::torrent::TorrentProvider;
 use super::types::DebridProviderType;
 use super::usenet::UsenetProvider;
 use crate::torrents::TorrentEngine;
@@ -57,6 +58,7 @@ impl DebridProviderResolver for DefaultDebridProviderResolver {
             DebridProviderType::Premiumize => Arc::new(PremiumizeProvider),
             DebridProviderType::TorBox => Arc::new(TorBoxProvider),
             DebridProviderType::Usenet => Arc::new(UsenetProvider::new(self.usenet.clone())),
+            DebridProviderType::Torrent => Arc::new(TorrentProvider::new(self.torrents.clone())),
         }
     }
 

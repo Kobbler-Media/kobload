@@ -133,10 +133,11 @@ pub async fn begin(pool: &PgPool, request: &StreamResolveRequest) -> Option<Uuid
     let (provider_name, provider_type) = provider(pool, request.debrid_provider_id)
         .await
         .unwrap_or_default();
-    let source = if provider_type == "usenet" || request.nzb_ref.is_some() {
-        "usenet"
-    } else {
-        "debrid"
+    let source = match provider_type.as_str() {
+        "torrent" => "torrent",
+        "usenet" => "usenet",
+        _ if request.nzb_ref.is_some() => "usenet",
+        _ => "debrid",
     };
     let raw = raw_title(pool, request)
         .await

@@ -47,6 +47,19 @@ pub async fn bootstrap_admin(
     Ok(generated)
 }
 
+/// Lists the torrent engine beside the debrid accounts once one is configured. It can be
+/// switched off there like any of them.
+pub async fn ensure_torrent_provider(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO debrid_providers (name, provider_type, api_key)
+         SELECT 'Torrents', 'torrent', ''
+         WHERE NOT EXISTS (SELECT 1 FROM debrid_providers WHERE provider_type = 'torrent')"
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 // Gap-fill each default rather than bailing when the table is non-empty: a
 // single-type backfill migration (e.g. 0077 seeding "sports") otherwise leaves a
 // fresh DB with only that row, and the old count>0 guard skipped the rest. Uses

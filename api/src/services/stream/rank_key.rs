@@ -14,6 +14,16 @@ pub struct RankFacts {
     pub risk: u8,
     pub ready: bool,
     pub likely: bool,
+    pub seeded: bool,
+}
+
+/// What says a release in the available tier can start.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Vouched {
+    Cached,
+    /// A swarm takes seconds to start, and can stall.
+    Swarm,
+    Nobody,
 }
 
 /// In the available tier a ready copy skips the `open_*` checks, which ask whether a release
@@ -28,7 +38,7 @@ pub struct RankKey {
     open_language: bool,
     open_suspect: bool,
     outside_tier_continuity: continuity::Rank,
-    unvouched: bool,
+    vouched: Vouched,
     open_risk: u8,
     language_missing: bool,
     suspect: bool,
@@ -55,7 +65,11 @@ impl RankFacts {
             } else {
                 self.continuity
             },
-            unvouched: !(self.likely || certain),
+            vouched: match (self.likely || certain, self.seeded) {
+                (true, _) => Vouched::Cached,
+                (false, true) => Vouched::Swarm,
+                (false, false) => Vouched::Nobody,
+            },
             open_risk: if certain { 0 } else { self.risk },
             language_missing: self.language_missing,
             suspect: self.suspect,
@@ -87,6 +101,7 @@ mod tests {
             risk: 0,
             ready: false,
             likely: true,
+            seeded: false,
         }
     }
 
@@ -130,6 +145,13 @@ mod tests {
                 RankFacts {
                     risk: 3,
                     ..cached()
+                },
+            ),
+            (
+                "well seeded, from our own engine",
+                RankFacts {
+                    seeded: true,
+                    ..unknown()
                 },
             ),
             ("unknown torrent", unknown()),

@@ -7,7 +7,7 @@ use tracing::warn;
 use super::attempt_log::{AttemptLog, Origin, Started, Step};
 use super::length_check::{self, Served};
 use super::outcomes::record_report;
-use super::resolve::{StreamResolveContext, expected, lane};
+use super::resolve::{StreamResolveContext, expected, lane, target};
 use super::service::StreamSearchError;
 use super::usenet_failure;
 use super::usenet_flight::{self, ImportJob};
@@ -18,7 +18,7 @@ use crate::engine_settings::STREAM_TTL;
 use crate::repositories::stream_attempts::Change;
 use crate::repositories::usenet_releases::{self, UsenetRelease};
 use crate::usenet::UsenetEngine;
-use crate::usenet::outputs::{self, Target, Unplayable};
+use crate::usenet::outputs::{self, Unplayable};
 use nats_jobs::NzbRef;
 use nats_jobs::types::{StreamOutcomeReport, StreamResolveRequest, StreamResolveResponse};
 use usenet_proto::{ImportMode, ImportResponse, OutputInfo, Purpose};
@@ -226,18 +226,6 @@ async fn listed(
         }
     }
     Err(failed("This NZB is not listed any more; search again"))
-}
-
-fn target(request: &StreamResolveRequest) -> Target {
-    if let Some(episode) = request.episode {
-        return Target::for_episode(episode);
-    }
-    [&request.file_name, &request.release_title]
-        .into_iter()
-        .flatten()
-        .map(|t| Target::from_title(t))
-        .find(|t| *t != Target::Largest)
-        .unwrap_or(Target::Largest)
 }
 
 fn response(

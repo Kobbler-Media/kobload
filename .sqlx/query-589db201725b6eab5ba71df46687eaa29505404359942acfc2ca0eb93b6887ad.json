@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO debrid_providers (name, provider_type, api_key)\n         SELECT 'Torrents', 'torrent', ''\n         WHERE NOT EXISTS (SELECT 1 FROM debrid_providers WHERE provider_type = 'torrent')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "589db201725b6eab5ba71df46687eaa29505404359942acfc2ca0eb93b6887ad"
+}

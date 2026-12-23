@@ -4,7 +4,9 @@ use std::time::Duration;
 use reqwest::{Method, RequestBuilder, Response};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use torrent_proto::{AddRequest, EngineStatus, Purpose, StreamClaims, TorrentStatus};
+use torrent_proto::{
+    AddRequest, EngineStatus, Purpose, ScrapeRequest, ScrapeResponse, StreamClaims, TorrentStatus,
+};
 
 use crate::engine_settings::EngineSettings;
 use crate::vpn::Tunnel;
@@ -86,6 +88,23 @@ impl TorrentEngine {
         let action = if paused { "pause" } else { "resume" };
         send(self.request(Method::POST, &format!("/v1/torrents/{hash}/{action}"))).await?;
         Ok(())
+    }
+
+    /// Live seeder counts, for what the trackers answered within `wait`.
+    pub async fn scrape(
+        &self,
+        info_hashes: Vec<String>,
+        wait: Duration,
+    ) -> Result<ScrapeResponse, TorrentEngineError> {
+        let request = ScrapeRequest {
+            info_hashes,
+            wait_ms: u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
+        };
+        let sent = self
+            .request(Method::POST, "/v1/scrape")
+            .timeout(wait + STATUS_TIMEOUT)
+            .json(&request);
+        json(sent).await
     }
 
     /// Fetches the ends of a file, so playing it starts at once.

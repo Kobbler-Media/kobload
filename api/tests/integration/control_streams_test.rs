@@ -221,7 +221,7 @@ async fn the_list_pages_and_filters_by_source() {
             .unwrap()
             .is_empty()
     );
-    for bad in ["?source=torrent", "?outcome=maybe", "?before=nope"] {
+    for bad in ["?source=carrier-pigeon", "?outcome=maybe", "?before=nope"] {
         let resp = fx
             .server
             .admin_client()

@@ -59,6 +59,7 @@ impl Service {
         let engine = Engine::start_on(network, options(&dir), config, |swarm| {
             swarm.enable_dht = false;
             swarm.enable_trackers = false;
+            swarm.allow_local_trackers = true;
         })
         .await
         .unwrap();

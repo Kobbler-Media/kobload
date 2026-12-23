@@ -2,6 +2,7 @@
 
 mod library;
 mod proxy;
+mod scrape;
 mod seeder;
 mod settings;
 mod streaming;

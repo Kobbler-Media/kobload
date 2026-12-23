@@ -4,10 +4,7 @@ use async_trait::async_trait;
 use usenet_proto::{ImportRequest, ImportResponse};
 
 use super::provider::DebridProvider;
-use super::types::{
-    CachedAvailability, DebridAccountStatus, DebridError, DebridProviderType, DebridTorrent,
-    UnrestrictedLink,
-};
+use super::types::{DebridAccountStatus, DebridError, DebridProviderType};
 use crate::usenet::{EngineError, UsenetEngine};
 
 /// Streams from our own usenet engine. It holds no torrents, and needs no API key: the
@@ -63,52 +60,6 @@ impl DebridProvider for UsenetProvider {
 
     async fn usenet_release(&self, release_key: &str) -> Result<ImportResponse, DebridError> {
         Ok(self.engine()?.release(release_key).await?)
-    }
-
-    async fn check_availability(
-        &self,
-        _http_client: &reqwest::Client,
-        _api_key: &str,
-        _hashes: &[&str],
-    ) -> Result<Vec<CachedAvailability>, DebridError> {
-        Ok(Vec::new())
-    }
-
-    async fn add_magnet(
-        &self,
-        _http_client: &reqwest::Client,
-        _api_key: &str,
-        _magnet: &str,
-    ) -> Result<String, DebridError> {
-        Err(DebridError::UnsupportedOperation)
-    }
-
-    async fn select_files(
-        &self,
-        _http_client: &reqwest::Client,
-        _api_key: &str,
-        _torrent_id: &str,
-        _file_ids: &[i32],
-    ) -> Result<(), DebridError> {
-        Err(DebridError::UnsupportedOperation)
-    }
-
-    async fn get_torrent(
-        &self,
-        _http_client: &reqwest::Client,
-        _api_key: &str,
-        _torrent_id: &str,
-    ) -> Result<DebridTorrent, DebridError> {
-        Err(DebridError::UnsupportedOperation)
-    }
-
-    async fn unrestrict_link(
-        &self,
-        _http_client: &reqwest::Client,
-        _api_key: &str,
-        _link: &str,
-    ) -> Result<UnrestrictedLink, DebridError> {
-        Err(DebridError::UnsupportedOperation)
     }
 
     async fn get_account_status(

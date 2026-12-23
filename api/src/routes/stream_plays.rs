@@ -177,8 +177,11 @@ async fn list(
         ));
     }
     let source = query.source.as_deref().filter(|s| !s.is_empty());
-    if source.is_some_and(|s| !matches!(s, "debrid" | "usenet")) {
-        return Err((StatusCode::BAD_REQUEST, "source is debrid or usenet".into()));
+    if source.is_some_and(|s| !matches!(s, "debrid" | "usenet" | "torrent")) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "source is debrid, usenet or torrent".into(),
+        ));
     }
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let rows = repo::list(

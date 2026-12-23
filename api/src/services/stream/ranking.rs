@@ -33,6 +33,8 @@ pub enum KnownAvailability {
     /// users unrestricted the hash), not from a check against our account, so
     /// it means "recently cached for someone" rather than "cached for us".
     LikelyAvailable,
+    /// Trackers name enough seeders right now to play it from our own engine.
+    Seeded,
     /// Nothing known either way.
     Unknown,
     /// Its name carries a tag the provider refuses, or Torrentio left it out of its debrid
@@ -95,7 +97,9 @@ fn group(availability: KnownAvailability, played: bool, playback_failed: bool) -
         A::Dead | A::Blocked => StreamGroup::Failed,
         A::LikelyDead | A::LikelyRefused => StreamGroup::Uncached,
         _ if played => StreamGroup::Played,
-        A::InAccount | A::Available | A::LikelyAvailable | A::Unknown => StreamGroup::Available,
+        A::InAccount | A::Available | A::LikelyAvailable | A::Seeded | A::Unknown => {
+            StreamGroup::Available
+        }
     }
 }
 
@@ -103,7 +107,7 @@ fn exposed(availability: KnownAvailability, played: bool) -> StreamAvailability 
     use KnownAvailability as A;
     match availability {
         A::Available | A::InAccount => StreamAvailability::Ready,
-        A::LikelyAvailable => StreamAvailability::Likely,
+        A::LikelyAvailable | A::Seeded => StreamAvailability::Likely,
         A::Unknown if played => StreamAvailability::Likely,
         A::Unknown => StreamAvailability::Unknown,
         A::LikelyDead | A::LikelyRefused | A::Dead | A::Blocked => StreamAvailability::Uncached,
@@ -298,6 +302,7 @@ pub async fn rank(
                     KnownAvailability::InAccount | KnownAvailability::Available
                 ),
                 likely: availability == KnownAvailability::LikelyAvailable,
+                seeded: availability == KnownAvailability::Seeded,
             };
             let score = fit.sort_score - penalty * fit.sort_score.abs() + facts.score_edge();
             let why = explain(&Explained {
@@ -342,7 +347,13 @@ fn explain(e: &Explained<'_>) -> Vec<String> {
     if e.same_pack {
         say("Same pack as the previous episode");
     }
+    let swarm = super::swarm_listing::is_swarm(e.option);
     say(match e.availability {
+        A::Available if swarm => "Our torrent engine got its start quickly",
+        A::Seeded => "Well seeded right now",
+        A::LikelyDead if swarm => "Few seeders right now",
+        A::Dead if swarm => "Our torrent engine found nobody sharing it",
+        A::Unknown if swarm => "No tracker knows how well seeded it is",
         A::InAccount => "Already on the account",
         A::Available => "Our probe found it cached",
         A::LikelyAvailable if e.option.source_type == StreamSourceType::Usenet => {

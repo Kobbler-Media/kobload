@@ -35,6 +35,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/torrents/{hash}/pause", post(jobs::pause))
         .route("/v1/torrents/{hash}/resume", post(jobs::resume))
         .route("/v1/torrents/{hash}/files/{file}/warm", post(jobs::warm))
+        .route("/v1/scrape", post(jobs::scrape))
         .route("/v1/config/refresh", post(jobs::refresh))
         .route("/v1/status", get(jobs::status))
         .route("/v1/vpn/ip", get(jobs::public_ip))

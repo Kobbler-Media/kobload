@@ -8,6 +8,7 @@ pub mod real_debrid;
 mod registry;
 pub mod throttle;
 pub mod torbox;
+pub mod torrent;
 pub mod types;
 pub mod usenet;
 

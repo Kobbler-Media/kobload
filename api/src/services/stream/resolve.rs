@@ -18,6 +18,7 @@ use super::service::StreamSearchError;
 use super::warm_cache::{self, WarmCacheEntry, WarmCacheKey};
 use crate::repositories::stream_attempts::Change;
 use crate::repositories::usenet_releases::{self, UsenetRelease};
+use crate::usenet::outputs::Target;
 use crate::video_length::Expected;
 
 const USENET_KEY_PREFIX: &str = "nzb-";
@@ -72,7 +73,9 @@ async fn resolve_any(
 
     let provider = ctx.debrid_providers.get(&provider_type);
 
-    if provider_type == DebridProviderType::Usenet {
+    if provider_type == DebridProviderType::Torrent {
+        super::swarm_resolve::resolve(ctx, request).await
+    } else if provider_type == DebridProviderType::Usenet {
         super::usenet_resolve::resolve(ctx, provider, &provider_config.api_key, request).await
     } else if let Some(nzb_ref) = &request.nzb_ref {
         let release = usenet_releases::get(ctx.pool, nzb_ref)
@@ -126,6 +129,19 @@ pub(super) fn lane(request: &StreamResolveRequest) -> Lane {
 
 pub(super) fn expected(request: &StreamResolveRequest) -> Expected {
     Expected::for_stream(request.episode, request.runtime_minutes)
+}
+
+/// Which file of a release the request is for, when it does not name one.
+pub(super) fn target(request: &StreamResolveRequest) -> Target {
+    if let Some(episode) = request.episode {
+        return Target::for_episode(episode);
+    }
+    [&request.file_name, &request.release_title]
+        .into_iter()
+        .flatten()
+        .map(|t| Target::from_title(t))
+        .find(|t| *t != Target::Largest)
+        .unwrap_or(Target::Largest)
 }
 
 async fn resolve_torrent(

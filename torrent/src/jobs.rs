@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
-use torrent_proto::{AddRequest, EngineStatus, TorrentStatus};
+use torrent_proto::{AddRequest, EngineStatus, ScrapeRequest, ScrapeResponse, TorrentStatus};
 
 use crate::error::Error;
 use crate::state::AppState;
@@ -18,6 +18,13 @@ pub async fn add(
         state.engine.connected().await?;
     }
     Ok(Json(state.engine.library.add(&request).await?.status()))
+}
+
+pub async fn scrape(
+    State(state): State<AppState>,
+    Json(request): Json<ScrapeRequest>,
+) -> Json<ScrapeResponse> {
+    Json(state.engine.library.scrape(&request).await)
 }
 
 pub async fn list(State(state): State<AppState>) -> Json<Vec<TorrentStatus>> {
