@@ -106,10 +106,7 @@ pub(super) async fn do_immediate_search(
     request: &WantServiceRequest,
     collector: Option<&DecisionCollector>,
 ) -> Result<ImmediateSearchResult, String> {
-    let indexer_ctx = IndexerContext {
-        pool: ctx.pool,
-        http_client: ctx.http_client,
-    };
+    let indexer_ctx = IndexerContext::new(ctx.pool, ctx.http_client);
 
     let mut patterns = request.patterns.clone();
     let mut match_targets = request.match_targets.clone();
@@ -791,10 +788,7 @@ mod tests {
         let _lock = test_db_lock().await;
         let pool = test_pool().await;
         let http_client = crate::http::new_client();
-        let ctx = IndexerContext {
-            pool: &pool,
-            http_client: &http_client,
-        };
+        let ctx = IndexerContext::new(&pool, &http_client);
         let resolver = DefaultIndexerResolver::new(Default::default());
 
         // Clean up all existing sources

@@ -2496,6 +2496,7 @@ dependencies = [
  "tokio-stream",
  "tokio-test",
  "tokio-util",
+ "torrent-proto",
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",

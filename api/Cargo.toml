@@ -95,6 +95,7 @@ lz-str = "0.2.1"
 
 # Cardigann YAML indexer engine
 cardigann = { path = "../cardigann" }
+torrent-proto = { path = "../torrent-proto" }
 usenet-proto = { path = "../usenet-proto" }
 # NNTP login test for usenet servers.
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

@@ -219,10 +219,7 @@ async fn test_indexer_connection(
         }
     };
 
-    let ctx = IndexerContext {
-        pool: &state.pool,
-        http_client: &state.http_client,
-    };
+    let ctx = IndexerContext::new(&state.pool, &state.http_client);
 
     match handler.test_connection(&ctx, &req.handler_config).await {
         Ok(msg) => Json(serde_json::json!({ "success": true, "message": msg })).into_response(),

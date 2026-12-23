@@ -16,8 +16,9 @@ use uuid::Uuid;
 
 use super::tv_watch::{TvWatch, usenet_release};
 use kobload_api::debrid::DefaultDebridProviderResolver;
+use kobload_api::engine_settings::EngineSettings;
 use kobload_api::repositories::{usenet_releases, watch as watch_repo};
-use kobload_api::usenet::{EngineSettings, UsenetEngine};
+use kobload_api::usenet::UsenetEngine;
 use kobload_api::watch::Release;
 use nats_jobs::NzbRef;
 use nats_jobs::types::{StreamOption, StreamSourceType};

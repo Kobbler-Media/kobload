@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::common::usenet::{CONTROL_KEY, INDEXER_KEY, STREAM_SECRET, Served, UsenetRig};
+use kobload_api::engine_settings::{EngineSettings, USENET};
 use kobload_api::jobs::handlers::CacheCleanupHandler;
 use kobload_api::jobs::worker::JobHandler;
 use kobload_api::repositories::{app_settings, usenet_releases};
-use kobload_api::usenet::EngineSettings;
 use nats_jobs::types::StreamAvailability;
 
 fn text(body: &Value) -> &str {
@@ -470,7 +470,7 @@ fn test_weak_or_partial_engine_settings_refuse_to_start() {
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect();
-        EngineSettings::from_lookup(move |name| {
+        EngineSettings::from_lookup(&USENET, move |name| {
             vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
         })
     };
@@ -504,7 +504,7 @@ fn test_the_shipped_env_templates_start() {
             .filter_map(|l| l.split_once('='))
             .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
             .collect();
-        let settings = EngineSettings::from_lookup(|name| {
+        let settings = EngineSettings::from_lookup(&USENET, |name| {
             vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
         });
         assert!(

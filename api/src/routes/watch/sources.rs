@@ -419,10 +419,7 @@ pub(super) async fn proxy_newznab(
         "Indexer handler not found".to_string(),
     ))?;
 
-    let indexer_ctx = IndexerContext {
-        pool: &state.pool,
-        http_client: &state.http_client,
-    };
+    let indexer_ctx = IndexerContext::new(&state.pool, &state.http_client);
 
     let query_value = normalize_query(&query.params);
     let search_request = IndexerSearchRequest {

@@ -16,6 +16,7 @@ use crate::jobs;
 use crate::repositories::debrid_accounts::{self, AccountStatus};
 use crate::repositories::{hash_index, watch as watch_repo};
 use crate::state::AppState;
+use crate::vpn::{Traffic, via};
 
 #[derive(Debug, Serialize)]
 pub struct DebridProviderRow {
@@ -281,7 +282,7 @@ async fn test_provider_config(
     };
 
     match handler
-        .get_account_status(&state.http_client, &req.api_key)
+        .get_account_status(&via(Traffic::Debrid, &state.http_client), &req.api_key)
         .await
     {
         Ok(status) => Json(TestDebridProviderResult {

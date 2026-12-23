@@ -6,8 +6,7 @@ use usenet_proto::{
     StreamClaims,
 };
 
-/// kobbler keeps a resolved URL this long before it resolves again.
-pub const STREAM_TTL: Duration = Duration::from_secs(6 * 3600);
+use crate::engine_settings::EngineSettings;
 
 /// A pack import reads the first segment of every file before it answers.
 const IMPORT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -19,72 +18,6 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(300);
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(2);
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(2);
-
-#[derive(Clone)]
-pub struct EngineSettings {
-    pub engine_url: String,
-    pub stream_base_url: String,
-    pub control_key: String,
-    pub stream_secret: String,
-}
-
-impl std::fmt::Debug for EngineSettings {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EngineSettings")
-            .field("engine_url", &self.engine_url)
-            .field("stream_base_url", &self.stream_base_url)
-            .finish_non_exhaustive()
-    }
-}
-
-impl EngineSettings {
-    pub fn from_env() -> Result<Option<Self>, String> {
-        Self::from_lookup(|name| std::env::var(name).ok())
-    }
-
-    /// Unset means usenet streaming is off; set partly, or with weak or shared secrets,
-    /// kobload refuses to start rather than run with a guessable key.
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
-        const NAMES: [&str; 4] = [
-            "USENET_ENGINE_URL",
-            "USENET_STREAM_BASE_URL",
-            "USENET_CONTROL_KEY",
-            "USENET_STREAM_SECRET",
-        ];
-        let [engine_url, stream_base_url, control_key, stream_secret] = NAMES.map(|name| {
-            lookup(name)
-                .map(|v| v.trim().trim_end_matches('/').to_string())
-                .filter(|v| !v.is_empty())
-        });
-        let (Some(engine_url), Some(stream_base_url), Some(control_key), Some(stream_secret)) =
-            (engine_url, stream_base_url, control_key, stream_secret)
-        else {
-            let set: Vec<&str> = NAMES
-                .into_iter()
-                .filter(|name| lookup(name).is_some_and(|v| !v.trim().is_empty()))
-                .collect();
-            return match set.as_slice() {
-                [] => Ok(None),
-                set => Err(format!(
-                    "The usenet engine needs all of {} set, but only {} are",
-                    NAMES.join(", "),
-                    set.join(", ")
-                )),
-            };
-        };
-        usenet_proto::check_secrets(&[
-            ("USENET_CONTROL_KEY", &control_key),
-            ("USENET_STREAM_SECRET", &stream_secret),
-        ])
-        .map_err(|e| e.to_string())?;
-        Ok(Some(Self {
-            engine_url,
-            stream_base_url,
-            control_key,
-            stream_secret,
-        }))
-    }
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {

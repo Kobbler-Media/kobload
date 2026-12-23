@@ -8,6 +8,7 @@ use tracing::warn;
 use super::{DebridAccountStatus, DebridProviderResolver};
 use crate::repositories::RepositoryError;
 use crate::repositories::debrid_accounts::{self as repo, DebridAccountRow};
+use crate::vpn::{Traffic, via};
 
 pub fn expires_at(status: &DebridAccountStatus) -> Option<OffsetDateTime> {
     status
@@ -26,7 +27,7 @@ pub async fn check(
         .get_by_str(provider_type)
         .ok_or_else(|| format!("Unknown provider type: {provider_type}"))?;
     handler
-        .get_account_status(http, api_key)
+        .get_account_status(&via(Traffic::Debrid, http), api_key)
         .await
         .map_err(|e| e.to_string())
 }

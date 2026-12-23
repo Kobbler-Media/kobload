@@ -1205,10 +1205,7 @@ pub async fn backlog_search_pattern(
                 "Running per-episode fallback searches for missing episodes"
             );
 
-            let indexer_ctx = IndexerContext {
-                pool: &state.pool,
-                http_client: &state.http_client,
-            };
+            let indexer_ctx = IndexerContext::new(&state.pool, &state.http_client);
 
             for (i, ep_ref) in missing.iter().enumerate() {
                 // Brief delay between searches to be kind to indexer APIs
@@ -1649,7 +1646,7 @@ async fn enrich_hash_index_from_external(
     use crate::hash_sources::torrentio::TorrentioClient;
     use crate::repositories::hash_index;
 
-    let client = TorrentioClient::new(http_client.clone());
+    let client = TorrentioClient::new(crate::vpn::via(crate::vpn::Traffic::Indexers, http_client));
     let results = if is_movie {
         client.search_movie(imdb_id).await
     } else if let (Some(s), Some(e)) = (season, episode) {

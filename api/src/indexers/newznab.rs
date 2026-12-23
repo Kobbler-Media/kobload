@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::prowlarr::parse_newznab_rss;
 use crate::repositories::indexer_rss_cache as cache_repo;
 use crate::repositories::watch as watch_repo;
+use crate::vpn::{Traffic, via};
 use crate::watch::Release;
 
 use super::types::{
@@ -421,7 +422,7 @@ pub async fn fetch_caps_at(
         params.push(("apikey".to_string(), api_key.to_string()));
     }
 
-    let resp = http_client
+    let resp = via(Traffic::Indexers, http_client)
         .get(api_url(base_url))
         .query(&params)
         .send()

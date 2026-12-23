@@ -264,10 +264,7 @@ pub(super) async fn run_episode_fallback(
             "Phase 3: searching for individual episodes"
         );
 
-        let indexer_ctx = IndexerContext {
-            pool: ctx.pool,
-            http_client: ctx.http_client,
-        };
+        let indexer_ctx = IndexerContext::new(ctx.pool, ctx.http_client);
 
         for ep_ref in &missing {
             if let Some(id) = watch_pattern_id

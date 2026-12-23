@@ -32,6 +32,7 @@ use crate::services::want::scoring::SearchContext;
 use crate::trash_filters::TrashFilterCache;
 use crate::usenet::outputs::Target;
 use crate::video_length::Expected;
+use crate::vpn::{Traffic, via};
 use crate::watch::Release;
 use crate::xem::XemCache;
 use nats_jobs::types::{StreamOption, StreamSearchRequest, StreamSearchResponse, StreamSourceType};
@@ -1540,6 +1541,7 @@ fn spawn_external_apis(
     request: &StreamSearchRequest,
     real_debrid_key: Option<String>,
 ) -> ExternalApiHandles {
+    let http_client = &via(Traffic::Indexers, http_client);
     let external_ids = request
         .media_want
         .as_ref()

@@ -81,7 +81,7 @@ pub fn refuse_internal(addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, &'stat
 
 // Hostnames are judged by shape here: single-label names are container or LAN names, and
 // the reserved suffixes never reach the internet.
-fn internal(url: &Url) -> bool {
+pub fn internal(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return true;
     };

@@ -59,6 +59,29 @@ where
     Ok(())
 }
 
+/// A setting that must not quietly fall back to its default: an unreadable one is an error.
+pub async fn get_as<'e, E, T>(exec: E, key: &str) -> Result<T>
+where
+    E: Executor<'e, Database = Postgres>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    match get(exec, key).await? {
+        Some(value) => {
+            serde_json::from_value(value).map_err(|e| sqlx::Error::Decode(Box::new(e)).into())
+        }
+        None => Ok(T::default()),
+    }
+}
+
+pub async fn set_as<'e, E, T>(exec: E, key: &str, setting: &T) -> Result<()>
+where
+    E: Executor<'e, Database = Postgres>,
+    T: serde::Serialize,
+{
+    let value = serde_json::to_value(setting).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+    set(exec, key, &value).await
+}
+
 /// Well-known settings keys.
 pub mod keys {
     pub const PROTOCOL_DEFAULTS: &str = "protocol_defaults";
@@ -68,6 +91,8 @@ pub mod keys {
     pub const DEBRID_LOGGING_ENABLED: &str = "debrid_logging_enabled";
     pub const KOBLEM_SETTINGS: &str = "koblem_settings";
     pub const MIN_VIDEO_MINUTES: &str = "min_video_minutes";
+    pub const VPN: &str = "vpn";
+    pub const TORRENTS: &str = "torrents";
 }
 
 /// Protocol defaults stored in app_settings.

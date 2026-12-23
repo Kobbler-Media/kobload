@@ -66,10 +66,7 @@ async fn search_and_download(
         None
     };
 
-    let indexer_ctx = IndexerContext {
-        pool: &state.pool,
-        http_client: &state.http_client,
-    };
+    let indexer_ctx = IndexerContext::new(&state.pool, &state.http_client);
 
     let mut patterns = request.patterns.clone();
     let mut match_targets = request.match_targets.clone();

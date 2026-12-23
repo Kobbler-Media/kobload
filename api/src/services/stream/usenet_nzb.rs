@@ -3,8 +3,9 @@ use quick_xml::events::{BytesStart, Event};
 use reqwest::StatusCode;
 
 use super::usenet_failure::indexer_refused;
-use crate::payload_fetch::{PayloadClients, PayloadError, PayloadGet};
+use crate::payload_fetch::{PayloadError, PayloadGet};
 use crate::redirect_guard::Origin;
+use crate::vpn::payload_clients;
 
 /// Season-pack NZBs run to tens of MB; anything past this is not an NZB worth importing.
 pub const MAX_NZB_BYTES: usize = 128 << 20;
@@ -58,7 +59,7 @@ pub fn is_nzb_document(body: &[u8]) -> bool {
 /// it) is ever reported.
 pub async fn fetch(download_url: &str, origin: Origin) -> Result<Vec<u8>, FetchError> {
     let unreachable = |e: reqwest::Error| FetchError::Unreachable(e.without_url().to_string());
-    let mut resp = PayloadClients::shared()
+    let mut resp = payload_clients()
         .get(PayloadGet {
             url: download_url,
             origin,

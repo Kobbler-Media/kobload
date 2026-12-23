@@ -83,10 +83,7 @@ pub async fn search(
         .map(season_episode_from_media_want)
         .unwrap_or((None, None));
 
-    let indexer_ctx = IndexerContext {
-        pool: ctx.pool,
-        http_client: ctx.http_client,
-    };
+    let indexer_ctx = IndexerContext::new(ctx.pool, ctx.http_client);
 
     let enabled_sources = watch_repo::list_enabled_sources(ctx.pool)
         .await

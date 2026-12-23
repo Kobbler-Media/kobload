@@ -9,6 +9,8 @@ use dashmap::DashMap;
 use tracing::warn;
 use usenet_proto::{ImportRequest, ImportResponse};
 
+use crate::vpn::{Traffic, via};
+
 use super::magnet;
 use super::provider::DebridProvider;
 use super::types::{
@@ -479,6 +481,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         hashes: &[&str],
     ) -> Result<Vec<CachedAvailability>, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.check_availability(http_client, api_key, hashes))
             .await
     }
@@ -489,6 +492,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         magnet: &str,
     ) -> Result<String, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         let add = || {
             self.run_as(Call::Add, || {
                 self.inner.add_magnet(http_client, api_key, magnet)
@@ -518,6 +522,7 @@ impl DebridProvider for Throttled {
         torrent_id: &str,
         file_ids: &[i32],
     ) -> Result<(), DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| {
             self.inner
                 .select_files(http_client, api_key, torrent_id, file_ids)
@@ -531,6 +536,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         torrent_id: &str,
     ) -> Result<DebridTorrent, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.get_torrent(http_client, api_key, torrent_id))
             .await
             .map(DebridTorrent::failing_fakes)
@@ -542,6 +548,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         link: &str,
     ) -> Result<UnrestrictedLink, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run_as(Call::Unrestrict, || {
             self.inner.unrestrict_link(http_client, api_key, link)
         })
@@ -553,6 +560,7 @@ impl DebridProvider for Throttled {
         http_client: &reqwest::Client,
         api_key: &str,
     ) -> Result<HashMap<String, Vec<ExistingTorrent>>, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.find_existing_torrents(http_client, api_key))
             .await
     }
@@ -563,6 +571,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         torrent_id: &str,
     ) -> Result<(), DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.delete_torrent(http_client, api_key, torrent_id))
             .await
     }
@@ -572,6 +581,7 @@ impl DebridProvider for Throttled {
         http_client: &reqwest::Client,
         api_key: &str,
     ) -> Result<Option<ActiveSlots>, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.active_slots(http_client, api_key))
             .await
     }
@@ -582,6 +592,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         ids: &[&str],
     ) -> Result<Vec<bool>, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.check_usenet_cached(http_client, api_key, ids))
             .await
     }
@@ -592,6 +603,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         download_url: &str,
     ) -> Result<String, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.add_nzb(http_client, api_key, download_url))
             .await
     }
@@ -602,6 +614,7 @@ impl DebridProvider for Throttled {
         api_key: &str,
         id: &str,
     ) -> Result<UsenetDownload, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.get_usenet_download(http_client, api_key, id))
             .await
     }
@@ -611,6 +624,7 @@ impl DebridProvider for Throttled {
         http_client: &reqwest::Client,
         api_key: &str,
     ) -> Result<DebridAccountStatus, DebridError> {
+        let http_client = &via(Traffic::Debrid, http_client);
         self.run(|| self.inner.get_account_status(http_client, api_key))
             .await
     }

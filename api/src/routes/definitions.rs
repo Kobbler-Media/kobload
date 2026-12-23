@@ -13,6 +13,7 @@ use tracing::{error, info};
 use crate::auth::require_auth;
 use crate::indexers::cardigann::reload_definitions;
 use crate::state::AppState;
+use crate::vpn::{Traffic, via};
 
 const PROWLARR_INDEXERS_TARBALL: &str =
     "https://github.com/Prowlarr/Indexers/archive/refs/heads/master.tar.gz";
@@ -118,7 +119,7 @@ async fn test_definition(
         }
     };
 
-    let engine = cardigann::CardigannEngine::new(state.http_client.clone());
+    let engine = cardigann::CardigannEngine::new(via(Traffic::Indexers, &state.http_client));
     match engine.test_login(&def, &body.config).await {
         Ok(()) => (StatusCode::OK, Json(serde_json::json!({"status": "ok"}))),
         Err(e) => (

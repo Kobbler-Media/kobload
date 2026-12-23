@@ -41,10 +41,7 @@ async fn two_indexers(show: &str) -> TwoIndexers {
 }
 
 async fn searched(rig: &UsenetRig, media_type_id: Option<Uuid>) -> Result<IndexerSearch, String> {
-    let ctx = IndexerContext {
-        pool: &rig.tv.server.pool,
-        http_client: &rig.tv.server.app_state.http_client,
-    };
+    let ctx = IndexerContext::new(&rig.tv.server.pool, &rig.tv.server.app_state.http_client);
     search_indexers(&SearchIndexersParams {
         ctx: &ctx,
         indexers: rig.tv.server.app_state.indexers.as_ref(),

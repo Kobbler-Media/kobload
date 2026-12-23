@@ -77,7 +77,7 @@ pub async fn check_native_rss_with_watermark(
         .get(&source.handler_type)
         .ok_or_else(|| format!("{} handler not registered", source.handler_type))?;
 
-    let ctx = IndexerContext { pool, http_client };
+    let ctx = IndexerContext::new(pool, http_client);
 
     // Load existing watermark from source state
     let watermark: RssWatermark = source

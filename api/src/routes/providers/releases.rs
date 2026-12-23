@@ -167,10 +167,7 @@ async fn search_releases(
         None
     };
 
-    let indexer_ctx = IndexerContext {
-        pool: &state.pool,
-        http_client: &state.http_client,
-    };
+    let indexer_ctx = IndexerContext::new(&state.pool, &state.http_client);
 
     let mut patterns = search_terms_from_media_want(media_want);
     let mut match_targets = match_targets_from_media_want(media_want);

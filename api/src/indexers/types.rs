@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::repositories::watch as watch_repo;
+use crate::vpn::{Traffic, via};
 use crate::watch::{ExternalId, Release};
 
 /// Per-search-type capability info from a Newznab caps endpoint.
@@ -115,7 +116,17 @@ pub struct IndexerCapabilities {
 #[derive(Debug, Clone)]
 pub struct IndexerContext<'a> {
     pub pool: &'a PgPool,
-    pub http_client: &'a reqwest::Client,
+    pub http_client: reqwest::Client,
+}
+
+impl<'a> IndexerContext<'a> {
+    /// `direct` is used unless indexers are switched to the VPN.
+    pub fn new(pool: &'a PgPool, direct: &reqwest::Client) -> Self {
+        Self {
+            pool,
+            http_client: via(Traffic::Indexers, direct),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

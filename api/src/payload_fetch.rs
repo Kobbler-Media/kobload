@@ -1,10 +1,10 @@
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{COOKIE, LOCATION};
 use reqwest::redirect::Policy;
-use reqwest::{Client, ClientBuilder, Response, Url};
+use reqwest::{Client, ClientBuilder, Proxy, Response, Url};
 
 use crate::redirect_guard::{Origin, refuse_internal, same_host};
 
@@ -58,13 +58,13 @@ pub struct PayloadClients {
     public_only: Client,
 }
 
-static SHARED: LazyLock<PayloadClients> = LazyLock::new(|| PayloadClients::build(|b| b));
+fn client() -> ClientBuilder {
+    crate::http::builder()
+        .user_agent("Kobload/1.0")
+        .redirect(Policy::none())
+}
 
 impl PayloadClients {
-    pub fn shared() -> &'static Self {
-        &SHARED
-    }
-
     pub fn build(customize: impl Fn(ClientBuilder) -> ClientBuilder) -> Self {
         Self::with_dns(Arc::new(SystemDns), customize)
     }
@@ -73,13 +73,7 @@ impl PayloadClients {
         dns: Arc<R>,
         customize: impl Fn(ClientBuilder) -> ClientBuilder,
     ) -> Self {
-        let base = || {
-            customize(
-                crate::http::builder()
-                    .user_agent("Kobload/1.0")
-                    .redirect(Policy::none()),
-            )
-        };
+        let base = || customize(client());
         Self {
             plain: base()
                 .dns_resolver(Arc::clone(&dns))
@@ -91,6 +85,21 @@ impl PayloadClients {
                 .dns_resolver(Arc::new(PublicOnly(dns)))
                 .build()
                 .expect("Failed to create HTTP client"),
+        }
+    }
+
+    /// Through a proxy that resolves names itself. `public_only` must lead to one that
+    /// refuses private addresses, as nothing here can check what a name resolves to.
+    pub fn proxied(plain: &Proxy, public_only: &Proxy) -> Self {
+        let build = |proxy: &Proxy| {
+            client()
+                .proxy(proxy.clone())
+                .build()
+                .expect("Failed to create HTTP client")
+        };
+        Self {
+            plain: build(plain),
+            public_only: build(public_only),
         }
     }
 

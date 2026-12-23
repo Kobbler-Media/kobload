@@ -17,6 +17,7 @@ use crate::download_clients::{DownloadClientError, PollResult, ScannedFile, get_
 use crate::services::stream::attempt_log::AttemptLog;
 use crate::services::stream::flight::{self, Acquired, FlightContext, Job};
 use crate::types::{DownloadClientConfig, TestConnectionResult};
+use crate::vpn::{Traffic, via};
 
 use super::registry::{DownloadClientCapabilities, DownloadClientHandler, NewDownload};
 
@@ -314,7 +315,7 @@ impl DownloadClientHandler for DebridHandler {
                 // Spawn background download task — poll() returns immediately
                 let ext_id_key = external_id.to_string();
                 let links = torrent.links.clone();
-                let http = self.http_client.clone();
+                let http = via(Traffic::Debrid, &self.http_client);
                 let provider = provider.clone();
                 let api_key = api_key.clone();
 

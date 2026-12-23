@@ -16,8 +16,9 @@ use super::server::{TestServer, TestServerOptions, local_only_http_client};
 use super::usenet::{CONTROL_KEY, INDEXER_KEY, NzbHost, STREAM_BASE, STREAM_SECRET};
 use kobload_api::debrid::DefaultDebridProviderResolver;
 use kobload_api::download_clients::DefaultDownloadClientResolver;
+use kobload_api::engine_settings::EngineSettings;
 use kobload_api::repositories::downloads as downloads_repo;
-use kobload_api::usenet::{EngineSettings, UsenetEngine};
+use kobload_api::usenet::UsenetEngine;
 
 #[derive(Default)]
 pub struct EngineJobs {

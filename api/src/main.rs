@@ -9,6 +9,11 @@ use tokio::sync::broadcast;
 use tower_http::cors::{Any, CorsLayer};
 use tracing::{info, warn};
 
+use kobload_api::debrid::DefaultDebridProviderResolver;
+use kobload_api::engine_settings::{EngineSettings, TORRENT, USENET};
+use kobload_api::torrents::TorrentEngine;
+use kobload_api::usenet::UsenetEngine;
+use kobload_api::vpn::VpnSettings;
 use kobload_api::{
     AppState, backup, decision_log,
     download_clients::DefaultDownloadClientResolver,
@@ -190,22 +195,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let trash_filters = Arc::new(kobload_api::trash_filters::TrashFilterCache::new());
     trash_filters.ensure_loaded(&http_client, &pool).await;
 
-    let debrid_providers: Arc<dyn kobload_api::debrid::DebridProviderResolver> =
-        match kobload_api::usenet::EngineSettings::from_env().unwrap_or_else(|e| {
-            tracing::error!(error = %e, "Refusing to start with this usenet engine config");
+    let engine_settings = |vars| {
+        EngineSettings::from_env(vars).unwrap_or_else(|e| {
+            tracing::error!(error = %e, "Refusing to start with this engine config");
             std::process::exit(1);
-        }) {
-            Some(settings) => {
-                info!(engine = %settings.engine_url, "Usenet engine streaming enabled");
-                kobload_api::usenet::config::warn_at_startup(&pool).await;
-                Arc::new(
-                    kobload_api::debrid::DefaultDebridProviderResolver::with_usenet(Arc::new(
-                        kobload_api::usenet::UsenetEngine::new(settings, http_client.clone()),
-                    )),
-                )
-            }
-            None => Arc::new(kobload_api::debrid::DefaultDebridProviderResolver::default()),
-        };
+        })
+    };
+    let usenet_engine = engine_settings(&USENET).map(|settings| {
+        info!(engine = %settings.engine_url, "Usenet engine enabled");
+        Arc::new(UsenetEngine::new(settings, http_client.clone()))
+    });
+    if usenet_engine.is_some() {
+        kobload_api::usenet::config::warn_at_startup(&pool).await;
+    }
+    let torrent_engine = engine_settings(&TORRENT).map(|settings| {
+        info!(engine = %settings.engine_url, "Torrent engine enabled");
+        Arc::new(TorrentEngine::new(settings, http_client.clone()))
+    });
+    let debrid_providers: Arc<dyn kobload_api::debrid::DebridProviderResolver> = Arc::new(
+        DefaultDebridProviderResolver::new(usenet_engine, torrent_engine),
+    );
+    kobload_api::vpn::apply(&VpnSettings::load(&pool).await?, debrid_providers.as_ref());
 
     let download_clients: Arc<dyn kobload_api::download_clients::DownloadClientResolver> =
         Arc::new(DefaultDownloadClientResolver::new(
@@ -356,7 +366,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::watch::routes())
         .merge(routes::watch_directories::routes())
         .merge(routes::system_health::routes())
+        .merge(routes::torrents::routes())
         .merge(routes::usenet::routes())
+        .merge(routes::vpn::routes())
         .merge(routes::webhooks::routes())
         .merge(routes::api_info::routes())
         .merge(kobload_api::openapi::routes())

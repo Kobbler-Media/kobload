@@ -3,8 +3,9 @@ use sha2::{Digest, Sha256};
 use tracing::info;
 use uuid::Uuid;
 
-use crate::payload_fetch::{PayloadClients, PayloadError, PayloadGet};
+use crate::payload_fetch::{PayloadError, PayloadGet};
 use crate::redirect_guard::Origin;
+use crate::vpn::payload_clients;
 
 use crate::download_clients::{DownloadClientError, DownloadClientResolver, NewDownload};
 use crate::helpers::{broadcast_download_created, log_event};
@@ -244,10 +245,7 @@ pub async fn submit_download(
         && let Ok(Some(source)) = watch_repo::get_indexer_source_by_id(ctx.pool, source_id).await
         && let Some(handler) = ctx.indexers.get(&source.handler_type)
     {
-        let idx_ctx = IndexerContext {
-            pool: ctx.pool,
-            http_client: ctx.http_client,
-        };
+        let idx_ctx = IndexerContext::new(ctx.pool, ctx.http_client);
         match handler
             .prepare_download(&idx_ctx, &source, &download_url)
             .await
@@ -657,7 +655,7 @@ async fn get_payload(
     url: &str,
     context: &DownloadUrlContext,
 ) -> Result<reqwest::Response, DownloadClientError> {
-    PayloadClients::shared()
+    payload_clients()
         .get(PayloadGet {
             url,
             origin: context.origin.clone(),

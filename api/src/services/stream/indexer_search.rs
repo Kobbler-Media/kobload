@@ -117,7 +117,7 @@ pub async fn search(
     };
 
     let query = build_search_query(request);
-    let ctx = IndexerContext { pool, http_client };
+    let ctx = IndexerContext::new(pool, http_client);
     search_indexers(&SearchIndexersParams {
         ctx: &ctx,
         indexers,

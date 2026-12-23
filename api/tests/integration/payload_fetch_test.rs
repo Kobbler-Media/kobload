@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kobload_api::payload_fetch::{PayloadClients, PayloadError, PayloadGet};
 use kobload_api::redirect_guard::Origin;
+use kobload_api::vpn::payload_clients;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use tokio::net::TcpListener;
 
@@ -89,7 +90,7 @@ async fn lan_to_public_to_lan_is_refused() {
 #[tokio::test]
 async fn a_public_indexer_cannot_hand_over_a_lan_url_directly() {
     let (lan, lan_host) = serve().await;
-    let got = PayloadClients::shared()
+    let got = payload_clients()
         .get(PayloadGet {
             url: &format!("http://{lan}/secret"),
             origin: Origin::indexer(Some("https://indexer.example")),
@@ -125,7 +126,7 @@ async fn a_lan_indexer_keeps_working_through_its_own_redirects() {
     let (lan, host) = serve().await;
     let (other, other_host) = serve().await;
     *host.next.lock().unwrap() = Some(format!("http://{other}/file"));
-    let response = PayloadClients::shared()
+    let response = payload_clients()
         .get(PayloadGet {
             url: &format!("http://{lan}/start"),
             origin: Origin::indexer(Some(&format!("http://{lan}"))),
@@ -154,7 +155,7 @@ fn answering(ips: &[&str]) -> PayloadClients {
 #[tokio::test]
 async fn dns_answering_private_does_not_make_an_indexer_lan() {
     let (lan, lan_host) = serve().await;
-    let got = PayloadClients::shared()
+    let got = payload_clients()
         .get(PayloadGet {
             url: &format!("http://{lan}/secret"),
             origin: Origin::indexer(Some("http://localhost.localdomain:9696")),

@@ -117,6 +117,7 @@ mod usenet_servers_test;
 mod usenet_status_test;
 mod usenet_stream_search_test;
 mod usenet_stream_test;
+mod vpn_test;
 mod want_removal_test;
 mod wanted_test;
 mod watch_directories_test;

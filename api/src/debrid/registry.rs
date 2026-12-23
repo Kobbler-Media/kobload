@@ -7,6 +7,7 @@ use super::real_debrid::RealDebridProvider;
 use super::torbox::TorBoxProvider;
 use super::types::DebridProviderType;
 use super::usenet::UsenetProvider;
+use crate::torrents::TorrentEngine;
 use crate::usenet::UsenetEngine;
 
 /// Trait for resolving debrid provider handlers by type.
@@ -15,6 +16,10 @@ pub trait DebridProviderResolver: Send + Sync {
     fn get(&self, provider_type: &DebridProviderType) -> Arc<dyn DebridProvider>;
 
     fn usenet_engine(&self) -> Option<Arc<UsenetEngine>> {
+        None
+    }
+
+    fn torrent_engine(&self) -> Option<Arc<TorrentEngine>> {
         None
     }
 
@@ -27,13 +32,20 @@ pub trait DebridProviderResolver: Send + Sync {
 #[derive(Default)]
 pub struct DefaultDebridProviderResolver {
     usenet: Option<Arc<UsenetEngine>>,
+    torrents: Option<Arc<TorrentEngine>>,
 }
 
 impl DefaultDebridProviderResolver {
+    pub fn new(usenet: Option<Arc<UsenetEngine>>, torrents: Option<Arc<TorrentEngine>>) -> Self {
+        Self { usenet, torrents }
+    }
+
     pub fn with_usenet(engine: Arc<UsenetEngine>) -> Self {
-        Self {
-            usenet: Some(engine),
-        }
+        Self::new(Some(engine), None)
+    }
+
+    pub fn with_torrents(engine: Arc<TorrentEngine>) -> Self {
+        Self::new(None, Some(engine))
     }
 }
 
@@ -50,5 +62,9 @@ impl DebridProviderResolver for DefaultDebridProviderResolver {
 
     fn usenet_engine(&self) -> Option<Arc<UsenetEngine>> {
         self.usenet.clone()
+    }
+
+    fn torrent_engine(&self) -> Option<Arc<TorrentEngine>> {
+        self.torrents.clone()
     }
 }

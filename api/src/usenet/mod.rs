@@ -8,7 +8,7 @@ mod sab_guard;
 mod sab_share;
 
 pub use caps::{AccountLoad, accounts, engine_connections, same_host, violation};
-pub use engine::{EngineError, EngineSettings, STREAM_TTL, UsenetEngine};
+pub use engine::{EngineError, UsenetEngine};
 pub use probe::{ProbeReport, ProbeTarget, SpeedSample, probe, probe_with_speed};
 pub use reconcile::reconcile_jobs;
 pub use sab_guard::{sab_client_refusal, sab_delete_refusal};
