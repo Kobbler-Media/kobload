@@ -24,6 +24,7 @@ const MB = 1_000_000;
 export type TorrentDraft = {
 	stream_with: StreamWith;
 	streaming_only: boolean;
+	index_downloads: boolean;
 	down: string;
 	up: string;
 	ratio: string;
@@ -38,6 +39,7 @@ export function torrentDraft(s: TorrentSettings): TorrentDraft {
 	return {
 		stream_with: s.stream_with,
 		streaming_only: s.streaming_only,
+		index_downloads: s.index_downloads,
 		down: text(s.download_limit_bps, MB),
 		up: text(s.upload_limit_bps, MB),
 		ratio: text(s.seed_ratio),
@@ -57,6 +59,7 @@ export function torrentPayload(d: TorrentDraft): TorrentSettings {
 	return {
 		stream_with: d.stream_with,
 		streaming_only: d.streaming_only,
+		index_downloads: d.index_downloads,
 		download_limit_bps: amount(d.down, MB) || null,
 		upload_limit_bps: amount(d.up, MB) || null,
 		seed_ratio: ratio === '' ? null : Number(ratio),

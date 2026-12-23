@@ -57,7 +57,7 @@ pub async fn choose(
 
 /// Without a VPN file it could never fetch anything. While the VPN is only down, downloads wait
 /// for it rather than going out on the server's own connection.
-async fn engine(pool: &PgPool) -> Result<Option<DownloadClientConfig>, RepositoryError> {
+pub(super) async fn engine(pool: &PgPool) -> Result<Option<DownloadClientConfig>, RepositoryError> {
     if !TorrentSettings::load(pool).await?.engine_downloads()
         || VpnSettings::load(pool).await?.wireguard.is_none()
     {

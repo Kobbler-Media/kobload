@@ -119,15 +119,12 @@ pub async fn search_since(pool: &PgPool, since: time::OffsetDateTime) -> Result<
 ///   `episodes IS NULL`) are NOT returned — without file-level data we can't
 ///   prove they contain the wanted episode. Callers that need file-level
 ///   fallback should use [`search_by_imdb_with_files`].
-pub async fn search_by_imdb<'e, E>(
-    exec: E,
+pub async fn search_by_imdb(
+    pool: &PgPool,
     imdb_id: &str,
     season: Option<i16>,
     episode: Option<i16>,
-) -> Result<Vec<HashIndexRow>>
-where
-    E: Executor<'e, Database = Postgres>,
-{
+) -> Result<Vec<HashIndexRow>> {
     let rows = sqlx::query_as!(
         HashIndexRow,
         r#"SELECT info_hash, imdb_id, tmdb_id, original_title, parsed_title,
@@ -151,10 +148,10 @@ where
         season,
         episode,
     )
-    .fetch_all(exec)
+    .fetch_all(pool)
     .await?;
 
-    Ok(rows)
+    without_fakes(pool, rows, |r| &r.info_hash).await
 }
 
 /// Full-text search by title — fallback when no IMDB ID.

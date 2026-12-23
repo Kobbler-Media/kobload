@@ -31,6 +31,7 @@
   const toForm = (s: TorrentSettings) => ({
     stream_with: s.stream_with,
     streaming_only: s.streaming_only,
+    index_downloads: s.index_downloads,
     down: scaled(s.download_limit_bps, MB),
     up: scaled(s.upload_limit_bps, MB),
     ratio: s.seed_ratio,
@@ -53,6 +54,7 @@
       settings = await saveTorrentSettings({
         stream_with: form.stream_with,
         streaming_only: form.streaming_only,
+        index_downloads: form.index_downloads,
         download_limit_bps: limit(form.down),
         upload_limit_bps: limit(form.up),
         seed_ratio: form.ratio ?? null,
@@ -101,6 +103,19 @@
               : 'Downloads from public sites use the engine and the VPN too. Usenet still goes first if you set it to.'}
           </span>
         </label>
+        {#if !form.streaming_only}
+          <label>
+            Download from the torrent index too
+            <select bind:value={form.index_downloads}>
+              <option value={false}>No, only from my sites</option>
+              <option value={true}>Yes</option>
+            </select>
+            <span class="hint">
+              The index is what bitmagnet and public lists have found. Only torrents with at least 3
+              seeders right now are taken. Streaming and debrid use it either way.
+            </span>
+          </label>
+        {/if}
       {/if}
       <label>
         Download limit (MB/s)

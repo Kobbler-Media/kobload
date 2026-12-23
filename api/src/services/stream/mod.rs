@@ -13,6 +13,7 @@ pub mod plays;
 mod rank_key;
 mod ranking;
 mod release_fit;
+pub(crate) use release_fit::looks_fake;
 mod resolve;
 pub mod search_log;
 mod service;
@@ -40,5 +41,5 @@ pub use ranking::{KnownAvailability, RankCandidate, RankPreferences, RankProvide
 pub use resolve::{ProviderConfig, StreamResolveContext, load_provider_config, stream_resolve};
 pub use service::{
     StreamSearchContext, StreamSearchError, hash_index_rows_to_releases,
-    hash_index_rows_with_files_to_releases, stream_search,
+    hash_index_rows_with_files_to_releases, index_raw_data, stream_search,
 };

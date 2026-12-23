@@ -12,6 +12,11 @@ pub struct Fit {
     pub sort_score: f64,
 }
 
+/// Too small for what its name claims.
+pub(crate) fn looks_fake(title: &str, size: i64) -> bool {
+    assess(title, &crate::quality::parse_quality(title), size, 0.0).suspect
+}
+
 pub fn assess(title: &str, quality: &ParsedQuality, size: i64, score: f64) -> Fit {
     let tokens: Vec<String> = title
         .to_lowercase()

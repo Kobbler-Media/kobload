@@ -15,6 +15,7 @@ use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
 use crate::media::{episode_match_target, episode_search_terms};
 use crate::repositories::{app_settings, watch as watch_repo};
+use crate::services::index_downloads::{self, Taker};
 use crate::services::search::{CascadedSearchParams, search_all_sources_cascaded};
 use crate::services::want::scoring;
 use crate::state::AppState;
@@ -786,35 +787,42 @@ pub async fn backlog_search_pattern(
         }
     }
 
-    // ── Debrid pass: search hash index if a debrid download client is configured ──
-    let mut debrid_releases: Vec<crate::watch::types::Release> = Vec::new();
-    if crate::repositories::clients::get_default_debrid_client(&state.pool)
-        .await
-        .ok()
-        .flatten()
-        .is_some()
-    {
-        debrid_releases = search_hash_index_for_pattern(
-            &state.pool,
-            &state.http_client,
-            pattern,
-            &parsed_media_want,
-            &search_terms,
-        )
-        .await;
-        // Deduplicate against traditional results
-        debrid_releases.retain(|r| seen_guids.insert(Some(r.guid.clone())));
-
-        if !debrid_releases.is_empty() {
-            debug!(
-                pattern_id = %pattern.id,
-                count = debrid_releases.len(),
-                "Backlog: found debrid candidates from hash index"
-            );
+    // ── Hash index pass: when debrid or our own engine can download from it ──
+    let mut index_releases = match index_downloads::taker(&state.pool).await {
+        Some(Taker::Debrid) => {
+            search_hash_index_for_pattern(
+                &state.pool,
+                &state.http_client,
+                pattern,
+                &parsed_media_want,
+                &search_terms,
+            )
+            .await
         }
+        Some(Taker::Engine) => {
+            let listed =
+                index_downloads::listed(&state.pool, parsed_media_want.as_ref(), &search_terms)
+                    .await;
+            index_downloads::shared_now(
+                state.debrid_providers.torrent_engine(),
+                state.indexers.as_ref(),
+                listed,
+            )
+            .await
+        }
+        None => Vec::new(),
+    };
+    // Deduplicate against traditional results
+    index_releases.retain(|r| seen_guids.insert(Some(r.guid.clone())));
+    if !index_releases.is_empty() {
+        debug!(
+            pattern_id = %pattern.id,
+            count = index_releases.len(),
+            "Backlog: found candidates in the hash index"
+        );
     }
 
-    if results.is_empty() && debrid_releases.is_empty() {
+    if results.is_empty() && index_releases.is_empty() {
         debug!(
             pattern_id = %pattern.id,
             "Backlog search found no results across all terms"
@@ -938,7 +946,7 @@ pub async fn backlog_search_pattern(
     let all_releases: Vec<crate::watch::types::Release> = results
         .iter()
         .map(crate::watch::types::Release::from_search_result)
-        .chain(debrid_releases)
+        .chain(index_releases)
         .collect();
 
     // Build excluded titles from pattern.excluded_releases JSON

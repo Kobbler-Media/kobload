@@ -373,3 +373,60 @@ async fn usenet_gets_its_head_start_before_the_engine_is_used() {
         rig.tv.server.cleanup().await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_hash_index_feeds_downloads_with_what_is_shared_now() {
+    let on = json!({ "index_downloads": true });
+    let unasked = json!({});
+    let streaming_only = json!({ "index_downloads": true, "streaming_only": true });
+    // Where the index learnt of it, its size, the seeders trackers report, the settings.
+    let cases = [
+        ("dht", 2_000_000_000, Some(12), &on, true),
+        ("dht", 2_000_000_000, Some(12), &unasked, false),
+        ("dht", 2_000_000_000, Some(2), &on, false),
+        ("dht", 2_000_000_000, None, &on, false),
+        ("dht", 4_000_000, Some(12), &on, false),
+        ("rss", 2_000_000_000, Some(12), &on, false),
+        ("dht", 2_000_000_000, Some(12), &streaming_only, false),
+    ];
+    for (source, size, seeders, settings, downloads) in cases {
+        let case = format!("{source} {size} {seeders:?} {settings}");
+        let rig = Rig::start().await;
+        rig.torrent_settings(settings.clone()).await;
+        let pool = &rig.tv.server.pool;
+        match seeders {
+            Some(seeders) => rig.engine.share(HASH, seeders, &["Film.mkv"]),
+            None => rig.engine.seeders.lock().unwrap().clear(),
+        }
+        sqlx::query(
+            "INSERT INTO torrent_hash_index (info_hash, original_title, size, source, seeders)
+             VALUES ($1, 'Harbour Lights S01E05 1080p WEB-DL x264-GRP', $2, $3, 900)",
+        )
+        .bind(HASH)
+        .bind(size)
+        .bind(source)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE media_type_config SET protocol_priority = '{usenet,torrent}', protocol_delay_minutes = 150 WHERE id = $1",
+        )
+        .bind(rig.tv.media_type_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        rig.tv.indexer.set_search_results(vec![]);
+        let want = episode_want("Harbour Lights", "1", "5", None);
+        let pattern = rig.tv.pattern(&want).await;
+        let state = &rig.tv.server.app_state;
+        backlog_search_pattern(state, &pattern, SearchGates::AUTOMATIC).await;
+        assert_eq!(rig.given(), (0, 0), "{case}: usenet still goes first");
+        sqlx::query("UPDATE watch_matches SET hold_until = now() - interval '1 minute'")
+            .execute(pool)
+            .await
+            .unwrap();
+        process_expired_holds(state).await;
+        assert_eq!(rig.given(), (usize::from(downloads), 0), "{case}");
+        rig.tv.server.cleanup().await;
+    }
+}

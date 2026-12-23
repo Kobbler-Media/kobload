@@ -13,6 +13,7 @@ use sqlx::PgPool;
 use tracing::{debug, info};
 
 use crate::repositories::hash_index;
+use crate::services::stream::index_raw_data;
 
 use super::types::Release;
 
@@ -58,7 +59,7 @@ pub async fn check_hash_index_rss(
                 title: row.original_title.clone(),
                 file_name: None,
                 download_url: None,
-                magnet_url: Some(magnet),
+                magnet_url: Some(magnet.clone()),
                 info_url: None,
                 size: row.size.unwrap_or(0),
                 publish_date: String::new(),
@@ -74,12 +75,7 @@ pub async fn check_hash_index_rss(
                 votes: None,
                 indexer_id: None,
                 indexer_source_id: None, // Built-in source, no DB row
-                raw_data: serde_json::json!({
-                    "info_hash": row.info_hash,
-                    "indexer": format!("hash_index:{}", row.source),
-                    "source": row.source,
-                    "seeders": row.seeders,
-                }),
+                raw_data: index_raw_data(&row.source, &row.info_hash, &magnet),
                 external_ids: Vec::new(),
                 media: None,
             }

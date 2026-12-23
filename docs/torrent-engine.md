@@ -68,6 +68,7 @@ Once a VPN is added, ordinary downloads from public sites use the engine too. It
 
 - Which protocol goes first, and how long the other one waits, is decided before a client is picked. With usenet first and a delay, the engine only gets what usenet didn't have by then.
 - A debrid download client, if you have one, still takes the releases of sites that are set to use it.
+- kobload also keeps an index of public torrents, which bitmagnet fills if you run one. Streaming and debrid always use it. Ordinary downloads do only if you turn on "Download from the torrent index too", and then take only what trackers report at least three seeders for at that moment, as the counts stored in the index go stale.
 - A private torrent never stays on the engine. If one turns up on a site that calls itself public, it goes to Transmission instead.
 - While the VPN is down, or nobody shares the torrent yet, the download waits and is tried again. It never goes out on the server's own connection.
 - A download that gets nothing new for six hours fails, and kobload looks for another release.

@@ -732,6 +732,7 @@ export type StreamWith = 'engine' | 'transmission_for_private' | 'transmission';
 export interface TorrentSettings {
   stream_with: StreamWith;
   streaming_only: boolean;
+  index_downloads: boolean;
   download_limit_bps: number | null;
   upload_limit_bps: number | null;
   seed_ratio: number | null;

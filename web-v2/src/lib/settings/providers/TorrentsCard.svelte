@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
-	import { advanced, SectionCard, SettingRow, toasts } from '@koblibs/ui';
+	import { advanced, SectionCard, SettingRow, Switch, toasts } from '@koblibs/ui';
 	import { saveTorrentSettings, type TorrentSettings } from '#lib/api/torrents.js';
 	import { STREAM_WITH, torrentDraft, torrentPayload } from './torrents.js';
 
@@ -50,6 +50,18 @@
 				<option value={true}>Streaming only</option>
 			</select>
 		</SettingRow>
+		{#if !d.streaming_only}
+			<SettingRow
+				label="Download from the torrent index too"
+				help="The index is what bitmagnet and public lists have found. Only torrents with at least 3 seeders right now are taken. Streaming and debrid use it either way."
+			>
+				<Switch
+					checked={d.index_downloads}
+					label="Download from the torrent index too"
+					onchange={(v) => (d.index_downloads = v)}
+				/>
+			</SettingRow>
+		{/if}
 	{/if}
 	<SettingRow
 		label="Fastest download"

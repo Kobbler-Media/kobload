@@ -52,7 +52,15 @@ pub async fn should_hold_for_protocol(
 ///
 /// Detection: either the source has `debrid_mode='always'`, or the release came
 /// from the built-in hash index (indexer starts with "hash_index:").
+///
+/// Without a debrid download client they are fetched as any torrent is, and wait like one.
 async fn effective_protocol_for_release(pool: &sqlx::PgPool, release: &Release) -> String {
+    if !matches!(
+        crate::repositories::clients::get_default_debrid_client(pool).await,
+        Ok(Some(_))
+    ) {
+        return release.protocol.clone();
+    }
     // Built-in hash index releases (no source row)
     if release.indexer.starts_with("hash_index:") {
         return "debrid".to_string();

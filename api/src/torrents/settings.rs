@@ -34,6 +34,8 @@ pub struct TorrentSettings {
     pub stream_with: StreamWith,
     /// Leaves ordinary downloads from public sites to Transmission too.
     pub streaming_only: bool,
+    /// Lets ordinary downloads come from the hash index as well as from the sites.
+    pub index_downloads: bool,
     pub download_limit_bps: Option<u32>,
     pub upload_limit_bps: Option<u32>,
     pub seed_ratio: Option<f64>,
@@ -47,6 +49,7 @@ impl Default for TorrentSettings {
         Self {
             stream_with: StreamWith::default(),
             streaming_only: false,
+            index_downloads: false,
             download_limit_bps: None,
             upload_limit_bps: None,
             seed_ratio: Some(1.0),

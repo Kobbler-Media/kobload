@@ -1779,15 +1779,17 @@ pub fn hash_index_rows_to_releases(rows: Vec<HashIndexRow>) -> Vec<Release> {
                 });
             }
 
+            let magnet_url = row
+                .magnet_url
+                .clone()
+                .unwrap_or_else(|| format!("magnet:?xt=urn:btih:{}", row.info_hash));
+
             Release {
                 guid: format!("hashidx_{}", row.info_hash),
                 title: row.original_title.clone(),
                 file_name: None,
                 download_url: None,
-                magnet_url: row
-                    .magnet_url
-                    .clone()
-                    .or_else(|| Some(format!("magnet:?xt=urn:btih:{}", row.info_hash))),
+                magnet_url: Some(magnet_url.clone()),
                 info_url: None,
                 size: row.size.unwrap_or(0),
                 publish_date: String::new(),
@@ -1802,13 +1804,24 @@ pub fn hash_index_rows_to_releases(rows: Vec<HashIndexRow>) -> Vec<Release> {
                 grabs: None,
                 indexer_id: None,
                 indexer_source_id: None,
-                raw_data: serde_json::Value::Null,
+                raw_data: index_raw_data(&row.source, &row.info_hash, &magnet_url),
                 external_ids,
                 media: None,
                 votes: None,
             }
         })
         .collect()
+}
+
+/// What a grab keeps of a release: a held one is downloaded from this alone, and it tells which
+/// client may have it.
+pub fn index_raw_data(source: &str, info_hash: &str, magnet_url: &str) -> serde_json::Value {
+    serde_json::json!({
+        "indexer": format!("hash_index:{source}"),
+        "protocol": "torrent",
+        "info_hash": info_hash,
+        "magnet_url": magnet_url,
+    })
 }
 
 /// Convert hash index rows with file data into releases.
@@ -1855,7 +1868,7 @@ pub fn hash_index_rows_with_files_to_releases(
                 title: row.original_title.clone(),
                 file_name: None,
                 download_url: None,
-                magnet_url: Some(magnet_url),
+                magnet_url: Some(magnet_url.clone()),
                 info_url: None,
                 size: row.size.unwrap_or(0),
                 publish_date: String::new(),
@@ -1870,7 +1883,7 @@ pub fn hash_index_rows_with_files_to_releases(
                 grabs: None,
                 indexer_id: None,
                 indexer_source_id: None,
-                raw_data: serde_json::Value::Null,
+                raw_data: index_raw_data(&row.source, &row.info_hash, &magnet_url),
                 external_ids,
                 media: None,
                 votes: None,
@@ -1908,7 +1921,7 @@ pub fn hash_index_rows_with_files_to_releases(
                     grabs: None,
                     indexer_id: None,
                     indexer_source_id: None,
-                    raw_data: serde_json::Value::Null,
+                    raw_data: index_raw_data(&row.source, &row.info_hash, &magnet_url),
                     external_ids: external_ids.clone(),
                     media: None,
                     votes: None,
