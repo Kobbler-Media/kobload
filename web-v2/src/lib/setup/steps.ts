@@ -1,5 +1,6 @@
 import type { ApiKey } from '#lib/api/keys.js';
 import { kobblerKey } from '#lib/settings/connections/connections.js';
+import { needsKey } from '#lib/settings/providers/debrid.js';
 import type { QualityProfile, QualityProfileInput } from '#lib/api/quality.js';
 
 export type Way = 'usenet' | 'torrents' | 'debrid';
@@ -28,7 +29,7 @@ export function waysFrom(h: Have): Way[] {
 	const ways: Way[] = [];
 	if (h.servers > 0) ways.push('usenet');
 	if (h.torrentApps > 0) ways.push('torrents');
-	if (h.debrid.some((d) => d.provider_type !== 'usenet')) ways.push('debrid');
+	if (h.debrid.some((d) => needsKey(d.provider_type))) ways.push('debrid');
 	return ways;
 }
 
@@ -37,7 +38,7 @@ export function done(h: Have, ways: Way[]): Record<StepId, boolean> {
 	const accounts =
 		ways.length > 0 &&
 		(!ways.includes('usenet') || h.servers > 0) &&
-		(!ways.includes('debrid') || h.debrid.some((d) => d.provider_type !== 'usenet')) &&
+		(!ways.includes('debrid') || h.debrid.some((d) => needsKey(d.provider_type))) &&
 		(!ways.includes('torrents') || h.torrentApps > 0);
 	return {
 		ways: ways.length > 0,

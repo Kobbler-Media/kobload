@@ -167,6 +167,22 @@ export const HUB_INDEX: (HubHit & { aliases?: string[] })[] = [
 		advanced: true
 	},
 	{
+		id: 'torrents',
+		section: 'downloaders',
+		anchor: 'torrents',
+		label: 'Torrent streaming',
+		help: 'What plays torrents, speed limits, seeding',
+		aliases: ['torrent engine', 'transmission streaming', 'seed ratio', 'trackers']
+	},
+	{
+		id: 'vpn',
+		section: 'downloaders',
+		anchor: 'vpn',
+		label: 'VPN',
+		help: 'WireGuard, and what goes through it',
+		aliases: ['wireguard', 'surfshark', 'mullvad', 'proton', 'tunnel', 'port forwarding']
+	},
+	{
 		id: 'apps',
 		section: 'downloaders',
 		anchor: 'apps',

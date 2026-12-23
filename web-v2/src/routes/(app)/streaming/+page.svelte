@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { EmptyState, InfiniteScroll, Menu, Segmented, StatTile, toasts } from '@koblibs/ui';
-	import { listStreams, STREAMS_STREAM } from '#lib/api/streams.js';
+	import { listStreams, STREAMS_STREAM, type StreamSource } from '#lib/api/streams.js';
 	import type { StreamPlay } from '#lib/api/types.js';
 	import { dayLabel } from '#lib/downloads/rows.js';
 	import { link } from '#lib/shell/link.js';
@@ -29,7 +29,8 @@
 	const SOURCES = [
 		{ value: '', label: 'Everywhere' },
 		{ value: 'debrid', label: 'Real-Debrid' },
-		{ value: 'usenet', label: 'Usenet' }
+		{ value: 'usenet', label: 'Usenet' },
+		{ value: 'torrent', label: 'Torrents' }
 	];
 	const LOG = link('/troubleshoot/streaming');
 
@@ -57,7 +58,7 @@
 			const page = await listStreams({
 				before: next,
 				outcome: (data.outcome || undefined) as 'played' | 'failed' | undefined,
-				source: (data.source || undefined) as 'debrid' | 'usenet' | undefined,
+				source: (data.source || undefined) as StreamSource | undefined,
 				limit: 50
 			});
 			const have = new Set(items.map((s) => s.id));
@@ -77,8 +78,7 @@
 			if (!ev) return;
 			const pass =
 				(!data.outcome || ev.play.outcome === data.outcome) &&
-				(!data.source ||
-					ev.play.source.toLowerCase().includes(data.source === 'debrid' ? 'debrid' : 'usenet'));
+				(!data.source || ev.play.source.toLowerCase().includes(data.source));
 			items = applyPlay(items, ev.play, ev.created && pass);
 		});
 	});

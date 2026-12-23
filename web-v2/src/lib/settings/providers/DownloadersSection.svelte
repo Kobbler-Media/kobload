@@ -45,6 +45,7 @@
 	import HashIndex from './HashIndex.svelte';
 	import type { DownloadersData } from './load.js';
 	import SabImport from './SabImport.svelte';
+	import TorrentsCard from './TorrentsCard.svelte';
 	import {
 		failingHost,
 		usenetDraft,
@@ -54,6 +55,7 @@
 		usenetUsage
 	} from './usenet.js';
 	import UsenetSheet from './UsenetSheet.svelte';
+	import VpnCard from './VpnCard.svelte';
 
 	let { data }: { data: DownloadersData } = $props();
 
@@ -430,6 +432,9 @@
 					</div>{/if}
 			{/each}
 		</SectionCard>
+
+		{#if data.torrents}<TorrentsCard settings={data.torrents} />{/if}
+		{#if data.vpn}<VpnCard vpn={data.vpn} />{/if}
 
 		<HashIndex />
 	</div>

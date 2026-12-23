@@ -10,7 +10,7 @@
 	import { updateQualityProfile } from '#lib/api/quality.js';
 	import { clientPill, clientSub } from '#lib/settings/providers/client.js';
 	import ClientSheet from '#lib/settings/providers/ClientSheet.svelte';
-	import { debridPill, debridSub } from '#lib/settings/providers/debrid.js';
+	import { debridPill, debridSub, needsKey } from '#lib/settings/providers/debrid.js';
 	import DebridSheet from '#lib/settings/providers/DebridSheet.svelte';
 	import { indexerPill, indexerSub, visibleIndexers } from '#lib/settings/providers/indexer.js';
 	import IndexerSheet from '#lib/settings/providers/IndexerSheet.svelte';
@@ -184,7 +184,7 @@
 					{/if}
 				{/if}
 				{#if ways.includes('debrid')}
-					{#each data.debrid.filter((p) => p.provider_type !== 'usenet') as p (p.id)}
+					{#each data.debrid.filter((p) => needsKey(p.provider_type)) as p (p.id)}
 						<div class="acct">
 							<div><b>{p.name}</b><span>{debridSub(p)}</span></div>
 							<StatusPill {...pill(debridPill(p))} />

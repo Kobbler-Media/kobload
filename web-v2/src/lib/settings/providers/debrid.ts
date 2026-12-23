@@ -7,14 +7,20 @@ export const DEBRID_TYPES = [
 	{ value: 'alldebrid', label: 'AllDebrid' },
 	{ value: 'premiumize', label: 'Premiumize' },
 	{ value: 'torbox', label: 'TorBox' },
-	{ value: 'usenet', label: 'Usenet, own engine' }
+	{ value: 'usenet', label: 'Usenet, own engine' },
+	{ value: 'torrent', label: 'Torrents, no debrid' }
 ];
 
 export const debridLabel = (type: string) =>
 	DEBRID_TYPES.find((t) => t.value === type)?.label ?? type;
 
-/** The usenet entry streams through kobload's own engine from the usenet accounts, so it has no key. */
-export const needsKey = (type: string) => type !== 'usenet';
+/** kobload plays these itself, so there is no service to hold a key for. */
+const OWN: Record<string, string> = {
+	usenet: 'Streams usenet releases through the built-in engine and your usenet accounts',
+	torrent: 'Plays torrents straight from the people sharing them'
+};
+
+export const needsKey = (type: string) => !(type in OWN);
 
 export type DebridDraft = DebridInput;
 
@@ -65,8 +71,7 @@ export function debridPill(p: DebridProvider, now = Date.now()): Pill {
 }
 
 export function debridSub(p: DebridProvider): string {
-	if (!needsKey(p.provider_type))
-		return 'Streams usenet releases through the built-in engine and your usenet accounts';
+	if (!needsKey(p.provider_type)) return OWN[p.provider_type];
 	const parts = ['Debrid'];
 	const a = p.account;
 	if (a?.premium) parts.push(a.expires_at ? `premium until ${dateOnly(a.expires_at)}` : 'premium');

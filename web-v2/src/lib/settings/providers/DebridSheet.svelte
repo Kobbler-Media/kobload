@@ -56,7 +56,7 @@
 		needs: []
 	};
 	const builtin = (): CatalogEntry[] =>
-		DEBRID_TYPES.filter((t) => t.value !== 'usenet').map((t) => ({
+		DEBRID_TYPES.filter((t) => needsKey(t.value)).map((t) => ({
 			id: t.value,
 			name: t.label,
 			kind: 'debrid',
@@ -226,7 +226,9 @@
 					</Field>
 				{:else}
 					<p class="aside wide">
-						Add your accounts under Usenet accounts; this entry lets streams use them.
+						{d.provider_type === 'torrent'
+							? 'How torrents play is set under Torrent streaming and VPN.'
+							: 'Add your accounts under Usenet accounts; this entry lets streams use them.'}
 					</p>
 				{/if}
 			</FieldGrid>

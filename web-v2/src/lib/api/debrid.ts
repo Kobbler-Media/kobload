@@ -1,6 +1,7 @@
 import { apiFetch, ApiError, del, get, post, put } from './client.js';
 
-export type DebridType = 'real_debrid' | 'alldebrid' | 'premiumize' | 'torbox' | 'usenet';
+export type DebridType =
+	'real_debrid' | 'alldebrid' | 'premiumize' | 'torbox' | 'usenet' | 'torrent';
 
 export type DebridProvider = {
 	id: string;

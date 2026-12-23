@@ -20,7 +20,7 @@
 	} = $props();
 
 	const sourceName = (s: string) =>
-		s === 'usenet' ? 'usenet' : s === 'debrid' ? 'Real-Debrid' : s;
+		s === 'usenet' ? 'usenet' : s === 'debrid' ? 'Real-Debrid' : s === 'torrent' ? 'a torrent' : s;
 	const position = (ms?: number) => {
 		if (!ms) return '';
 		const m = Math.floor(ms / 60_000);

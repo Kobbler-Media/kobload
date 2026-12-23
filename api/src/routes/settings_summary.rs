@@ -149,6 +149,8 @@ async fn downloaders(state: &AppState, now: OffsetDateTime) -> Result<Vec<Row>, 
         let s = &d.status;
         let (sub, pill) = if !d.enabled {
             ("Debrid".to_string(), off())
+        } else if d.provider_type == "torrent" {
+            ("Plays torrents without a debrid service".to_string(), None)
         } else if s.error.is_some() {
             (
                 "Couldn't check the account".to_string(),
