@@ -695,7 +695,7 @@ async fn home_says_what_is_happening_and_stays_live() {
         },
     )
     .await;
-    sqlx::query("UPDATE downloads SET started_at = NOW() - INTERVAL '20 minutes', finished_at = NOW() - INTERVAL '18 minutes', avg_rate_bps = 50000000, bytes_total = 6700000000 WHERE id = $1")
+    sqlx::query("UPDATE downloads SET started_at = NOW() - INTERVAL '2 minutes', finished_at = NOW(), avg_rate_bps = 50000000, bytes_total = 6700000000 WHERE id = $1")
         .bind(done).execute(pool).await.unwrap();
     insert(
         pool,
