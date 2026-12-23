@@ -13,6 +13,8 @@ use crate::error::Error;
 use crate::library::{Library, LibraryOptions};
 
 const PEER_LIMIT: usize = 80;
+/// Most addresses in a public swarm are dead, and playback waits for the first live ones.
+const DIALS_AT_ONCE: usize = 48;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
 const PROXY_TIMEOUT: Duration = Duration::from_secs(60);
 const TEND_EVERY: Duration = Duration::from_secs(5);
@@ -78,6 +80,7 @@ impl Engine {
         swarm.enable_dht = true;
         swarm.accept_incoming = true;
         swarm.peer_limit = PEER_LIMIT;
+        swarm.max_connecting = DIALS_AT_ONCE;
         adjust(&mut swarm);
         let swarm = Swarm::start(swarm).await?;
         let http = reqwest::Client::builder()
