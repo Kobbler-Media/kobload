@@ -79,7 +79,7 @@ Playing one is a real download, with its site's seeding rules. That has conseque
 - The whole torrent is downloaded and stays in Transmission to seed, even if you stop watching.
 - Season packs aren't offered for a single episode.
 - Private sites are only searched when quicker sources found nothing.
-- If the start isn't here within a few seconds, the player shows how the download is going and starts by itself once it is. This is common with large pieces: Transmission asks several peers for parts of each piece, and one slow peer holds up the whole of it.
+- If the start isn't here within a few seconds, the player shows how the download is going and starts by itself once it is. This is common with large pieces: Transmission asks several peers for parts of each piece, and one slow peer holds up the whole of it. Its settings can't hurry this: the peer limit drops fast peers as readily as slow ones, and a file's first and last pieces come first whatever the order.
 - "Instant" means the start of the file is downloaded and checked, not just that the torrent is in Transmission.
 - Seeking is slower than on the engine. Transmission can be told where to continue, but it already has requests queued with its peers.
 
