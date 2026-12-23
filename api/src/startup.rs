@@ -60,6 +60,21 @@ pub async fn ensure_torrent_provider(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Lists the torrent engine as a download client once one is configured. It can be switched off
+/// there like any of them.
+pub async fn ensure_torrent_client(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO download_clients
+            (id, name, client_type, protocol, base_url, category, is_default, delete_after_import)
+         SELECT $1, 'Torrent engine', 'torrent', 'torrent', '', 'kobload', FALSE, TRUE
+         WHERE NOT EXISTS (SELECT 1 FROM download_clients WHERE client_type = 'torrent')",
+        uuid::Uuid::now_v7()
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 // Gap-fill each default rather than bailing when the table is non-empty: a
 // single-type backfill migration (e.g. 0077 seeding "sports") otherwise leaves a
 // fresh DB with only that row, and the old count>0 guard skipped the rest. Uses

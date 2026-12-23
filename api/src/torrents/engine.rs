@@ -84,6 +84,15 @@ impl TorrentEngine {
         }
     }
 
+    /// Its files were imported: the engine seeds it to its goal, then deletes it.
+    pub async fn release(&self, hash: &str) -> Result<(), TorrentEngineError> {
+        let request = self.request(Method::POST, &format!("/v1/torrents/{hash}/release"));
+        match send(request).await {
+            Ok(_) | Err(TorrentEngineError::Unknown) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     pub async fn set_paused(&self, hash: &str, paused: bool) -> Result<(), TorrentEngineError> {
         let action = if paused { "pause" } else { "resume" };
         send(self.request(Method::POST, &format!("/v1/torrents/{hash}/{action}"))).await?;

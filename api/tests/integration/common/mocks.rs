@@ -9,7 +9,7 @@ use kobload_api::download_clients::{
     NewDownload, PollResult, ScannedFile,
 };
 use kobload_api::indexers::{
-    IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerResolver,
+    Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerResolver,
     IndexerSearchRequest,
 };
 use kobload_api::repositories::watch as watch_repo;
@@ -235,6 +235,14 @@ fn is_episode_token(word: &str) -> bool {
 impl IndexerHandler for MockIndexer {
     fn handler_type(&self) -> &'static str {
         "mock"
+    }
+
+    fn access(&self, source: &watch_repo::IndexerSourceRow) -> Option<Access> {
+        match source.handler_type.as_str() {
+            "mam" | "torrentday" => Some(Access::Private),
+            "cardigann" => Some(Access::Public),
+            _ => None,
+        }
     }
 
     fn capabilities(&self) -> IndexerCapabilities {

@@ -10,6 +10,7 @@ use crate::debrid::DebridProviderResolver;
 use crate::types::{DownloadClientConfig, TestConnectionResult};
 
 use super::debrid::DebridHandler;
+use super::torrent::TorrentHandler;
 use super::usenet::UsenetHandler;
 use super::{
     DownloadClientError, PollResult, add_sabnzbd, add_transmission_bytes, add_transmission_url,
@@ -63,6 +64,18 @@ pub trait DownloadClientHandler: Send + Sync {
         external_id: &str,
         delete_data: bool,
     ) -> Result<(), DownloadClientError>;
+
+    /// Lets go of a download whose files were imported.
+    async fn release_imported(
+        &self,
+        http_client: &reqwest::Client,
+        client: &DownloadClientConfig,
+        external_id: &str,
+        delete_data: bool,
+    ) -> Result<(), DownloadClientError> {
+        self.remove(http_client, client, external_id, delete_data)
+            .await
+    }
 
     /// Debrid downloads keep the default: they pause by not being polled, since polling is
     /// what fetches them.
@@ -128,6 +141,9 @@ impl DownloadClientResolver for DefaultDownloadClientResolver {
             "sabnzbd" => Some(Arc::new(SabnzbdHandler)),
             "usenet" => Some(Arc::new(UsenetHandler::new(
                 self.debrid_providers.usenet_engine(),
+            ))),
+            "torrent" => Some(Arc::new(TorrentHandler::new(
+                self.debrid_providers.torrent_engine(),
             ))),
             "debrid" => Some(Arc::new(DebridHandler::new(
                 self.pool.clone(),
@@ -320,6 +336,7 @@ mod tests {
         assert!(resolver.get("sabnzbd").is_some());
         assert!(resolver.get("debrid").is_some());
         assert!(resolver.get("usenet").is_some());
+        assert!(resolver.get("torrent").is_some());
         assert!(resolver.get("unknown").is_none());
     }
 

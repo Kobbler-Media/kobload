@@ -13,7 +13,7 @@ use kobload_api::repositories::{
     clients as clients_repo, downloads as downloads_repo, watch as watch_repo,
 };
 use kobload_api::services::downloads::{
-    DownloadServiceContext, DownloadSubmission, submit_download,
+    DownloadServiceContext, DownloadSubmission, DownloadUrlContext, submit_download,
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -126,13 +126,21 @@ impl Fx {
     }
 
     async fn grab(&self, indexer: Uuid) -> Uuid {
-        let state = &self.server.app_state;
         let url_context = kobload_api::helpers::download_url_context_for_indexer_source(
             &self.server.pool,
             Some(indexer),
         )
         .await
         .unwrap();
+        self.grab_with(indexer, url_context).await
+    }
+
+    async fn watch_grab(&self, indexer: Uuid) -> Uuid {
+        self.grab_with(indexer, Default::default()).await
+    }
+
+    async fn grab_with(&self, indexer: Uuid, url_context: DownloadUrlContext) -> Uuid {
+        let state = &self.server.app_state;
         let ctx = DownloadServiceContext {
             pool: &self.server.pool,
             http_client: &state.http_client,
@@ -235,6 +243,13 @@ async fn transmission_gets_the_ratio_and_never_an_idle_limit() {
         fx.transmission.calls.lock().unwrap().clear();
         fx.grab(indexer).await;
         assert_eq!(fx.transmission.calls_to("torrent-set"), [expected.clone()]);
+        fx.transmission.calls.lock().unwrap().clear();
+        fx.watch_grab(indexer).await;
+        assert_eq!(
+            fx.transmission.calls_to("torrent-set"),
+            [expected.clone()],
+            "by a watch"
+        );
         fx.transmission.calls.lock().unwrap().clear();
         fx.retried_grab(indexer).await;
         assert_eq!(

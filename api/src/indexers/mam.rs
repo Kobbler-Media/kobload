@@ -7,7 +7,7 @@ use crate::repositories::watch as watch_repo;
 use crate::watch::Release;
 
 use super::types::{
-    IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
+    Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
 };
 
 const MAM_BASE: &str = "https://www.myanonamouse.net";
@@ -375,6 +375,10 @@ fn strip_html_tags(s: &str) -> String {
 impl IndexerHandler for MamIndexer {
     fn handler_type(&self) -> &'static str {
         "mam"
+    }
+
+    fn access(&self, _source: &watch_repo::IndexerSourceRow) -> Option<Access> {
+        Some(Access::Private)
     }
 
     fn capabilities(&self) -> IndexerCapabilities {

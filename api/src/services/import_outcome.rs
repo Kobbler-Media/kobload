@@ -183,9 +183,9 @@ pub async fn release_from_client(
     let Ok(client) = client_of_download(pool, client_id).await else {
         return;
     };
-    // The usenet engine keeps a job, and its folder, until it is released; left alone they
-    // pile up the way SABnzbd's history did.
-    let engine_job = client.client_type == "usenet";
+    // Our engines keep a download, and its folder, until it is released; left alone they pile up
+    // the way SABnzbd's history did.
+    let engine_job = matches!(client.client_type.as_str(), "usenet" | "torrent");
     if !client.delete_after_import && !engine_job {
         return;
     }
@@ -195,10 +195,19 @@ pub async fn release_from_client(
         return;
     };
 
-    match handler
-        .remove(http_client, &client, &external_id, delete_data)
-        .await
-    {
+    let released = match ended {
+        Ended::Imported => {
+            handler
+                .release_imported(http_client, &client, &external_id, delete_data)
+                .await
+        }
+        Ended::Failed => {
+            handler
+                .remove(http_client, &client, &external_id, delete_data)
+                .await
+        }
+    };
+    match released {
         Ok(()) => {
             log_event(
                 pool,

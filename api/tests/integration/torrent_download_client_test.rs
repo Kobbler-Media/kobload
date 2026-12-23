@@ -1,0 +1,373 @@
+//! Ordinary downloads on our own torrent engine: which it is given, and how each one ends.
+
+use std::sync::Arc;
+
+use kobload_api::debrid::DefaultDebridProviderResolver;
+use kobload_api::download_clients::DefaultDownloadClientResolver;
+use kobload_api::jobs::handlers::{SearchGates, backlog_search_pattern};
+use kobload_api::repositories::downloads as downloads_repo;
+use kobload_api::repositories::{clients as clients_repo, watch as watch_repo};
+use kobload_api::services::downloads::{
+    DownloadServiceContext, DownloadServiceError, DownloadSubmission, DownloadUrlContext,
+    submit_download,
+};
+use kobload_api::services::import_outcome::{confirm_import, fail_import};
+use kobload_api::startup::ensure_torrent_client;
+use kobload_api::watch::holds::process_expired_holds;
+use serde_json::{Value, json};
+use torrent_proto::TorrentState;
+use uuid::Uuid;
+
+use crate::common::local_only_http_client;
+use crate::common::torrents::MockTorrents;
+use crate::common::transmission::{HASH, MockTransmission};
+use crate::common::tv_watch::{TvWatch, episode_want, torrent_release, usenet_release};
+
+const PUBLIC: &str = "cardigann";
+const PRIVATE: &str = "torrentday";
+const UNKNOWN: &str = "newznab";
+const WIREGUARD: &str = "[Interface]\nPrivateKey = c2VjcmV0LWtleQ==\nAddress = 10.14.0.2/16\n\n[Peer]\nPublicKey = cHVibGlj\nEndpoint = nl-ams.vpn.example:51820\nAllowedIPs = 0.0.0.0/0\n";
+
+struct Rig {
+    tv: TvWatch,
+    engine: Arc<MockTorrents>,
+    transmission: Arc<MockTransmission>,
+    engine_client: Uuid,
+}
+
+impl Rig {
+    async fn start() -> Self {
+        let engine = MockTorrents::start().await;
+        engine.share(HASH, 9, &["Film.mkv"]);
+        let debrid = Arc::new(DefaultDebridProviderResolver::with_torrents(
+            engine.engine(),
+        ));
+        let pool = sqlx::PgPool::connect_lazy("postgres://dummy").unwrap();
+        let clients =
+            DefaultDownloadClientResolver::new(pool, local_only_http_client(), debrid.clone());
+        let tv = TvWatch::start_with(Arc::new(clients), debrid).await;
+        let pool = &tv.server.pool;
+        let transmission = MockTransmission::start(&[("Film.mkv", 700_000)]).await;
+        clients_repo::create_client(
+            pool,
+            clients_repo::DownloadClientInput {
+                name: "Transmission".to_string(),
+                client_type: "transmission".to_string(),
+                protocol: "torrent".to_string(),
+                base_url: transmission.url.clone(),
+                is_default: true,
+                enabled: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        ensure_torrent_client(pool).await.unwrap();
+        let engine_client =
+            sqlx::query_scalar("SELECT id FROM download_clients WHERE client_type = 'torrent'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let rig = Self {
+            tv,
+            engine,
+            transmission,
+            engine_client,
+        };
+        rig.site(PUBLIC).await;
+        rig.put(
+            "/api/v1/admin/vpn",
+            json!({ "wireguard": WIREGUARD, "indexers": false, "debrid": false }),
+        )
+        .await;
+        rig
+    }
+
+    async fn put(&self, path: &str, body: Value) {
+        let resp = self.tv.server.admin_client().put_json(path, &body).await;
+        assert!(resp.status.is_success(), "{path}: {}", resp.text());
+    }
+
+    async fn torrent_settings(&self, body: Value) {
+        self.put("/api/v1/admin/torrents/settings", body).await;
+    }
+
+    async fn site(&self, handler_type: &str) {
+        self.set_source("handler_type", handler_type).await;
+    }
+
+    async fn set_source(&self, column: &str, value: &str) {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE indexer_sources SET {column} = $2 WHERE id = $1"
+        )))
+        .bind(self.tv.source.id)
+        .bind(value)
+        .execute(&self.tv.server.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn submit(&self, client: Option<Uuid>) -> Result<Uuid, DownloadServiceError> {
+        self.submit_from("test", Some(self.tv.source.id), Value::Null, client)
+            .await
+    }
+
+    async fn submit_from(
+        &self,
+        source: &str,
+        indexer: Option<Uuid>,
+        release: Value,
+        client: Option<Uuid>,
+    ) -> Result<Uuid, DownloadServiceError> {
+        let state = &self.tv.server.app_state;
+        let ctx = DownloadServiceContext {
+            pool: &state.pool,
+            http_client: &state.http_client,
+            download_events: &state.download_events,
+            download_clients: state.download_clients.as_ref(),
+            indexers: state.indexers.as_ref(),
+        };
+        let submission = DownloadSubmission {
+            source: source.to_string(),
+            protocol: "torrent".to_string(),
+            name: "Film.2026.1080p.WEB-DL-GRP".to_string(),
+            download_url: format!("magnet:?xt=urn:btih:{HASH}"),
+            download_client_id: client,
+            callback_url: Some(String::new()),
+            auth_token: None,
+            metadata: json!({}),
+            release_payload: Some(release),
+            api_key_id: None,
+            url_context: DownloadUrlContext::default(),
+            indexer_source_id: indexer,
+            quality_profile_id: None,
+            media_kind: None,
+            skip_duplicate_url: false,
+        };
+        submit_download(&ctx, submission).await.map(|d| d.id)
+    }
+
+    /// How many each was given: the engine, Transmission.
+    fn given(&self) -> (usize, usize) {
+        (
+            self.engine.jobs.lock().unwrap().len(),
+            self.transmission.calls_to("torrent-add").len(),
+        )
+    }
+
+    async fn row(&self, id: Uuid) -> (String, Option<Uuid>, Option<String>) {
+        sqlx::query_as("SELECT status, download_client_id, error FROM downloads WHERE id = $1")
+            .bind(id)
+            .fetch_one(&self.tv.server.pool)
+            .await
+            .unwrap()
+    }
+
+    fn report(&self, change: impl FnOnce(&mut torrent_proto::TorrentStatus)) {
+        change(self.engine.jobs.lock().unwrap().get_mut(HASH).unwrap());
+    }
+
+    async fn poll(&self) {
+        kobload_api::polling::poll_once(&self.tv.server.app_state).await;
+    }
+}
+
+#[tokio::test]
+async fn only_torrents_known_to_be_public_go_to_the_engine() {
+    let hash_index = json!({ "indexer": "hash_index:torrentio" });
+    let cases = [
+        (PUBLIC, "watch", true, Value::Null, (1, 0)),
+        (PRIVATE, "watch", true, Value::Null, (0, 1)),
+        (UNKNOWN, "watch", true, Value::Null, (0, 1)),
+        (PUBLIC, "watch", false, Value::Null, (0, 1)),
+        (PUBLIC, "watch", false, hash_index, (1, 0)),
+        (PUBLIC, "hash_index:torrentio", false, Value::Null, (1, 0)),
+        (PUBLIC, "hash_index:rss", false, Value::Null, (0, 1)),
+    ];
+    for (site, source, from_site, release, expected) in cases {
+        let rig = Rig::start().await;
+        rig.site(site).await;
+        let indexer = from_site.then_some(rig.tv.source.id);
+        let id = rig
+            .submit_from(source, indexer, release, None)
+            .await
+            .unwrap();
+        assert_eq!(rig.given(), expected, "{site} {source} {from_site}");
+        assert_eq!(rig.row(id).await.0, "downloading");
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn settings_keep_ordinary_downloads_on_transmission() {
+    let rig = Rig::start().await;
+    let settings = [
+        json!({ "streaming_only": true }),
+        json!({ "stream_with": "transmission" }),
+    ];
+    for (done, setting) in settings.into_iter().enumerate() {
+        rig.torrent_settings(setting.clone()).await;
+        rig.submit(None).await.unwrap();
+        assert_eq!(rig.given(), (0, done + 1), "{setting}");
+    }
+    rig.torrent_settings(json!({})).await;
+    sqlx::query("DELETE FROM app_settings WHERE key = 'vpn'")
+        .execute(&rig.tv.server.pool)
+        .await
+        .unwrap();
+    rig.submit(None).await.unwrap();
+    assert_eq!(rig.given(), (0, 3), "without a VPN");
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_private_torrent_never_stays_on_the_engine() {
+    let rig = Rig::start().await;
+    rig.site(PRIVATE).await;
+    let refused = rig.submit(Some(rig.engine_client)).await;
+    assert!(refused.is_err(), "chosen by hand");
+    assert!(rig.engine.added.lock().unwrap().is_empty());
+
+    rig.site(PUBLIC).await;
+    rig.engine.private.lock().unwrap().push(HASH.to_string());
+    let id = rig.submit(None).await.unwrap();
+    let (status, client, _) = rig.row(id).await;
+    assert_eq!(rig.given(), (0, 1));
+    assert_eq!(status, "downloading");
+    assert_ne!(client, Some(rig.engine_client));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_torrent_nobody_shares_yet_is_tried_again_on_the_engine() {
+    let rig = Rig::start().await;
+    rig.engine.shared.lock().unwrap().clear();
+    let id = rig.submit(None).await.unwrap();
+    let (status, client, _) = rig.row(id).await;
+    assert_eq!(status, "pending_retry");
+    assert_eq!(client, Some(rig.engine_client));
+    assert_eq!(rig.given(), (0, 0));
+
+    rig.engine.share(HASH, 1, &["Film.mkv"]);
+    sqlx::query("UPDATE downloads SET submission_last_attempt_at = NULL")
+        .execute(&rig.tv.server.pool)
+        .await
+        .unwrap();
+    rig.poll().await;
+    assert_eq!(rig.row(id).await.0, "downloading");
+    assert_eq!(rig.given(), (1, 0));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_imported_torrent_is_left_seeding_and_a_failed_one_is_deleted() {
+    for imported in [true, false] {
+        let rig = Rig::start().await;
+        let id = rig.submit(None).await.unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("Film.mkv"), b"film").unwrap();
+        rig.report(|torrent| {
+            torrent.state = TorrentState::Seeding;
+            torrent.storage = folder.path().to_string_lossy().into_owned();
+        });
+        rig.poll().await;
+        let detail = downloads_repo::fetch_pending_download_by_id(&rig.tv.server.pool, id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.status, "completed");
+        assert!(
+            detail.files_json.unwrap().to_string().contains("Film.mkv"),
+            "its files are found"
+        );
+
+        let state = &rig.tv.server.app_state;
+        if imported {
+            assert!(confirm_import(state, id).await.unwrap());
+        } else {
+            fail_import(state, id, Some("wrong film")).await;
+        }
+        let released = rig.engine.released.lock().unwrap().clone();
+        let removed = rig.engine.removed.lock().unwrap().clone();
+        if imported {
+            assert_eq!((released, removed), (vec![HASH.to_string()], vec![]));
+        } else {
+            assert_eq!(
+                (released, removed),
+                (vec![], vec![(HASH.to_string(), true)])
+            );
+        }
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn a_download_that_gets_nothing_for_hours_fails() {
+    let rig = Rig::start().await;
+    let id = rig.submit(None).await.unwrap();
+    for (stalled, expected) in [(6 * 3600 - 1, "downloading"), (6 * 3600, "failed")] {
+        rig.report(|torrent| {
+            torrent.state = TorrentState::Downloading;
+            torrent.stalled_seconds = stalled;
+        });
+        rig.poll().await;
+        assert_eq!(rig.row(id).await.0, expected, "{stalled}");
+    }
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn usenet_gets_its_head_start_before_the_engine_is_used() {
+    for (then, on_usenet) in [("still there", false), ("gone", false), ("on usenet", true)] {
+        let rig = Rig::start().await;
+        rig.set_source("debrid_mode", "both").await;
+        let pool = &rig.tv.server.pool;
+        sqlx::query(
+            "UPDATE media_type_config SET protocol_priority = '{usenet,torrent}', protocol_delay_minutes = 150 WHERE id = $1",
+        )
+        .bind(rig.tv.media_type_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        let title = "Harbour Lights S01E05 1080p WEB-DL x264-GRP";
+        let mut torrent = torrent_release("torrent", title, 'a');
+        torrent.info_hash = Some(HASH.to_string());
+        torrent.magnet_url = Some(format!("magnet:?xt=urn:btih:{HASH}"));
+        torrent.indexer_source_id = Some(rig.tv.source.id);
+        rig.tv.indexer.set_search_results(vec![torrent.clone()]);
+        let pattern = rig
+            .tv
+            .pattern(&episode_want("Harbour Lights", "1", "5", None))
+            .await;
+        let state = &rig.tv.server.app_state;
+        backlog_search_pattern(state, &pattern, SearchGates::AUTOMATIC).await;
+        let held = watch_repo::get_held_matches_for_pattern(pool, pattern.id)
+            .await
+            .unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(rig.given(), (0, 0));
+
+        if on_usenet {
+            let mut usenet = usenet_release("usenet", title);
+            usenet.indexer_source_id = Some(rig.tv.source.id);
+            rig.tv.indexer.set_search_results(vec![usenet, torrent]);
+        } else if then == "gone" {
+            rig.tv.indexer.set_search_results(vec![]);
+        }
+        sqlx::query("UPDATE watch_matches SET hold_until = now() - interval '1 minute'")
+            .execute(pool)
+            .await
+            .unwrap();
+        process_expired_holds(state).await;
+
+        let expected = if on_usenet { (0, 0) } else { (1, 0) };
+        assert_eq!(rig.given(), expected, "{then}");
+        let protocols: Vec<String> = sqlx::query_scalar("SELECT protocol FROM downloads")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+        let protocol = if on_usenet { "usenet" } else { "torrent" };
+        assert_eq!(protocols, [protocol]);
+        rig.tv.server.cleanup().await;
+    }
+}

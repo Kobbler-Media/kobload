@@ -447,10 +447,7 @@ pub(crate) async fn grab_held_release(
         release_payload: Some(release_data.clone()),
         api_key_id: None,
         url_context: DownloadUrlContext::default(),
-        indexer_source_id: release_data
-            .get("indexer_source_id")
-            .and_then(|v| v.as_str())
-            .and_then(|v| uuid::Uuid::parse_str(v).ok()),
+        indexer_source_id: held_match.indexer_source_id,
         quality_profile_id: None,
         media_kind,
         skip_duplicate_url: true,

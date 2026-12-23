@@ -14,10 +14,10 @@ use uuid::Uuid;
 use super::availability::known_availability;
 use super::ranking::{KnownAvailability, RankCandidate};
 use crate::debrid::DebridProviderType;
-use crate::indexers::cardigann::DefinitionCache;
+use crate::indexers::{Access, IndexerResolver};
 use crate::repositories::torrent_listings::{self, Listing};
 use crate::repositories::watch::{self, IndexerSourceRow};
-use crate::torrents::{StreamWith, TorrentEngine, TorrentSettings};
+use crate::torrents::{StreamWith, TorrentEngine, TorrentSettings, access};
 use crate::watch::{ProcessedRelease, Release};
 use nats_jobs::types::{StreamOption, StreamSourceType};
 
@@ -28,32 +28,15 @@ const SEEDERS_TO_PLAY: u32 = 5;
 /// Kept per search: each is a second listing of a torrent.
 const LISTED: usize = 15;
 
-/// Hash index sources that only ever list public torrents. The index also learns hashes from
-/// live searches and feeds, private trackers' included, so anything else counts as private.
-const PUBLIC_INDEX_SOURCES: [&str; 7] = [
-    "torrentio",
-    "stremthru",
-    "eztv",
-    "dht",
-    "tpb",
-    "magnetdb",
-    "rarbg_dump",
-];
-
 pub struct SwarmListing {
     provider_id: Uuid,
     engine: Option<Arc<TorrentEngine>>,
     stream_with: StreamWith,
-    access: HashMap<Uuid, Access>,
+    indexers: Arc<dyn IndexerResolver>,
+    sources: HashMap<Uuid, IndexerSourceRow>,
     counts: Option<JoinHandle<ScrapeResponse>>,
     listed: Vec<StreamOption>,
     on_transmission: Vec<(StreamOption, Listing)>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Access {
-    Public,
-    Private,
 }
 
 pub fn is_swarm(option: &StreamOption) -> bool {
@@ -65,29 +48,12 @@ pub fn is_on_engine(option: &StreamOption) -> bool {
     is_swarm(option) && !option.release_key.as_deref().is_some_and(on_transmission)
 }
 
-/// `None` when nothing says: a Torznab feed can carry either kind, and guessing wrong puts a
-/// private torrent on our engine or a public one outside the VPN.
-fn access(source: &IndexerSourceRow, definitions: &DefinitionCache) -> Option<Access> {
-    match source.handler_type.as_str() {
-        "mam" | "torrentday" => Some(Access::Private),
-        "cardigann" => {
-            let definition = definitions.get(source.handler_config["definition"].as_str()?)?;
-            match definition.site_type.as_deref()? {
-                "public" => Some(Access::Public),
-                "private" | "semi-private" => Some(Access::Private),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
 impl SwarmListing {
     pub async fn open(
         pool: &PgPool,
         provider_id: Uuid,
         engine: Option<Arc<TorrentEngine>>,
-        definitions: &DefinitionCache,
+        indexers: Arc<dyn IndexerResolver>,
     ) -> Option<Self> {
         let settings = TorrentSettings::load(pool)
             .await
@@ -101,10 +67,8 @@ impl SwarmListing {
             provider_id,
             engine: engine.filter(|_| settings.stream_with != StreamWith::Transmission),
             stream_with: settings.stream_with,
-            access: sources
-                .iter()
-                .filter_map(|s| Some((s.id, access(s, definitions)?)))
-                .collect(),
+            indexers,
+            sources: sources.into_iter().map(|s| (s.id, s)).collect(),
             counts: None,
             listed: Vec::new(),
             on_transmission: Vec::new(),
@@ -126,12 +90,10 @@ impl SwarmListing {
     }
 
     fn access_of(&self, release: &Release) -> Option<Access> {
-        match release.indexer.strip_prefix("hash_index:") {
-            Some(source) => PUBLIC_INDEX_SOURCES
-                .contains(&source)
-                .then_some(Access::Public),
-            None => self.access.get(&release.indexer_source_id?).copied(),
-        }
+        let source = release
+            .indexer_source_id
+            .and_then(|id| self.sources.get(&id));
+        access(self.indexers.as_ref(), &release.indexer, source)
     }
 
     /// Lists `result` from Transmission, if that is what plays torrents of its kind.

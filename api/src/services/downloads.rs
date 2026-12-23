@@ -13,6 +13,7 @@ use crate::indexers::{IndexerContext, IndexerResolver};
 use crate::repositories::{
     clients as clients_repo, downloads as downloads_repo, watch as watch_repo,
 };
+use crate::services::client_route::{self, Listed, TORRENT_ENGINE};
 use crate::types::{DownloadClientConfig, DownloadStreamEvent};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
@@ -108,61 +109,45 @@ pub async fn submit_download(
         ));
     }
 
-    // Look up source's debrid_mode if available (needed for client routing)
-    let debrid_mode = if let Some(source_id) = input.indexer_source_id {
-        watch_repo::get_indexer_source_by_id(ctx.pool, source_id)
+    let source = match input.indexer_source_id {
+        Some(id) => watch_repo::get_indexer_source_by_id(ctx.pool, id)
             .await
             .ok()
-            .flatten()
-            .map(|s| s.debrid_mode)
-    } else {
-        None
+            .flatten(),
+        None => None,
+    };
+    let listed_as = input
+        .release_payload
+        .as_ref()
+        .and_then(|release| release["indexer"].as_str());
+    let listed = Listed {
+        protocol: &protocol,
+        indexer: listed_as
+            .filter(|indexer| indexer.starts_with("hash_index:"))
+            .unwrap_or(&input.source),
+        source: source.as_ref(),
     };
 
-    let download_client = if let Some(client_id) = input.download_client_id {
-        clients_repo::get_enabled_client_by_id(ctx.pool, client_id)
-            .await
-            .map_err(|e| {
-                DownloadServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-            })?
-    } else {
-        // Debrid-aware routing: if source is debrid-eligible, prefer debrid client.
-        // Sources with debrid_mode 'always'/'both' route to debrid, as do
-        // built-in hash index releases (no indexer_source_id, identified by source prefix).
-        let is_hash_index_release = input.source.starts_with("hash_index:");
-        let use_debrid = protocol == "torrent"
-            && (matches!(debrid_mode.as_deref(), Some("always" | "both")) || is_hash_index_release);
-
-        if use_debrid {
-            // Try debrid client first, fall back to default torrent client
-            let debrid = clients_repo::get_default_debrid_client(ctx.pool)
-                .await
-                .map_err(|e| {
-                    DownloadServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-                })?;
-            if debrid.is_some() {
-                debrid
-            } else {
-                clients_repo::get_default_client_for_protocol(ctx.pool, &protocol)
-                    .await
-                    .map_err(|e| {
-                        DownloadServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-                    })?
-            }
-        } else {
-            clients_repo::get_default_client_for_protocol(ctx.pool, &protocol)
-                .await
-                .map_err(|e| {
-                    DownloadServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-                })?
-        }
+    let db_error = |e: crate::repositories::RepositoryError| {
+        DownloadServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    };
+    let mut download_client = match input.download_client_id {
+        Some(id) => clients_repo::get_enabled_client_by_id(ctx.pool, id).await,
+        None => client_route::choose(ctx.pool, ctx.indexers, &listed).await,
     }
+    .map_err(db_error)?
     .ok_or_else(|| {
         DownloadServiceError::new(
             StatusCode::BAD_REQUEST,
             format!("no enabled download client for protocol {protocol}"),
         )
     })?;
+    if download_client.client_type == TORRENT_ENGINE && listed.is_private(ctx.indexers) {
+        return Err(DownloadServiceError::new(
+            StatusCode::BAD_REQUEST,
+            "the torrent engine does not take private torrents",
+        ));
+    }
 
     // Debrid client uses protocol "torrent" so this check still works
     if download_client.protocol != protocol {
@@ -216,9 +201,6 @@ pub async fn submit_download(
         media_kind: input.media_kind.clone(),
         submission_error: None,
     };
-    let db_error = |e: crate::repositories::RepositoryError| {
-        DownloadServiceError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    };
     let reserved = downloads_repo::reserve_download(ctx.pool, reservation(), dedup_key.as_deref())
         .await
         .map_err(db_error)?;
@@ -241,13 +223,12 @@ pub async fn submit_download(
     };
 
     // Call prepare_download on the indexer handler (e.g. MAM buys freeleech wedge)
-    if let Some(source_id) = input.indexer_source_id
-        && let Ok(Some(source)) = watch_repo::get_indexer_source_by_id(ctx.pool, source_id).await
+    if let Some(source) = &source
         && let Some(handler) = ctx.indexers.get(&source.handler_type)
     {
         let idx_ctx = IndexerContext::new(ctx.pool, ctx.http_client);
         match handler
-            .prepare_download(&idx_ctx, &source, &download_url)
+            .prepare_download(&idx_ctx, source, &download_url)
             .await
         {
             Ok(new_url) => download_url = new_url,
@@ -261,73 +242,64 @@ pub async fn submit_download(
         }
     }
 
-    let download_client = with_indexer_seed_rules(download_client, &input.url_context);
+    // Watch grabs come without a context, but owe the site its seeding all the same.
+    let mut url_context = input.url_context.clone();
+    if let Some(source) = &source {
+        url_context.seed_ratio = url_context.seed_ratio.or(source.seed_ratio);
+        url_context.seed_time_minutes = url_context.seed_time_minutes.or(source.seed_time_minutes);
+    }
+    let owes_seeding = |client| with_indexer_seed_rules(client, &url_context);
+    download_client = owes_seeding(download_client);
     downloads_repo::set_seed_time(ctx.pool, id, download_client.seed_time_minutes)
         .await
         .map_err(db_error)?;
 
-    let (external_id, status, error, submission_error) =
-        // Boxed: inline, this future overflows the 2 MB test-thread stack in debug builds.
-        match Box::pin(fetch_unless_paused(ctx.pool, &download_url, &protocol, &input.url_context)).await {
-            Ok(release_payload) => {
-                let handler = ctx
-                    .download_clients
-                    .get(download_client.client_type.as_str())
-                    .ok_or(DownloadClientError::UnsupportedClient);
+    let new_download = NewDownload {
+        id,
+        title: &input.name,
+        password: release_password(input.release_payload.as_ref()),
+    };
+    // Boxed: inline, this future overflows the 2 MB test-thread stack in debug builds.
+    let payload = Box::pin(fetch_unless_paused(
+        ctx.pool,
+        &download_url,
+        &protocol,
+        &input.url_context,
+    ))
+    .await;
+    let mut added = match &payload {
+        Ok(payload) => send(ctx, &download_client, payload, &new_download).await,
+        Err(_) => Err(DownloadClientError::UnsupportedClient),
+    };
+    // The site calls itself public, but the torrent says otherwise.
+    if input.download_client_id.is_none()
+        && matches!(added, Err(DownloadClientError::PrivateTorrent))
+        && let Ok(payload) = &payload
+        && let Some(other) = clients_repo::get_default_client_for_protocol(ctx.pool, &protocol)
+            .await
+            .map_err(db_error)?
+    {
+        download_client = owes_seeding(other);
+        downloads_repo::set_download_client(ctx.pool, id, download_client.id)
+            .await
+            .map_err(db_error)?;
+        added = send(ctx, &download_client, payload, &new_download).await;
+    }
+    if let Err(unfetched) = payload {
+        added = Err(unfetched);
+    }
 
-                let add_result = match handler {
-                    Ok(handler) => match release_payload {
-                        ReleasePayload::Bytes(bytes) => {
-                            let download = NewDownload {
-                                id,
-                                title: &input.name,
-                                password: release_password(input.release_payload.as_ref()),
-                            };
-                            handler
-                                .add_bytes(ctx.http_client, &download_client, &bytes, &download)
-                                .await
-                        }
-                        ReleasePayload::Url(url) => {
-                            handler
-                                .add_url(ctx.http_client, &download_client, &url)
-                                .await
-                        }
-                    },
-                    Err(err) => Err(err),
-                };
-
-                match add_result {
-                    Ok(ext_id) => (Some(ext_id), "downloading".to_string(), None, None),
-                    Err(err) => {
-                        // Transient errors (connection refused, timeout) -> pending_retry
-                        // Permanent errors (auth failure, invalid URL) -> failed
-                        if err.is_transient() {
-                            (
-                                None,
-                                "pending_retry".to_string(),
-                                None,
-                                Some(err.to_string()),
-                            )
-                        } else {
-                            (None, "failed".to_string(), Some(err.to_string()), None)
-                        }
-                    }
-                }
-            }
-            Err(err) => {
-                // Fetch errors are transient if they're connection errors
-                if err.is_transient() {
-                    (
-                        None,
-                        "pending_retry".to_string(),
-                        None,
-                        Some(err.to_string()),
-                    )
-                } else {
-                    (None, "failed".to_string(), Some(err.to_string()), None)
-                }
-            }
-        };
+    let (external_id, status, error, submission_error) = match added {
+        Ok(ext_id) => (Some(ext_id), "downloading".to_string(), None, None),
+        // Connection refused, a timeout: tried again. A bad login or URL is not.
+        Err(err) if err.is_transient() => (
+            None,
+            "pending_retry".to_string(),
+            None,
+            Some(err.to_string()),
+        ),
+        Err(err) => (None, "failed".to_string(), Some(err.to_string()), None),
+    };
 
     let progress = if status == "failed" || status == "pending_retry" {
         None
@@ -667,6 +639,26 @@ async fn get_payload(
             PayloadError::Request(e) => DownloadClientError::Request(e),
             refused @ PayloadError::Refused(_) => DownloadClientError::Message(refused.to_string()),
         })
+}
+
+async fn send(
+    ctx: &DownloadServiceContext<'_>,
+    client: &DownloadClientConfig,
+    payload: &ReleasePayload,
+    download: &NewDownload<'_>,
+) -> Result<String, DownloadClientError> {
+    let handler = ctx
+        .download_clients
+        .get(client.client_type.as_str())
+        .ok_or(DownloadClientError::UnsupportedClient)?;
+    match payload {
+        ReleasePayload::Bytes(bytes) => {
+            handler
+                .add_bytes(ctx.http_client, client, bytes, download)
+                .await
+        }
+        ReleasePayload::Url(url) => handler.add_url(ctx.http_client, client, url).await,
+    }
 }
 
 enum ReleasePayload {

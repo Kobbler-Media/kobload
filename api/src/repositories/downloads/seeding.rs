@@ -22,6 +22,18 @@ pub async fn set_seed_time(pool: &PgPool, id: Uuid, minutes: Option<i32>) -> Res
     Ok(())
 }
 
+/// Another client took it than the one it was reserved for.
+pub async fn set_download_client(pool: &PgPool, id: Uuid, client_id: Uuid) -> Result<()> {
+    sqlx::query!(
+        "UPDATE downloads SET download_client_id = $2 WHERE id = $1",
+        id,
+        client_id,
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// One row per torrent: grabbed twice, it owes the longer of the two times.
 pub async fn seeding_torrents(pool: &PgPool) -> Result<Vec<SeedingTorrent>> {
     let rows = sqlx::query_as!(

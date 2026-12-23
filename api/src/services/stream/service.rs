@@ -18,7 +18,6 @@ use crate::decision_log::types::{LogProviderCall, LogRelease};
 use crate::decision_log::{self, DecisionCollector};
 use crate::hash_sources::{EztvClient, TorrentioClient, ZileanClient};
 use crate::indexers::IndexerResolver;
-use crate::indexers::cardigann::DefinitionCache;
 use crate::media::media_quality_profile_id;
 use crate::parsing::parse_release;
 use crate::repositories::app_settings;
@@ -59,7 +58,6 @@ pub struct StreamSearchContext<'a> {
     pub http_client: &'a reqwest::Client,
     pub indexers: Arc<dyn IndexerResolver>,
     pub debrid_providers: &'a dyn DebridProviderResolver,
-    pub definitions: &'a DefinitionCache,
     pub xem_cache: &'a XemCache,
     pub scene_mappings: &'a SceneMappingCache,
     pub trash_filters: &'a TrashFilterCache,
@@ -242,7 +240,7 @@ pub async fn stream_search(
     let mut swarm = match swarm_provider {
         Some(provider) => {
             let engine = ctx.debrid_providers.torrent_engine();
-            SwarmListing::open(ctx.pool, provider.id, engine, ctx.definitions).await
+            SwarmListing::open(ctx.pool, provider.id, engine, ctx.indexers.clone()).await
         }
         None => None,
     };

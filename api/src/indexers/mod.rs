@@ -15,8 +15,8 @@ use crate::repositories::watch as watch_repo;
 pub use newznab::fetch_caps;
 pub use registry::{DefaultIndexerResolver, IndexerResolver};
 pub use types::{
-    IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
-    NewznabCaps, SearchType,
+    Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler,
+    IndexerSearchRequest, NewznabCaps, SearchType,
 };
 
 /// Persist an indexer failure under the right kind.

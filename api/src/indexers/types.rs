@@ -250,9 +250,23 @@ impl std::fmt::Display for IndexerError {
 
 impl std::error::Error for IndexerError {}
 
+/// Who may join a torrent site's swarms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Public,
+    Private,
+}
+
 #[async_trait::async_trait]
 pub trait IndexerHandler: Send + Sync {
     fn handler_type(&self) -> &'static str;
+
+    /// `None` when nothing says: a Torznab feed can carry either kind, and guessing wrong puts
+    /// a private torrent on our own engine or a public one outside the VPN.
+    fn access(&self, _source: &watch_repo::IndexerSourceRow) -> Option<Access> {
+        None
+    }
+
     fn capabilities(&self) -> IndexerCapabilities;
 
     async fn search(

@@ -76,6 +76,7 @@ pub async fn check_hash_index_rss(
                 indexer_source_id: None, // Built-in source, no DB row
                 raw_data: serde_json::json!({
                     "info_hash": row.info_hash,
+                    "indexer": format!("hash_index:{}", row.source),
                     "source": row.source,
                     "seeders": row.seeders,
                 }),

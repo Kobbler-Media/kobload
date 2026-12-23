@@ -318,7 +318,7 @@ impl Release {
             grabs: result.usenet.as_ref().and_then(|u| u.grabs),
             votes: None,
             indexer_id: result.indexer_id.as_ref().and_then(|id| id.parse().ok()),
-            indexer_source_id: None,
+            indexer_source_id: result.indexer_source_id,
             raw_data: serde_json::json!(result),
             external_ids: Vec::new(),
             media: None,

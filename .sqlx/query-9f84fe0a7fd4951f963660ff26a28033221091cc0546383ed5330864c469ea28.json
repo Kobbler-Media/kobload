@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, name, client_type, protocol, base_url, api_key, username, password,\n               category, download_dir, is_default, delete_after_import, seed_ratio,\n               seed_time_minutes, enabled, created_at, updated_at\n        FROM download_clients\n        WHERE protocol = $1 AND enabled = TRUE\n        ORDER BY is_default DESC, created_at ASC\n        LIMIT 1\n        ",
+  "query": "\n        SELECT id, name, client_type, protocol, base_url, api_key, username, password,\n               category, download_dir, is_default, delete_after_import, seed_ratio,\n               seed_time_minutes, enabled, created_at, updated_at\n        FROM download_clients\n        WHERE client_type = 'torrent' AND enabled = TRUE\n        ORDER BY created_at ASC\n        LIMIT 1\n        ",
   "describe": {
     "columns": [
       {
@@ -192,9 +192,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -216,5 +214,5 @@
       false
     ]
   },
-  "hash": "cf15f0a24d5d8852f45262bc62ddfe1da0c2147854070de0dff16758d0d9bdbd"
+  "hash": "9f84fe0a7fd4951f963660ff26a28033221091cc0546383ed5330864c469ea28"
 }

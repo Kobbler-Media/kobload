@@ -203,7 +203,7 @@ pub async fn search(
                         let _ = watch_repo::record_success(ctx.pool, source.id).await;
                         debug!(source = %source.name, count = releases.len(), "Structured search hit");
                         let before = results.len();
-                        collect_releases(releases, handler.handler_type(), &mut results, &mut seen);
+                        collect_releases(releases, source, &mut results, &mut seen);
                         let after_dedup = results.len() - before;
                         if let Some(log) = collector
                             && let Some(cid) = call_id
@@ -342,7 +342,7 @@ pub async fn search(
                         let _ = watch_repo::record_success(ctx.pool, source.id).await;
                         let count = releases.len();
                         let before = results.len();
-                        collect_releases(releases, handler.handler_type(), &mut results, &mut seen);
+                        collect_releases(releases, source, &mut results, &mut seen);
                         let after_dedup = results.len() - before;
                         if let Some(log) = collector
                             && let Some(cid) = call_id
@@ -457,7 +457,7 @@ fn release_dedup_key(release: &Release) -> String {
 
 fn collect_releases(
     releases: Vec<Release>,
-    indexer_type: &str,
+    source: &watch_repo::IndexerSourceRow,
     results: &mut Vec<SearchResult>,
     seen: &mut HashSet<String>,
 ) {
@@ -467,11 +467,15 @@ fn collect_releases(
             continue;
         }
         seen.insert(id.clone());
-        results.push(build_search_result(id, release, indexer_type));
+        results.push(build_search_result(id, release, source));
     }
 }
 
-fn build_search_result(id: String, release: Release, indexer_type: &str) -> SearchResult {
+fn build_search_result(
+    id: String,
+    release: Release,
+    source: &watch_repo::IndexerSourceRow,
+) -> SearchResult {
     let protocol = release.protocol.clone();
     let categories = extract_categories(&release);
 
@@ -504,7 +508,8 @@ fn build_search_result(id: String, release: Release, indexer_type: &str) -> Sear
         files: release.files,
 
         indexer: release.indexer,
-        indexer_type: indexer_type.to_string(),
+        indexer_type: source.handler_type.clone(),
+        indexer_source_id: Some(source.id),
         indexer_id: release.indexer_id.map(|id| id.to_string()),
         info_url: release.info_url,
 

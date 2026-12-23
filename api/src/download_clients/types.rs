@@ -189,6 +189,8 @@ pub enum DownloadClientError {
     Transient(String),
     UnsupportedClient,
     MissingApiKey,
+    /// The client takes only public torrents, and this one is private.
+    PrivateTorrent,
 }
 
 impl std::fmt::Display for DownloadClientError {
@@ -201,6 +203,9 @@ impl std::fmt::Display for DownloadClientError {
             }
             DownloadClientError::UnsupportedClient => write!(f, "unsupported download client"),
             DownloadClientError::MissingApiKey => write!(f, "download client api key missing"),
+            DownloadClientError::PrivateTorrent => {
+                write!(f, "the torrent engine does not take private torrents")
+            }
         }
     }
 }
@@ -223,6 +228,7 @@ impl DownloadClientError {
             // Client misconfiguration is permanent
             DownloadClientError::UnsupportedClient => false,
             DownloadClientError::MissingApiKey => false,
+            DownloadClientError::PrivateTorrent => false,
         }
     }
 }

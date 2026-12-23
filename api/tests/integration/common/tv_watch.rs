@@ -167,7 +167,6 @@ impl TvWatch {
             http_client: &state.http_client,
             indexers: state.indexers.clone(),
             debrid_providers: state.debrid_providers.as_ref(),
-            definitions: &state.definitions,
             xem_cache: state.xem_cache.as_ref(),
             scene_mappings: state.scene_mappings.as_ref(),
             trash_filters: state.trash_filters.as_ref(),

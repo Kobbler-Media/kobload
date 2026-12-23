@@ -1,3 +1,4 @@
+pub mod client_route;
 pub mod downloads;
 pub mod engine_traffic;
 pub mod import_outcome;

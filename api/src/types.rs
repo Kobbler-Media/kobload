@@ -102,6 +102,8 @@ pub struct SearchResult {
     pub indexer: String,
     pub indexer_type: String,
     pub indexer_id: Option<String>,
+    #[serde(default)]
+    pub indexer_source_id: Option<Uuid>,
     pub info_url: Option<String>,
 
     // Download
@@ -400,6 +402,18 @@ impl DownloadClientType {
                 id: "usenet".to_string(),
                 name: "Usenet (built-in engine)".to_string(),
                 protocol: "usenet".to_string(),
+                fields: vec![DownloadClientField {
+                    name: "category".to_string(),
+                    label: "Category".to_string(),
+                    field_type: "text".to_string(),
+                    placeholder: Some("kobload".to_string()),
+                    required: true,
+                }],
+            },
+            Self {
+                id: "torrent".to_string(),
+                name: "Torrent (built-in engine)".to_string(),
+                protocol: "torrent".to_string(),
                 fields: vec![DownloadClientField {
                     name: "category".to_string(),
                     label: "Category".to_string(),

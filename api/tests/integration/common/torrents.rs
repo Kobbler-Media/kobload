@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -31,6 +31,12 @@ pub struct MockTorrents {
     pub warmed: Mutex<Vec<(String, usize)>>,
     pub scraped: Mutex<Vec<String>>,
     pub streamed: Mutex<Vec<torrent_proto::StreamClaims>>,
+    /// Torrents flagged private inside, whatever their site says.
+    pub private: Mutex<Vec<String>>,
+    /// What the engine reports of each torrent it was given.
+    pub jobs: Mutex<HashMap<String, TorrentStatus>>,
+    pub removed: Mutex<Vec<(String, bool)>>,
+    pub released: Mutex<Vec<String>>,
 }
 
 type Engine = State<Arc<MockTorrents>>;
@@ -51,14 +57,26 @@ async fn scrape(State(mock): Engine, Json(ask): Json<ScrapeRequest>) -> Json<Scr
     Json(ask.info_hashes.into_iter().filter_map(count).collect())
 }
 
-async fn add(State(mock): Engine, Json(request): Json<AddRequest>) -> Response {
+async fn add(State(mock): Engine, Json(mut request): Json<AddRequest>) -> Response {
+    if request.info_hash.is_empty() {
+        let magnet = request.magnet.clone().unwrap_or_default();
+        request.info_hash = magnet
+            .split("btih:")
+            .nth(1)
+            .map(|rest| rest.chars().take(40).collect())
+            .unwrap_or_default();
+    }
     mock.added.lock().unwrap().push(request.clone());
+    if mock.private.lock().unwrap().contains(&request.info_hash) {
+        let refusal = json!({ "error": "private", "message": "private torrent" });
+        return (StatusCode::FORBIDDEN, Json(refusal)).into_response();
+    }
     let Some(files) = mock.shared.lock().unwrap().get(&request.info_hash).cloned() else {
         let refusal = json!({ "error": "no_peers", "message": "no peer had it" });
         return (StatusCode::GATEWAY_TIMEOUT, Json(refusal)).into_response();
     };
-    Json(TorrentStatus {
-        info_hash: request.info_hash,
+    let status = TorrentStatus {
+        info_hash: request.info_hash.clone(),
         name: "torrent".to_string(),
         category: request.category,
         state: TorrentState::Idle,
@@ -69,14 +87,42 @@ async fn add(State(mock): Engine, Json(request): Json<AddRequest>) -> Response {
         upload_bps: 0,
         peers: 1,
         seeding_seconds: 0,
+        stalled_seconds: 0,
         storage: "/downloads/torrents".to_string(),
         files: files
             .into_iter()
             .enumerate()
             .map(|(index, (path, size))| TorrentFile { index, path, size })
             .collect(),
-    })
-    .into_response()
+    };
+    let mut jobs = mock.jobs.lock().unwrap();
+    jobs.insert(request.info_hash, status.clone());
+    Json(status).into_response()
+}
+
+async fn job(State(mock): Engine, Path(hash): Path<String>) -> Response {
+    match mock.jobs.lock().unwrap().get(&hash) {
+        Some(status) => Json(status.clone()).into_response(),
+        None => {
+            let refusal = json!({ "error": "unknown_torrent", "message": "unknown" });
+            (StatusCode::NOT_FOUND, Json(refusal)).into_response()
+        }
+    }
+}
+
+async fn remove(
+    State(mock): Engine,
+    Path(hash): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> StatusCode {
+    let delete_data = query.values().any(|v| v == "true");
+    mock.removed.lock().unwrap().push((hash, delete_data));
+    StatusCode::NO_CONTENT
+}
+
+async fn release(State(mock): Engine, Path(hash): Path<String>) -> StatusCode {
+    mock.released.lock().unwrap().push(hash);
+    StatusCode::NO_CONTENT
 }
 
 async fn warm(State(mock): Engine, Path(warmed): Path<(String, usize)>) -> StatusCode {
@@ -104,6 +150,8 @@ impl MockTorrents {
         let app = Router::new()
             .route("/v1/scrape", post(scrape))
             .route("/v1/torrents", post(add))
+            .route("/v1/torrents/{hash}", get(job).delete(remove))
+            .route("/v1/torrents/{hash}/release", post(release))
             .route("/v1/torrents/{hash}/files/{file}/warm", post(warm))
             .route("/stream/{token}", get(stream))
             .with_state(mock.clone());

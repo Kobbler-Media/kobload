@@ -5,7 +5,7 @@ use crate::repositories::watch as watch_repo;
 use crate::watch::Release;
 
 use super::types::{
-    IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
+    Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
 };
 
 const DEFAULT_BASE_URL: &str = "https://www.torrentday.com";
@@ -320,6 +320,10 @@ impl TorrentDayIndexer {
 impl IndexerHandler for TorrentDayIndexer {
     fn handler_type(&self) -> &'static str {
         "torrentday"
+    }
+
+    fn access(&self, _source: &watch_repo::IndexerSourceRow) -> Option<Access> {
+        Some(Access::Private)
     }
 
     fn capabilities(&self) -> IndexerCapabilities {

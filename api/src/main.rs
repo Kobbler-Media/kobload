@@ -214,6 +214,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     if torrent_engine.is_some() {
         startup::ensure_torrent_provider(&pool).await?;
+        startup::ensure_torrent_client(&pool).await?;
     }
     let debrid_providers: Arc<dyn kobload_api::debrid::DebridProviderResolver> = Arc::new(
         DefaultDebridProviderResolver::new(usenet_engine, torrent_engine),

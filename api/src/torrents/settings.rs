@@ -32,6 +32,8 @@ pub enum StreamWith {
 #[serde(default)]
 pub struct TorrentSettings {
     pub stream_with: StreamWith,
+    /// Leaves ordinary downloads from public sites to Transmission too.
+    pub streaming_only: bool,
     pub download_limit_bps: Option<u32>,
     pub upload_limit_bps: Option<u32>,
     pub seed_ratio: Option<f64>,
@@ -44,6 +46,7 @@ impl Default for TorrentSettings {
     fn default() -> Self {
         Self {
             stream_with: StreamWith::default(),
+            streaming_only: false,
             download_limit_bps: None,
             upload_limit_bps: None,
             seed_ratio: Some(1.0),
@@ -61,6 +64,11 @@ impl TorrentSettings {
 
     pub async fn save(&self, pool: &PgPool) -> Result<()> {
         app_settings::set_as(pool, app_settings::keys::TORRENTS, self).await
+    }
+
+    /// Whether our own engine downloads public torrents, and not only plays them.
+    pub fn engine_downloads(&self) -> bool {
+        !self.streaming_only && self.stream_with != StreamWith::Transmission
     }
 
     pub fn refusal(&self) -> Option<String> {

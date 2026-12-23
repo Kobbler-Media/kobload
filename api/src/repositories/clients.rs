@@ -114,7 +114,8 @@ where
     Ok(client)
 }
 
-/// Get the default download client for a protocol.
+/// Get the default download client for a protocol. Never our own torrent engine, which takes
+/// only what is known to be public (see `services::client_route`).
 pub async fn get_default_client_for_protocol<'e, E>(
     exec: E,
     protocol: &str,
@@ -129,7 +130,7 @@ where
                category, download_dir, is_default, delete_after_import, seed_ratio,
                seed_time_minutes, enabled, created_at, updated_at
         FROM download_clients
-        WHERE protocol = $1 AND enabled = TRUE
+        WHERE protocol = $1 AND enabled = TRUE AND client_type <> 'torrent'
         ORDER BY is_default DESC, created_at ASC
         LIMIT 1
         "#,
@@ -154,6 +155,28 @@ where
         FROM download_clients
         WHERE client_type = 'debrid' AND enabled = TRUE
         ORDER BY is_default DESC, created_at ASC
+        LIMIT 1
+        "#,
+    )
+    .fetch_optional(exec)
+    .await?;
+    Ok(client)
+}
+
+/// Our own torrent engine, while it is enabled as a download client.
+pub async fn get_torrent_engine_client<'e, E>(exec: E) -> Result<Option<DownloadClientConfig>>
+where
+    E: Executor<'e, Database = Postgres>,
+{
+    let client = sqlx::query_as!(
+        DownloadClientConfig,
+        r#"
+        SELECT id, name, client_type, protocol, base_url, api_key, username, password,
+               category, download_dir, is_default, delete_after_import, seed_ratio,
+               seed_time_minutes, enabled, created_at, updated_at
+        FROM download_clients
+        WHERE client_type = 'torrent' AND enabled = TRUE
+        ORDER BY created_at ASC
         LIMIT 1
         "#,
     )

@@ -14,8 +14,8 @@ use crate::repositories::watch as watch_repo;
 use crate::watch::{ExternalId, ExternalIdSource, Release};
 
 use super::types::{
-    IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
-    SearchType,
+    Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler,
+    IndexerSearchRequest, SearchType,
 };
 
 /// In-memory cache of loaded YAML definitions.
@@ -35,6 +35,17 @@ impl CardigannIndexer {
 impl IndexerHandler for CardigannIndexer {
     fn handler_type(&self) -> &'static str {
         "cardigann"
+    }
+
+    fn access(&self, source: &watch_repo::IndexerSourceRow) -> Option<Access> {
+        let definition = self
+            .definitions
+            .get(source.handler_config["definition"].as_str()?)?;
+        match definition.site_type.as_deref()? {
+            "public" => Some(Access::Public),
+            "private" | "semi-private" => Some(Access::Private),
+            _ => None,
+        }
     }
 
     fn capabilities(&self) -> IndexerCapabilities {

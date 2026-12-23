@@ -108,7 +108,9 @@ pub use reconcile::{
     known_external_ids, requeue_submission,
 };
 
-pub use seeding::{SeedingTorrent, clear_seed_time, seeding_torrents, set_seed_time};
+pub use seeding::{
+    SeedingTorrent, clear_seed_time, seeding_torrents, set_download_client, set_seed_time,
+};
 
 // Re-export lifecycle operations
 pub use lifecycle::{

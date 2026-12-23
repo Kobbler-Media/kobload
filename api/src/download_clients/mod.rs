@@ -1,6 +1,7 @@
 pub mod debrid;
 pub mod sabnzbd;
 mod storage;
+mod torrent;
 pub mod transmission;
 mod usenet;
 
