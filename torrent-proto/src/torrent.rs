@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct AddRequest {
-    /// 40 hex digits.
+    /// 40 hex digits, or empty to take the one the torrent or magnet has.
+    #[serde(default)]
     pub info_hash: String,
     /// Where to find it, beyond the hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,6 +67,9 @@ pub struct TorrentStatus {
     pub upload_bps: u64,
     pub peers: usize,
     pub seeding_seconds: u64,
+    /// How long a running download has gone without a new piece.
+    #[serde(default)]
+    pub stalled_seconds: u64,
     /// The file or folder it is stored as.
     pub storage: String,
     pub files: Vec<TorrentFile>,

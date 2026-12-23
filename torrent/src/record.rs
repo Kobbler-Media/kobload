@@ -12,8 +12,10 @@ pub enum Keep {
     Listed,
     /// Played at least once: fetched whole, and dropped once unused.
     Streamed,
-    /// A library download, which kobload removes.
+    /// A library download, which kobload removes or releases.
     Library { category: String },
+    /// A library download kobload has imported: dropped once it has seeded enough.
+    Released,
 }
 
 /// What outlives a restart, next to the torrent's `.torrent`.

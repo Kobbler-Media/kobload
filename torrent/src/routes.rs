@@ -32,6 +32,7 @@ pub fn router(state: AppState) -> Router {
             get(jobs::list).merge(post(jobs::add).layer(DefaultBodyLimit::max(TORRENT_LIMIT))),
         )
         .route("/v1/torrents/{hash}", get(jobs::get).delete(jobs::remove))
+        .route("/v1/torrents/{hash}/release", post(jobs::release))
         .route("/v1/torrents/{hash}/pause", post(jobs::pause))
         .route("/v1/torrents/{hash}/resume", post(jobs::resume))
         .route("/v1/torrents/{hash}/files/{file}/warm", post(jobs::warm))

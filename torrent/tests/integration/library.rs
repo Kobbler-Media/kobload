@@ -179,3 +179,67 @@ async fn control_needs_the_key() {
         .unwrap();
     assert_eq!(service.call(request).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_released_download_seeds_to_its_goal_then_leaves_with_its_files() {
+    let seeder = Seeder::new(movie()).await;
+    let service = Service::with(EngineConfig {
+        seed_minutes: Some(1),
+        ..EngineConfig::default()
+    })
+    .await;
+    service.add_magnet(&seeder, Some("movies")).await;
+    let done = service
+        .wait_for(&seeder.info_hash, TorrentState::Seeding)
+        .await;
+    let path = format!("/v1/torrents/{}/release", seeder.info_hash);
+    let (status, _) = service.control("POST", &path, "").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let library = &service.engine.library;
+    library.tend(Duration::from_secs(59));
+    assert!(Path::new(&done.storage).exists(), "it still owes a second");
+    library.tend(Duration::from_secs(1));
+    library.tend(Duration::from_secs(1));
+    library.tend(Duration::from_secs(1));
+    assert!(library.list().is_empty());
+    assert!(!Path::new(&done.storage).exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn says_how_long_a_download_has_got_nothing() {
+    let seeder = Seeder::stingy(movie()).await;
+    let service = Service::new().await;
+    service.add_magnet(&seeder, Some("movies")).await;
+    let library = &service.engine.library;
+    library.count_stalls(Duration::from_secs(40));
+    library.count_stalls(Duration::from_secs(20));
+    assert_eq!(service.status(&seeder.info_hash).await.stalled_seconds, 60);
+    let pause = |action| format!("/v1/torrents/{}/{action}", seeder.info_hash);
+    service.control("POST", &pause("pause"), "").await;
+    library.count_stalls(Duration::from_secs(20));
+    assert_eq!(service.status(&seeder.info_hash).await.stalled_seconds, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_hash_can_be_left_to_the_torrent_or_magnet() {
+    let seeder = Seeder::new(movie()).await;
+    let service = Service::new().await;
+    for request in [
+        AddRequest {
+            magnet: Some(seeder.magnet()),
+            ..AddRequest::default()
+        },
+        AddRequest {
+            torrent_base64: Some(STANDARD.encode(&seeder.torrent)),
+            ..AddRequest::default()
+        },
+    ] {
+        let (status, body) = service.add(&request).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let added: torrent_proto::TorrentStatus = serde_json::from_slice(&body).unwrap();
+        assert_eq!(added.info_hash, seeder.info_hash);
+    }
+    let (status, _) = service.add(&AddRequest::default()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

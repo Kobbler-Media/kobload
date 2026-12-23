@@ -24,6 +24,12 @@ enum Selection {
 }
 
 #[derive(Default)]
+struct Stall {
+    have_pieces: u32,
+    lasted: Duration,
+}
+
+#[derive(Default)]
 struct Use {
     readers: usize,
     last_read: Option<Instant>,
@@ -38,6 +44,7 @@ pub struct Entry {
     files: Mutex<HashMap<usize, Use>>,
     warmed: Mutex<BTreeSet<usize>>,
     selection: Mutex<Selection>,
+    stall: Mutex<Stall>,
     no_space: AtomicBool,
     finished: AtomicBool,
 }
@@ -74,6 +81,7 @@ impl Entry {
             files: Mutex::default(),
             warmed: Mutex::default(),
             selection: Mutex::new(Selection::Nothing),
+            stall: Mutex::default(),
             no_space: AtomicBool::new(false),
             finished: AtomicBool::new(false),
         }
@@ -134,6 +142,23 @@ impl Entry {
     pub fn set_finished(&self, finished: bool) {
         self.finished.store(finished, Ordering::Relaxed);
         self.plan();
+    }
+
+    /// Adds `elapsed` to the time a running download has gone without a new piece.
+    pub fn count_stall(&self, elapsed: Duration) {
+        let have_pieces = self.torrent.stats().have_pieces;
+        let running = self.status().state == TorrentState::Downloading;
+        let mut stall = lock(&self.stall);
+        if running && stall.have_pieces == have_pieces {
+            stall.lasted += elapsed;
+        } else {
+            stall.lasted = Duration::ZERO;
+        }
+        stall.have_pieces = have_pieces;
+    }
+
+    pub fn has_seeded_enough(&self) -> bool {
+        self.finished.load(Ordering::Relaxed)
     }
 
     pub fn is_complete(&self) -> bool {
@@ -234,7 +259,7 @@ impl Entry {
             name: meta.name.clone(),
             category: match record.keep {
                 Keep::Library { category } => Some(category),
-                Keep::Listed | Keep::Streamed => None,
+                Keep::Listed | Keep::Streamed | Keep::Released => None,
             },
             state,
             total_bytes: meta.total_len,
@@ -245,6 +270,7 @@ impl Entry {
             upload_bps: stats.upload_bps as u64,
             peers: stats.peers_live,
             seeding_seconds: record.seeding_seconds,
+            stalled_seconds: lock(&self.stall).lasted.as_secs(),
             storage: self.storage(),
             files: self.files(),
         }

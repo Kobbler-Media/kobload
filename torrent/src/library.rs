@@ -47,6 +47,23 @@ pub fn now() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+/// The hash asked for, or the one its torrent or magnet has.
+fn info_hash(request: &AddRequest) -> Result<String, Error> {
+    if !request.info_hash.is_empty() {
+        return Ok(request.info_hash.to_ascii_lowercase());
+    }
+    if let Some(encoded) = &request.torrent_base64 {
+        let torrent = STANDARD.decode(encoded).map_err(|_| Error::Encoding)?;
+        return Ok(Metainfo::from_bytes(&torrent)?.info_hash_hex());
+    }
+    let magnet = Magnet::parse(request.magnet.as_deref().unwrap_or_default())?;
+    Ok(magnet
+        .info_hash
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
 fn parse(info_hash: &str) -> Option<[u8; 20]> {
     let magnet = Magnet::parse(&format!("magnet:?xt=urn:btih:{info_hash}")).ok()?;
     Some(magnet.info_hash)
@@ -139,7 +156,7 @@ impl Library {
     /// Adds a torrent, fetching its metadata from the swarm unless the request carries it.
     /// Adding one that is known claims it for the request's category.
     pub async fn add(&self, request: &AddRequest) -> Result<Arc<Entry>, Error> {
-        let hash = request.info_hash.to_ascii_lowercase();
+        let hash = info_hash(request)?;
         if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::InfoHash);
         }
@@ -259,6 +276,20 @@ impl Library {
         Ok(entry)
     }
 
+    /// Its files were imported: it stays only to seed.
+    pub fn release(&self, info_hash: &str) -> Result<(), Error> {
+        let entry = self.get(info_hash)?;
+        entry.update(|record| record.keep = Keep::Released);
+        self.records.save(&entry.record())?;
+        Ok(())
+    }
+
+    pub fn count_stalls(&self, elapsed: Duration) {
+        for entry in self.all() {
+            entry.count_stall(elapsed);
+        }
+    }
+
     pub fn remove(&self, info_hash: &str, delete_files: bool) -> Result<(), Error> {
         let hash = info_hash.to_ascii_lowercase();
         let entry = self.entries().remove(&hash).ok_or(Error::Unknown)?;
@@ -274,7 +305,7 @@ impl Library {
         Ok(())
     }
 
-    /// Torrents kept only for streaming that nobody is watching, longest unused first.
+    /// Torrents kobload has no claim to and nobody is watching, longest unused first.
     fn evictable(&self) -> Vec<Record> {
         let mut records: Vec<Record> = self
             .all()
@@ -315,6 +346,9 @@ impl Library {
             let unused = now() - record.last_used;
             let expired = match record.keep {
                 Keep::Listed => unused > LISTED_FOR,
+                Keep::Released => self
+                    .get(&record.info_hash)
+                    .is_ok_and(|entry| entry.has_seeded_enough()),
                 _ => unused > i64::from(config.keep_days) * DAY,
             };
             if expired && let Err(error) = self.remove(&record.info_hash, true) {

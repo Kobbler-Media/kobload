@@ -56,6 +56,14 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn release(
+    State(state): State<AppState>,
+    Path(hash): Path<String>,
+) -> Result<StatusCode, Error> {
+    state.engine.library.release(&hash)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn pause(
     State(state): State<AppState>,
     Path(hash): Path<String>,

@@ -172,6 +172,9 @@ impl Engine {
             let engine = Arc::clone(&self);
             let tended = tokio::task::spawn_blocking(move || {
                 engine.library.tend(TEND_EVERY);
+                if engine.vpn().connected {
+                    engine.library.count_stalls(TEND_EVERY);
+                }
                 if tick.is_multiple_of(SAVE_EVERY) {
                     engine.library.save();
                 }
