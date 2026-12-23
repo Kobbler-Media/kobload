@@ -101,7 +101,18 @@ async fn reach_out(server: &TestServer) {
 async fn only_switched_on_traffic_goes_through_the_vpn() {
     let _turn = TURN.lock().await;
     let (server, asked) = start().await;
-    let taken = || std::mem::take(&mut *asked.lock().unwrap());
+    // The routes are the process's, so tests running beside this one use them too.
+    let ours = [
+        "site.example",
+        "feed.example",
+        "files.example",
+        "api.real-debrid.com",
+    ];
+    let taken = || {
+        let mut hosts = std::mem::take(&mut *asked.lock().unwrap());
+        hosts.retain(|h| ours.contains(&h.as_str()));
+        hosts
+    };
     save(
         &server,
         json!({ "wireguard": WIREGUARD, "indexers": false, "debrid": false }),
