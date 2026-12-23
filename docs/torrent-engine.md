@@ -70,6 +70,10 @@ Playing one is a real download, with its site's seeding rules. That has conseque
 
 The engine shares while it plays, then keeps seeding until the ratio or time in settings, whichever comes first. Streamed torrents are deleted a set number of days after they were last played.
 
+## Limits
+
+The engine speaks plain BitTorrent over TCP. It has no uTP and no protocol encryption, so peers that insist on either are out of reach.
+
 ## How it reaches the engine
 
 The engine's port carries signed stream URLs, which expire after six hours, and a control API and proxy that need `TORRENT_CONTROL_KEY`. Publish it on a LAN address only; the firewall advice in [usenet-engine.md](usenet-engine.md#3-exposure-and-firewall) applies to it as well.
