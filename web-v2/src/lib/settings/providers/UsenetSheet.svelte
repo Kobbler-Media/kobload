@@ -248,7 +248,7 @@
 					<Field
 						label="Priority tier"
 						forId="{id}-tier"
-						help="Lower tiers are tried first. Higher tiers are backups, only used for pieces every lower tier is missing."
+						help="Accounts on the same tier share the work, fastest first. Higher tiers are backups, only used for pieces every lower tier is missing."
 					>
 						<input id="{id}-tier" class="input" type="number" min="0" bind:value={d.priority} />
 					</Field>

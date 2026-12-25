@@ -120,14 +120,14 @@ Add your provider accounts under **Settings → Usenet Servers**. The engine pic
 
 Each server has a **priority tier**. Lower tiers are tried first.
 
-- Within a tier, requests go to the least busy server.
+- Within a tier, the server that answers fastest right now is asked first, and the others take what it has no room for. A server that stalls gets only an occasional probe until it recovers, and articles stuck on it are asked of another server in the tier.
 - A higher tier (a backup or block account) is asked for an article **only when every lower tier has answered that it is missing it** (NNTP 430), or when no lower tier's retention covers the post. A busy, slow or unreachable primary never sends traffic to a backup, so block accounts are spent only on articles the primaries really lack.
 - Servers in the same **backbone group** share their memory of missing articles. Once an article is missing on one server of a backbone, the others on that backbone aren't asked for it.
 - **Retention (days)**: a server is skipped for posts older than its retention.
 - **Account expiry**: a server stops being used after this date.
 - **Block quota (GB)**: the engine stops using a block account once it has downloaded this much.
 
-A typical setup is one or two unlimited accounts on different backbones in tier 0, and a block account in tier 99.
+Put every unlimited account in the same tier, so a slow or stalled one never holds up the rest, and a block account in tier 99.
 
 ## Connection caps
 

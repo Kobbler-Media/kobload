@@ -247,8 +247,8 @@
         Priority tier
         <input type="number" bind:value={form.priority} min="0" />
         <span class="hint">
-          Lower tiers are tried first; higher tiers are backups only used for articles every lower
-          tier is missing.
+          Servers on the same tier share the work, fastest first; higher tiers are backups only used
+          for articles every lower tier is missing.
         </span>
       </label>
       <label>
