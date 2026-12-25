@@ -140,9 +140,22 @@ pub async fn resolve(
         filename: &response.filename,
         filesize: response.filesize,
     };
-    if let Some(message) =
-        length_check::refusal(ctx.pool, ctx.http_client, expected(request), &served).await
-    {
+    let sampled = Sampled {
+        pool: ctx.pool.clone(),
+        engine,
+        provider_id: request.debrid_provider_id,
+        release_key: imported.release_key.clone(),
+        output: output.index,
+        release_title: request
+            .release_title
+            .clone()
+            .or_else(|| release.release_title.clone()),
+    };
+    let (refusal, damage) = tokio::join!(
+        length_check::refusal(ctx.pool, ctx.http_client, expected(request), &served),
+        usenet_health::quick_check(&sampled),
+    );
+    if let Some(message) = refusal {
         if outputs::videos(&imported.outputs) == 1 {
             demote_no_video(ctx, request, &imported.release_key, &release).await;
         }
@@ -150,17 +163,7 @@ pub async fn resolve(
             .await;
         return Err(failed(message));
     }
-    let sampled = Sampled {
-        pool: ctx.pool.clone(),
-        engine,
-        provider_id: request.debrid_provider_id,
-        release_key: imported.release_key.clone(),
-        output: output.index,
-        release_title: request.release_title.clone().or(release.release_title),
-    };
-    if !lane.is_user()
-        && let Some(damage) = usenet_health::quick_check(&sampled).await
-    {
+    if let Some(damage) = damage {
         let message = usenet_failure::quick_check_failed(damage.checked, damage.missing);
         log.record(Step::Failed, &message, Change::failed(&message))
             .await;

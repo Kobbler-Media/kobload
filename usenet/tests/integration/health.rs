@@ -37,8 +37,11 @@ async fn a_health_sample_counts_missing_articles_of_an_imported_release() {
         "{sampled:?}"
     );
 
-    let quick: HealthSample = json(health("?articles=4&output=0").await).await;
-    assert_eq!(quick.checked, 4);
+    for (query, missing) in [("?articles=4&output=0", 1), ("?articles=4&output=1", 0)] {
+        let quick: HealthSample = json(health(query).await).await;
+        assert!(quick.checked > 0, "{query}: {quick:?}");
+        assert_eq!(quick.missing, missing, "{query}");
+    }
     assert_eq!(
         nntp.body_commands(),
         bodies,

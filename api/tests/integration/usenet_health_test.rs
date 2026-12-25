@@ -39,7 +39,7 @@ async fn failures(rig: &UsenetRig, key: &str) -> Vec<(Option<i32>, String)> {
 
 async fn sampled(rig: &UsenetRig, calls: usize) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while rig.engine.health_calls().len() < calls {
+    while rig.engine.samples().len() < calls {
         assert!(Instant::now() < deadline, "the health sample never ran");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -115,7 +115,7 @@ async fn any_missing_article_demotes_the_sampled_file_and_nothing_else() {
         assert_eq!(failures(&rig, key).await, expected, "{}", case.guid);
     }
 
-    let calls = rig.engine.health_calls();
+    let calls = rig.engine.samples();
     let expected: Vec<HealthCall> = cases.iter().map(|c| call(c.guid, 0)).collect();
     assert_eq!(calls, expected);
 
@@ -126,7 +126,7 @@ async fn any_missing_article_demotes_the_sampled_file_and_nothing_else() {
     assert_eq!(status, StatusCode::OK);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(
-        rig.engine.health_calls().len(),
+        rig.engine.samples().len(),
         cases.len(),
         "a file sampled recently is not sampled again"
     );
@@ -163,7 +163,7 @@ async fn a_damaged_episode_leaves_the_rest_of_its_pack_playable() {
     sampled(&rig, 2).await;
 
     assert_eq!(
-        rig.engine.health_calls(),
+        rig.engine.samples(),
         vec![call("g-pack", 0), call("g-pack", 1)],
         "each played file is sampled on its own"
     );

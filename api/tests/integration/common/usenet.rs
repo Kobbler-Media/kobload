@@ -57,6 +57,7 @@ struct EngineState {
     release_delay: Duration,
     guid_of: HashMap<String, String>,
     health: HashMap<(String, Option<usize>), HealthSample>,
+    quick_health: HashMap<String, HealthSample>,
     health_calls: Vec<HealthCall>,
     health_delay: Duration,
     quick_delay: Duration,
@@ -191,12 +192,14 @@ async fn health(
             .into_response();
     }
     let guid = s.guid_of.get(&key).cloned().unwrap_or_default();
-    let sample = s
-        .health
-        .get(&(guid.clone(), output))
-        .or_else(|| s.health.get(&(guid, None)))
-        .copied()
-        .unwrap_or(HEALTHY);
+    let sample = if articles.is_some() {
+        s.quick_health.get(&guid)
+    } else {
+        s.health
+            .get(&(guid.clone(), output))
+            .or_else(|| s.health.get(&(guid, None)))
+    };
+    let sample = sample.copied().unwrap_or(HEALTHY);
     Json(sample).into_response()
 }
 
@@ -297,6 +300,14 @@ impl MockEngine {
             .insert((guid.to_string(), output), sample);
     }
 
+    pub fn quick_health(&self, guid: &str, sample: HealthSample) {
+        self.state
+            .lock()
+            .unwrap()
+            .quick_health
+            .insert(guid.to_string(), sample);
+    }
+
     /// An engine restart after the release cache dropped the layout and the NZB.
     pub fn evict(&self, release_key: &str) {
         let mut s = self.state.lock().unwrap();
@@ -323,7 +334,14 @@ impl MockEngine {
             .collect()
     }
 
-    pub fn health_calls(&self) -> Vec<HealthCall> {
+    pub fn samples(&self) -> Vec<HealthCall> {
+        self.health_calls()
+            .into_iter()
+            .filter(|c| c.percent.is_some())
+            .collect()
+    }
+
+    fn health_calls(&self) -> Vec<HealthCall> {
         self.state.lock().unwrap().health_calls.clone()
     }
 

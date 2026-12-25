@@ -15,11 +15,13 @@ const SAMPLE_PERCENT: u8 = 5;
 const RESAMPLE_AFTER: Duration = Duration::from_secs(6 * 3600);
 const MISSING: &str = "missing_articles";
 const QUICK_ARTICLES: usize = 64;
-const QUICK_BUDGET: Duration = Duration::from_secs(2);
+/// The engine answers sooner; it takes longest over articles some server already lacks.
+const QUICK_BUDGET: Duration = Duration::from_secs(5);
 
 type SampleKey = (Uuid, String, usize);
 
 static SAMPLED: LazyLock<DashMap<SampleKey, Instant>> = LazyLock::new(DashMap::new);
+static PASSED: LazyLock<DashMap<SampleKey, Instant>> = LazyLock::new(DashMap::new);
 
 pub struct Sampled {
     pub pool: PgPool,
@@ -30,14 +32,16 @@ pub struct Sampled {
     pub release_title: Option<String>,
 }
 
+impl Sampled {
+    fn key(&self) -> SampleKey {
+        (self.provider_id, self.release_key.clone(), self.output)
+    }
+}
+
 /// The STAT sample runs after the resolve answers: it can take seconds on a large file, and
 /// the viewer is already watching.
 pub fn spawn(sampled: Sampled) {
-    let key = (
-        sampled.provider_id,
-        sampled.release_key.clone(),
-        sampled.output,
-    );
+    let key = sampled.key();
     let fresh = match SAMPLED.entry(key.clone()) {
         dashmap::Entry::Occupied(mut e) if e.get().elapsed() >= RESAMPLE_AFTER => {
             e.insert(Instant::now());
@@ -85,8 +89,15 @@ async fn sample(s: &Sampled) -> bool {
 }
 
 /// Answers with the damage it found. A check that cannot answer says nothing about the
-/// release, so it never costs the release its warm.
+/// release, so it never refuses one.
 pub async fn quick_check(s: &Sampled) -> Option<HealthSample> {
+    let key = s.key();
+    if PASSED
+        .get(&key)
+        .is_some_and(|at| at.elapsed() < RESAMPLE_AFTER)
+    {
+        return None;
+    }
     let sample = match s
         .engine
         .quick_health(&s.release_key, QUICK_ARTICLES, s.output, QUICK_BUDGET)
@@ -99,6 +110,10 @@ pub async fn quick_check(s: &Sampled) -> Option<HealthSample> {
         }
     };
     if sample.missing == 0 {
+        if sample.checked > 0 {
+            PASSED.retain(|_, at| at.elapsed() < RESAMPLE_AFTER);
+            PASSED.insert(key, Instant::now());
+        }
         return None;
     }
     info!(
