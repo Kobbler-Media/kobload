@@ -173,32 +173,33 @@ fn normalize_author_tokens(author: &str) -> Vec<String> {
 /// `aka` token we compare against each split segment in addition to the full
 /// parsed title.
 ///
-/// `reject_extensions` additionally rejects a parsed title that is the wanted
-/// title plus trailing words (see [`extends_title`]). Callers only set it when
+/// `exact` additionally rejects a parsed title that is the wanted title plus
+/// trailing words (see [`extends_title`]) or the same words in another order
+/// (see [`reorders_title`]). Callers only set it when
 /// the release had a year, so the parsed title is exactly the pre-year text
 /// rather than a whole name with unrecognised tags left in.
 fn any_title_similar(
     wanted: &str,
     alternates: Option<&[String]>,
     parsed: &str,
-    reject_extensions: bool,
+    exact: bool,
 ) -> bool {
-    if title_candidate_matches(wanted, parsed, reject_extensions) {
+    if title_candidate_matches(wanted, parsed, exact) {
         return true;
     }
     if let Some(alts) = alternates {
         return alts
             .iter()
-            .any(|alt| title_candidate_matches(alt, parsed, reject_extensions));
+            .any(|alt| title_candidate_matches(alt, parsed, exact));
     }
     false
 }
 
 /// Check `wanted` against `parsed`, accounting for AKA-joined release titles.
-fn title_candidate_matches(wanted: &str, parsed: &str, reject_extensions: bool) -> bool {
+fn title_candidate_matches(wanted: &str, parsed: &str, exact: bool) -> bool {
     let matches = |candidate: &str| {
         titles_similar(wanted, candidate)
-            && !(reject_extensions && extends_title(wanted, candidate))
+            && !(exact && (extends_title(wanted, candidate) || reorders_title(wanted, candidate)))
     };
     if matches(parsed) {
         return true;
@@ -294,6 +295,24 @@ fn extends_title(wanted: &str, parsed: &str) -> bool {
         parsed.pop();
     }
     !wanted.is_empty() && parsed.len() > wanted.len() && parsed.starts_with(&wanted)
+}
+
+/// True when `parsed` has exactly the words of `wanted` in another order, as mockbusters do:
+/// "Doomsday Avengers" for "Avengers: Doomsday", often in the same year. Articles are
+/// ignored, since catalogues move them ("Odyssey, The").
+fn reorders_title(wanted: &str, parsed: &str) -> bool {
+    fn words(title: &str) -> Vec<String> {
+        let mut tokens = normalize_title_tokens(title);
+        tokens.retain(|t| !matches!(t.as_str(), "the" | "an"));
+        tokens
+    }
+    let (mut wanted, mut parsed) = (words(wanted), words(parsed));
+    if wanted == parsed {
+        return false;
+    }
+    wanted.sort_unstable();
+    parsed.sort_unstable();
+    wanted == parsed
 }
 
 /// Returns the `parse_release` media_kind used by structural gates for a given MediaWant.
@@ -6301,6 +6320,29 @@ mod tests {
             structural_reject(&release, Some(&mw), SearchContext::default()),
             Some(StructuralRejectReason::TitleMismatch),
         );
+    }
+
+    #[test]
+    fn test_movie_rejects_the_same_words_in_another_order() {
+        let release = "Doomsday.Avengers.2026.1080p.AMZN.WEB-DL.DDP2.0.H.264-BurCyg";
+        for (title, alternates, rejected) in [
+            (release, None, true),
+            (release, Some(vec!["Doomsday Avengers".to_string()]), false),
+            (
+                "Avengers.Doomsday.2026.1080p.WEB-DL.x264-GROUP",
+                None,
+                false,
+            ),
+        ] {
+            let release = make_release_dated(title, "2026-12-24T07:29:00Z");
+            let mw = movie_want("Avengers: Doomsday", Some(2026), alternates.clone());
+            assert_eq!(
+                structural_reject(&release, Some(&mw), SearchContext::default())
+                    == Some(StructuralRejectReason::TitleMismatch),
+                rejected,
+                "{title} {alternates:?}",
+            );
+        }
     }
 
     #[test]
