@@ -137,6 +137,53 @@ async fn test_close_scores_keep_the_previous_episodes_look() {
     server.cleanup().await;
 }
 
+#[tokio::test]
+async fn test_the_previous_release_group_leads_unless_its_resolution_is_lower() {
+    let server = TestServer::start().await;
+    let p = create_provider(&server.pool, "real_debrid").await;
+    let prefer = StreamPreference {
+        release_key: hash('q'),
+        file_id: None,
+        release_title: Some("Show.S01E01.1080p.WEB-DL.DDP5.1.H.264-NTb".to_string()),
+    };
+    let other = "Show.S01E02.1080p.WEB-DL.DDP5.1.Atmos.H.264-Kitsune";
+    let cases = [
+        ("Show.S01E02.720p.WEB-DL.DDP5.1.H.264-NTb", false),
+        ("Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-NTb", true),
+        ("Show.S01E02.2160p.WEB-DL.DDP5.1.H.265-NTb", true),
+        ("Show.S01E02.WEB-DL.DDP5.1.H.264-NTb", true),
+    ];
+    for (same_group, leads) in cases {
+        for binge_group in [None, Some("binge|NTb".to_string())] {
+            let mut previous = option(&p, &hash('q'), "Show.S01-NTb", 0.1);
+            previous.binge_group = binge_group.clone();
+            let mut candidate = option(&p, &hash('b'), same_group, 2.18);
+            candidate.binge_group = binge_group.clone();
+            rank(
+                &server,
+                &p,
+                vec![(previous, KnownAvailability::LikelyAvailable)],
+                &prefer,
+            )
+            .await;
+            let options = vec![
+                (candidate, KnownAvailability::LikelyAvailable),
+                (
+                    option(&p, &hash('c'), other, 2.41),
+                    KnownAvailability::LikelyAvailable,
+                ),
+            ];
+            let ranked = rank(&server, &p, options, &prefer).await;
+            assert_eq!(
+                ranked[0].release_title,
+                if leads { same_group } else { other },
+                "{same_group} with binge group {binge_group:?}"
+            );
+        }
+    }
+    server.cleanup().await;
+}
+
 /// Both releases played; the replay kobbler asks for is the one played last, and it leads
 /// even over a better-scored earlier play.
 #[tokio::test]

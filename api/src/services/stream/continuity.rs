@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::quality::{ParsedQuality, parse_quality};
+use crate::quality::{ParsedQuality, parse_quality, parse_resolution};
 use nats_jobs::types::StreamOption;
 
 /// Within close scores, each way a release looks different from the previous episode
@@ -42,6 +42,11 @@ impl Style {
             channels: CHANNELS_RE.captures(&lower).map(|c| c[1].replace(' ', ".")),
             atmos: quality.is_atmos,
         }
+    }
+
+    fn is_sharper_than(&self, other: &Self) -> bool {
+        let height = |s: &Self| s.resolution.as_deref().and_then(parse_resolution);
+        matches!((height(self), height(other)), (Some(a), Some(b)) if a > b)
     }
 
     fn mismatches(&self, other: &Self) -> usize {
@@ -89,6 +94,9 @@ impl Continuity {
             .is_some_and(|h| h.eq_ignore_ascii_case(&self.release_key))
         {
             Rank::SamePack
+        } else if self.loses_resolution(option, quality) {
+            // The ranks below outrank any score, so they would put a 720p copy above every 1080p.
+            Rank::None
         } else if self.binge_group.is_some() && option.binge_group == self.binge_group {
             Rank::SameBingeGroup
         } else if self.release_group.is_some() && group == self.release_group {
@@ -96,6 +104,12 @@ impl Continuity {
         } else {
             Rank::None
         }
+    }
+
+    fn loses_resolution(&self, option: &StreamOption, quality: &ParsedQuality) -> bool {
+        self.style.as_ref().is_some_and(|previous| {
+            previous.is_sharper_than(&Style::of(&option.release_title, quality))
+        })
     }
 
     pub fn style_penalty(&self, option: &StreamOption, quality: &ParsedQuality) -> f64 {
