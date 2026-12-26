@@ -12,6 +12,8 @@ const SHORTEST_SHARE: f64 = 1.0 / 6.0;
 /// Below these, a file claiming the resolution is small enough to be worth opening.
 const SMALL_1080P_MBPS: f64 = 1.3;
 const SMALL_720P_MBPS: f64 = 0.65;
+/// Under this share of those, even the thriftiest whole rip is unlikely.
+const IMPLAUSIBLE_SHARE: f64 = 0.5;
 /// Only decides which files get opened when no length is listed.
 const ASSUMED_MINUTES: u32 = 45;
 
@@ -138,13 +140,28 @@ impl Expected {
             Self::Minutes(m) => m,
             Self::Unlisted => ASSUMED_MINUTES,
         };
-        let small = match height {
-            Some(h) if h >= 1080 => SMALL_1080P_MBPS,
-            Some(h) if h >= 720 => SMALL_720P_MBPS,
-            _ => return false,
-        };
-        bytes > 0 && bytes as f64 * 8.0 / (f64::from(minutes) * 60.0) / 1e6 < small
+        share_of_small(bytes, minutes, height).is_some_and(|share| share < 1.0)
     }
+
+    /// Whether a release is too small to hold its listed length at the resolution it claims.
+    /// Only good for ranking it lower: the length it plays is what proves a fake.
+    pub fn implausibly_small(self, bytes: i64, height: Option<i32>) -> bool {
+        let Self::Minutes(minutes) = self else {
+            return false;
+        };
+        share_of_small(bytes, minutes, height).is_some_and(|share| share < IMPLAUSIBLE_SHARE)
+    }
+}
+
+/// A file's bitrate against the one below which its resolution counts as small.
+fn share_of_small(bytes: i64, minutes: u32, height: Option<i32>) -> Option<f64> {
+    let small = match height? {
+        h if h >= 1080 => SMALL_1080P_MBPS,
+        h if h >= 720 => SMALL_720P_MBPS,
+        _ => return None,
+    };
+    let mbps = bytes as f64 * 8.0 / (f64::from(minutes) * 60.0) / 1e6;
+    (bytes > 0).then_some(mbps / small)
 }
 
 fn is_zero(identifier: &str) -> bool {

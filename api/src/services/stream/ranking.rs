@@ -17,6 +17,7 @@ use crate::media::parse_media_kind;
 use crate::parsing::parse_release;
 use crate::repositories::stream_outcomes as repo;
 use crate::size_target::{SizeFit, SizeTarget, episode_file_length, release_length};
+use crate::video_length::Expected;
 use crate::wanted_name::outside_wanted_name;
 use nats_jobs::MediaWant;
 use nats_jobs::types::{
@@ -247,6 +248,10 @@ pub async fn rank(
     all_traits.dedup();
     let risk = TraitRisk::load(pool, provider.id, &all_traits).await;
 
+    let expected = preferences
+        .wanted
+        .map_or(Expected::Unlisted, Expected::for_want);
+
     let mut bad_copies = BadCopies::default();
     for c in &candidates {
         if outcome_key(&c.option).is_some_and(|k| reported.contains(&k)) {
@@ -297,7 +302,7 @@ pub async fn rank(
                 .map(|f| f.size)
                 .filter(|s| *s > 0)
                 .unwrap_or(option.size);
-            let fit = release_fit::assess(&title, &quality, size, option.total_score);
+            let fit = release_fit::assess(&title, &quality, size, expected, option.total_score);
             let risk = risk.risk(&traits);
             let exposed = exposed(availability, played);
             option.cached = exposed == StreamAvailability::Ready;

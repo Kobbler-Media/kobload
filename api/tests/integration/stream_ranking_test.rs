@@ -6,7 +6,10 @@ use kobload_api::services::stream::warm_cache::UnavailableReason;
 use kobload_api::services::stream::{
     KnownAvailability, RankCandidate, RankPreferences, RankProvider, outcomes, rank_options,
 };
-use nats_jobs::types::{StreamAvailability, StreamGroup, StreamOption, StreamPreference};
+use nats_jobs::MediaWant;
+use nats_jobs::types::{
+    StreamAvailability, StreamFile, StreamGroup, StreamOption, StreamPreference,
+};
 use reqwest::StatusCode;
 use serde_json::json;
 
@@ -341,6 +344,124 @@ async fn test_cached_tier_keeps_language_and_outranks_continuity() {
         [MARKED, SAME_GROUP],
         "cached beats an unvouched same group"
     );
+    server.cleanup().await;
+}
+
+#[tokio::test]
+async fn test_a_release_too_small_for_its_listed_length_ranks_below_whole_ones() {
+    use KnownAvailability as A;
+    let server = TestServer::start().await;
+    let p = create_provider(&server.pool, "real_debrid").await;
+    let episode = |season: &str, minutes: Option<u32>| {
+        json!({ "kind": "tv_episode", "show_name": "Show", "season": season, "episode": "4",
+                "runtime_minutes": minutes })
+    };
+    let film = json!({ "kind": "movie", "title": "Film", "runtime_minutes": 120 });
+    let cases = [
+        (
+            "episode",
+            episode("2", Some(48)),
+            "Show.S02E04",
+            "1080p",
+            163,
+            true,
+        ),
+        (
+            "small rip",
+            episode("2", Some(48)),
+            "Show.S02E04",
+            "1080p",
+            260,
+            false,
+        ),
+        (
+            "720p",
+            episode("2", Some(48)),
+            "Show.S02E04",
+            "720p",
+            110,
+            true,
+        ),
+        (
+            "small 720p rip",
+            episode("2", Some(48)),
+            "Show.S02E04",
+            "720p",
+            163,
+            false,
+        ),
+        (
+            "short episode",
+            episode("2", Some(11)),
+            "Show.S02E04",
+            "1080p",
+            163,
+            false,
+        ),
+        (
+            "no length listed",
+            episode("2", None),
+            "Show.S02E04",
+            "1080p",
+            163,
+            false,
+        ),
+        (
+            "special",
+            episode("0", Some(48)),
+            "Show.S00E04",
+            "1080p",
+            163,
+            false,
+        ),
+        ("film", film.clone(), "Film.2026", "1080p", 400, true),
+        ("small film", film, "Film.2026", "1080p", 900, false),
+    ];
+    for (case, want, name, resolution, mb, sinks) in cases {
+        let want: MediaWant = serde_json::from_value(want).unwrap();
+        for availability in [A::LikelyAvailable, A::Available, A::Unknown] {
+            for in_pack in [false, true] {
+                let bytes = mb * 1_000_000;
+                let mut small = option(
+                    &p,
+                    &hash('a'),
+                    &format!("{name}.{resolution}.WEB.h264-AAA"),
+                    9.0,
+                );
+                small.size = bytes;
+                if in_pack {
+                    small.size = 20_000_000_000;
+                    small.files = vec![StreamFile {
+                        id: 1,
+                        path: format!("{name}.mkv"),
+                        size: bytes,
+                    }];
+                }
+                let mut whole = option(
+                    &p,
+                    &hash('b'),
+                    &format!("{name}.{resolution}.WEB.h264-BBB"),
+                    5.0,
+                );
+                whole.size = 4_000_000_000;
+                let out = rank_options(
+                    &server.pool,
+                    &p,
+                    vec![with(small, availability), with(whole, availability)],
+                    &RankPreferences {
+                        wanted: Some(&want),
+                        ..Default::default()
+                    },
+                )
+                .await;
+                assert_eq!(
+                    out[0].release_title.ends_with("BBB"),
+                    sinks,
+                    "{case}, {availability:?}, in a pack: {in_pack}"
+                );
+            }
+        }
+    }
     server.cleanup().await;
 }
 
