@@ -456,3 +456,36 @@ search:
         .await;
     assert_eq!(site.search(request("")).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn later_pages_are_only_asked_for_while_they_help() {
+    let yaml = r#"
+id: paged
+name: Paged
+links: [SITE/]
+search:
+  paths: [{path: find/1/}, {path: find/2/}, {path: find/3/}, {path: other/}]
+  rows: {selector: tr}
+  fields:
+    title: {selector: a}
+"#;
+    let row = |title: &str| format!("<table><tr><td><a>{title}</a></td></tr></table>");
+    for (second, others) in [(200, 1), (429, 0)] {
+        let site = Site::new(yaml).await;
+        let pages = [
+            ("/find/1/", 200, row("One"), 1),
+            ("/find/2/", second, String::new(), 1),
+            ("/find/3/", 200, row("Three"), 0),
+            ("/other/", 200, row("Other"), others),
+        ];
+        for (at, status, body, times) in pages {
+            Mock::given(path(at))
+                .respond_with(ResponseTemplate::new(status).set_body_string(body))
+                .expect(times)
+                .mount(&site.server)
+                .await;
+        }
+        let found = site.search(request("")).await.unwrap();
+        assert_eq!(found.len() as u64, 1 + others, "{second}");
+    }
+}

@@ -178,31 +178,32 @@ impl CardigannEngine {
 
         let mut results: Vec<CardigannResult> = Vec::new();
         let mut seen = HashSet::new();
+        let mut last_page: Option<Request> = None;
         for (sent, (path, request)) in requests(def, &vars, &site_categories)?.iter().enumerate() {
+            if last_page
+                .as_ref()
+                .is_some_and(|last| pages_on(last, request))
+            {
+                continue;
+            }
             if sent > 0 {
                 wait_between_requests(def).await;
             }
-            let read = async |page: Arc<Page>| {
-                page.check_status()?;
-                parse(def, path, page, &vars).await
-            };
-            let page = Arc::new(session.fetch(request).await?);
-            let mut found = read(Arc::clone(&page)).await;
-            let nothing = !matches!(&found, Ok(found) if !found.is_empty());
-            if nothing && login::signed_out(&session, def, &page, &request.url, &vars) {
-                signed_in = login::sign_in(&session, def, &vars, signed_in).await?;
-                let page = Arc::new(session.fetch(request).await?);
-                found = read(Arc::clone(&page)).await;
-                let nothing = !matches!(&found, Ok(found) if !found.is_empty());
-                if nothing && login::still_signed_out(&session, def, &page, &request.url, &vars) {
-                    return Err(LoginError::LoginFailed(
-                        "the site keeps asking us to sign in".to_string(),
-                    )
-                    .into());
+            let answer = self
+                .answer(&session, def, path, request, &vars, &mut signed_in)
+                .await;
+            let found = match answer {
+                Err(error) if !results.is_empty() => {
+                    tracing::debug!(site = %def.name, %error, "Kept what came before a failed page");
+                    break;
                 }
-            }
-            let found = found?;
+                answer => answer?,
+            };
+            let before = results.len();
             results.extend(found.into_iter().filter(|r| seen.insert(r.guid.clone())));
+            if results.len() == before {
+                last_page = Some(request.clone());
+            }
             if req.limit.is_some_and(|limit| results.len() >= limit) {
                 break;
             }
@@ -212,6 +213,39 @@ impl CardigannEngine {
         }
         results.truncate(req.limit.unwrap_or(usize::MAX));
         Ok(results)
+    }
+
+    async fn answer(
+        &self,
+        session: &Session<'_>,
+        def: &Definition,
+        path: &SearchPathDef,
+        request: &Request,
+        vars: &Vars,
+        signed_in: &mut u64,
+    ) -> Result<Vec<CardigannResult>, EngineError> {
+        let ask = async || {
+            let page = Arc::new(session.fetch(request).await?);
+            let found = match page.check_status() {
+                Ok(()) => parse(def, path, Arc::clone(&page), vars).await,
+                Err(error) => Err(error),
+            };
+            Ok::<_, EngineError>((page, found))
+        };
+        let useful = |found: &Result<Vec<_>, _>| found.as_ref().is_ok_and(|f| !f.is_empty());
+
+        let (page, found) = ask().await?;
+        if useful(&found) || !login::signed_out(session, def, &page, &request.url, vars) {
+            return found;
+        }
+        *signed_in = login::sign_in(session, def, vars, *signed_in).await?;
+        let (page, found) = ask().await?;
+        if !useful(&found) && login::still_signed_out(session, def, &page, &request.url, vars) {
+            return Err(
+                LoginError::LoginFailed("the site keeps asking us to sign in".to_string()).into(),
+            );
+        }
+        found
     }
 
     /// Fetch RSS results (search with empty query).
@@ -473,6 +507,15 @@ fn requests(
         }
     }
     Ok(requests)
+}
+
+/// Whether two requests differ only in a number: pages of the same list.
+fn pages_on(last: &Request, next: &Request) -> bool {
+    let bare = |request: &Request| {
+        let text = format!("{} {:?}", request.url, request.inputs);
+        text.replace(|c: char| c.is_ascii_digit(), "")
+    };
+    bare(last) == bare(next)
 }
 
 fn serves(path: &SearchPathDef, site_categories: &[String]) -> bool {
