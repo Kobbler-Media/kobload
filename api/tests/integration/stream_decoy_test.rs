@@ -9,11 +9,13 @@ use crate::common::TestServer;
 use crate::common::debrid_mock::MockDebrid;
 use crate::common::resolve_fixture::Fixture;
 use crate::common::stream_fixtures::hash;
+use crate::common::tv_watch::{TvWatch, episode_want, torrent_release};
 use kobload_api::hash_sources::torrentio::parse_streams;
 use kobload_api::repositories::hash_index::{
     self, HashFileEntry, HashIndexEntry, classify_hash_file, derive_season_episodes,
 };
 use kobload_api::services::stream::{KnownAvailability, known_availability};
+use nats_jobs::types::StreamGroup;
 
 const FAKE: &[&str] = &["Show.S01E01.1080p.WEB.h264-GRP.exe", "readme/readme.mkv"];
 
@@ -48,6 +50,63 @@ async fn test_a_fake_torrent_never_resolves_whether_added_or_already_held() {
         "what we added is removed"
     );
     f.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn test_a_release_that_served_malware_stays_below_the_real_one() {
+    const FAKE_TITLE: &str = "Harbour.Lights.S01E05.1080p.WEB.H264-FAKE";
+    const REAL_TITLE: &str = "Harbour.Lights.S01E05.480p.HDTV.x264-REAL";
+    for already_held in [false, true] {
+        let mut mock = MockDebrid::new(Duration::from_millis(1));
+        if already_held {
+            mock = mock.with_torrent(&hash('a'), &[1]);
+        }
+        mock.serve_as(
+            &hash('a'),
+            "Harbour.Lights.S01E05.exe",
+            "application/octet-stream",
+        );
+        let tv = TvWatch::start_with_debrid(mock.resolver()).await;
+        tv.indexer.set_search_results(vec![
+            torrent_release("fake", FAKE_TITLE, 'a'),
+            torrent_release("real", REAL_TITLE, 'b'),
+        ]);
+        let resolved = tv
+            .server
+            .admin_client()
+            .post_json(
+                "/api/v1/stream/resolve",
+                &json!({"debrid_provider_id": tv.debrid_provider().await, "release_key": hash('a')}),
+            )
+            .await;
+        assert!(resolved.text().contains("not a video"));
+        sqlx::query("UPDATE debrid_availability_cache SET checked_at = NOW() - INTERVAL '3 days'")
+            .execute(&tv.server.pool)
+            .await
+            .unwrap();
+
+        let options = tv
+            .stream_options(&episode_want("Harbour Lights", "1", "5", None))
+            .await;
+        let listed: Vec<_> = options
+            .iter()
+            .map(|o| (o.release_title.as_str(), o.group, o.cached))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (REAL_TITLE, Some(StreamGroup::Available), false),
+                (FAKE_TITLE, Some(StreamGroup::Failed), false),
+            ],
+            "already held: {already_held}"
+        );
+        assert_eq!(
+            mock.torrents_for(&hash('a')),
+            usize::from(already_held),
+            "only what we added is removed"
+        );
+        tv.server.cleanup().await;
+    }
 }
 
 #[tokio::test]

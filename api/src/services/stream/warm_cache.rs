@@ -150,6 +150,8 @@ pub enum UnavailableReason {
     Blocked,
     /// No seeds, metadata never resolved, or warming timed out. Can recover.
     Dead,
+    /// It was opened and holds no video of the title. A hash's contents never change.
+    Fake,
 }
 
 impl UnavailableReason {
@@ -157,6 +159,7 @@ impl UnavailableReason {
         match self {
             Self::Blocked => "blocked",
             Self::Dead => "dead",
+            Self::Fake => "fake",
         }
     }
 }
@@ -552,12 +555,12 @@ async fn poll_warm_entry(
                     .await
                 {
                     Ok(u) => {
-                        if let Some(message) = job.length_refusal(&ctx, &u).await {
+                        if let Some(message) = job.refusal(&ctx, &u).await {
                             job.log
                                 .record(Step::Failed, &message, Change::failed(&message))
                                 .await;
                             if !torrent.is_pack() {
-                                record(Some(UnavailableReason::Dead)).await;
+                                record(Some(UnavailableReason::Fake)).await;
                                 flight::release_probe(&ctx, &job, &torrent_id).await;
                             }
                             failed(key, message);
@@ -616,7 +619,7 @@ async fn poll_warm_entry(
                 warn!(info_hash = %key.release_key, error = %error, "Warm poll: provider gave up on torrent");
                 let (step, status) = match reason {
                     UnavailableReason::Blocked => (Step::Refused, "refused"),
-                    UnavailableReason::Dead => (Step::Failed, "failed"),
+                    UnavailableReason::Dead | UnavailableReason::Fake => (Step::Failed, "failed"),
                 };
                 job.log
                     .record(

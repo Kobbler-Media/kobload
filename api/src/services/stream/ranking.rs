@@ -52,6 +52,8 @@ pub enum KnownAvailability {
     /// Provider refused to add it (RD filter-gate). RD does not refuse a hash every time,
     /// so it is offered last rather than hidden.
     Blocked,
+    /// We opened it and it holds no video of the title.
+    Fake,
 }
 
 pub struct RankProvider {
@@ -120,7 +122,7 @@ fn group(availability: KnownAvailability, played: bool, playback_failed: bool) -
     use KnownAvailability as A;
     match availability {
         _ if playback_failed => StreamGroup::Failed,
-        A::Dead | A::Blocked => StreamGroup::Failed,
+        A::Dead | A::Blocked | A::Fake => StreamGroup::Failed,
         A::LikelyDead | A::LikelyRefused => StreamGroup::Uncached,
         _ if played => StreamGroup::Played,
         A::InAccount | A::Available | A::LikelyAvailable | A::Seeded | A::Unknown => {
@@ -136,7 +138,9 @@ fn exposed(availability: KnownAvailability, played: bool) -> StreamAvailability 
         A::LikelyAvailable | A::Seeded => StreamAvailability::Likely,
         A::Unknown if played => StreamAvailability::Likely,
         A::Unknown => StreamAvailability::Unknown,
-        A::LikelyDead | A::LikelyRefused | A::Dead | A::Blocked => StreamAvailability::Uncached,
+        A::LikelyDead | A::LikelyRefused | A::Dead | A::Blocked | A::Fake => {
+            StreamAvailability::Uncached
+        }
     }
 }
 
@@ -285,7 +289,7 @@ pub async fn rank(
                 && !previous_failed
                 && !matches!(
                     c.availability,
-                    KnownAvailability::Dead | KnownAvailability::Blocked
+                    KnownAvailability::Dead | KnownAvailability::Blocked | KnownAvailability::Fake
                 );
             let played = option.playback == Some(StreamPlayback::Worked) || same_pack;
             let availability = if same_pack {
@@ -403,6 +407,7 @@ fn explain(e: &Explained<'_>) -> Vec<String> {
         A::LikelyDead => "Torrentio reports it not cached",
         A::Dead => "Our probe found it not cached",
         A::Blocked => "The provider refused it before",
+        A::Fake => "We opened it and it is not the video",
     });
     if e.over_target_size {
         say("Bigger than the target size");

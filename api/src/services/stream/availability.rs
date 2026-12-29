@@ -15,6 +15,7 @@ const AVAILABLE_TTL: &str = "7 days";
 const DEAD_TTL: Duration = Duration::from_secs(24 * 3600);
 /// The RD filter-gate verdict only demotes, and a copy on the account overrides it.
 const BLOCKED_TTL: &str = "24 hours";
+const FAKE_TTL: &str = "90 days";
 
 /// Look up what we already know about these releases on the given provider.
 ///
@@ -37,6 +38,7 @@ pub async fn known_availability(
              AND checked_at > NOW() - CASE
                  WHEN available THEN INTERVAL '{AVAILABLE_TTL}'
                  WHEN reason = 'blocked' THEN INTERVAL '{BLOCKED_TTL}'
+                 WHEN reason = 'fake' THEN INTERVAL '{FAKE_TTL}'
                  ELSE INTERVAL '{dead_ttl_secs} seconds'
              END"#
     )))
@@ -48,12 +50,11 @@ pub async fn known_availability(
 
     rows.into_iter()
         .map(|(key, available, reason)| {
-            let state = if available {
-                KnownAvailability::Available
-            } else if reason.as_deref() == Some("blocked") {
-                KnownAvailability::Blocked
-            } else {
-                KnownAvailability::Dead
+            let state = match reason.as_deref() {
+                _ if available => KnownAvailability::Available,
+                Some("blocked") => KnownAvailability::Blocked,
+                Some("fake") => KnownAvailability::Fake,
+                _ => KnownAvailability::Dead,
             };
             (key, state)
         })

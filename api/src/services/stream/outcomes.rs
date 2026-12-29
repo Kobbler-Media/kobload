@@ -200,7 +200,7 @@ pub async fn record_probe(
     let evidence = match unavailable {
         None => Evidence::Accepted,
         Some(UnavailableReason::Blocked) => Evidence::Refused,
-        Some(UnavailableReason::Dead) => return,
+        Some(UnavailableReason::Dead | UnavailableReason::Fake) => return,
     };
     if fresh && let Some(title) = release_title {
         add_evidence(pool, provider_id, title, evidence, 1.0).await;

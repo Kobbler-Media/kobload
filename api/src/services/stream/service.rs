@@ -848,7 +848,7 @@ pub async fn stream_search(
     }
 
     // A copy on the account that holds the wanted file plays without an add, so neither a
-    // refusal nor a dead probe of that hash matters for it any more.
+    // refusal nor a dead probe of that hash matters for it any more. A fake stays one.
     let held = account_held(ctx, default_provider, &scored).await;
     let in_account = held.len();
 
@@ -921,13 +921,12 @@ pub async fn stream_search(
                     continue;
                 }
 
-                let availability = if held.contains(&(normalized.clone(), file_idx)) {
-                    KnownAvailability::InAccount
-                } else {
-                    known
-                        .get(&normalized)
-                        .copied()
-                        .unwrap_or(KnownAvailability::Unknown)
+                let availability = match known.get(&normalized) {
+                    Some(KnownAvailability::Fake) => KnownAvailability::Fake,
+                    _ if held.contains(&(normalized.clone(), file_idx)) => {
+                        KnownAvailability::InAccount
+                    }
+                    verdict => verdict.copied().unwrap_or(KnownAvailability::Unknown),
                 };
 
                 let match_score = result.match_score.unwrap_or(0.0);

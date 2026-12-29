@@ -95,11 +95,15 @@ impl Job {
             .map(|idx| idx + 1)
     }
 
-    pub async fn length_refusal(
-        &self,
-        ctx: &FlightContext,
-        link: &UnrestrictedLink,
-    ) -> Option<String> {
+    /// Why this file is not the video asked for.
+    pub async fn refusal(&self, ctx: &FlightContext, link: &UnrestrictedLink) -> Option<String> {
+        if !is_video(link) {
+            return Some(format!(
+                "Resolved file is not a video: {} ({})",
+                link.filename,
+                link.mime_type.as_deref().unwrap_or("unknown type")
+            ));
+        }
         let served = Served {
             release_key: &self.info_hash,
             release_title: self.release_title.as_deref(),
@@ -611,26 +615,16 @@ impl Run {
         served: Result<UnrestrictedLink, DebridError>,
     ) -> Acquired {
         if let Ok(link) = &served
-            && is_video(link)
-            && let Some(message) = self.job.length_refusal(&self.ctx, link).await
+            && let Some(message) = self.job.refusal(&self.ctx, link).await
         {
+            // One bad file says nothing about the rest of a pack.
             if !torrent.is_pack() {
-                self.record(Some(UnavailableReason::Dead)).await;
+                self.record(Some(UnavailableReason::Fake)).await;
                 self.discard(&torrent.id, reused).await;
             }
             return Acquired::Failed { message };
         }
         match served {
-            Ok(u) if !is_video(&u) => {
-                self.record(Some(UnavailableReason::Dead)).await;
-                Acquired::Failed {
-                    message: format!(
-                        "Resolved file is not a video: {} ({})",
-                        u.filename,
-                        u.mime_type.as_deref().unwrap_or("unknown type")
-                    ),
-                }
-            }
             Ok(u) => {
                 self.record(None).await;
                 Acquired::Ready {

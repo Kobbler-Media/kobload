@@ -96,7 +96,7 @@ async fn test_a_small_stream_is_judged_on_the_length_it_plays() {
                 known_availability(&f.server.pool, f.provider_id, std::slice::from_ref(&h))
                     .await
                     .get(&h),
-                Some(&KnownAvailability::Dead),
+                Some(&KnownAvailability::Fake),
                 "{case}"
             );
         }
