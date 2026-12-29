@@ -79,14 +79,18 @@ impl IndexCatalogsHandler {
         let eztv = || EztvClient::at(client.clone(), &self.addresses.eztv);
         [
             Site {
+                pause: self.pause,
                 lists: vec![Box::new(yts)],
                 by_show: None,
             },
             Site {
+                // At one a second it answers 429 after some hundreds.
+                pause: self.pause * 4,
                 lists: pirate_bay.into(),
                 by_show: None,
             },
             Site {
+                pause: self.pause,
                 lists: vec![Box::new(eztv())],
                 by_show: Some(eztv()),
             },
@@ -118,13 +122,12 @@ impl JobHandler for IndexCatalogsHandler {
         }
         let sync = CatalogSync {
             pool: &self.pool,
-            pause: self.pause,
             until: Instant::now() + TIME,
         };
         let sites = self.sites();
         let reading = futures::future::join_all(sites.iter().map(|site| sync.read(site)));
-        let read = cancel.run_until_cancelled(reading).await;
+        cancel.run_until_cancelled(reading).await;
         nats_jobs::check_cancelled(&cancel)?;
-        Ok(json!({ "read": read.unwrap_or_default().iter().sum::<usize>() }))
+        Ok(json!({ "sites": sites.len() }))
     }
 }

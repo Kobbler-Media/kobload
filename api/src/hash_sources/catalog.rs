@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -12,6 +12,14 @@ use crate::repositories::hash_index::HashIndexEntry;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+#[derive(Debug, thiserror::Error)]
+pub enum ReadError {
+    #[error("the site wants fewer requests")]
+    RateLimited,
+    #[error("{0}")]
+    Failed(String),
+}
+
 #[async_trait]
 pub trait Catalog: Send + Sync {
     /// Names where reading got to, so it must not change.
@@ -19,14 +27,14 @@ pub trait Catalog: Send + Sync {
 
     /// Pages count from 1, newest first. Past the end some lists answer with nothing and others
     /// with their last page again.
-    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, String>;
+    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, ReadError>;
 }
 
 pub(super) async fn fetch<T: DeserializeOwned>(
     client: &Client,
     url: &str,
     query: &[(&str, &str)],
-) -> Result<T, String> {
+) -> Result<T, ReadError> {
     let answer = async {
         client
             .get(url)
@@ -38,9 +46,10 @@ pub(super) async fn fetch<T: DeserializeOwned>(
             .json()
             .await
     };
-    answer
-        .await
-        .map_err(|e: reqwest::Error| e.without_url().to_string())
+    answer.await.map_err(|e: reqwest::Error| match e.status() {
+        Some(StatusCode::TOO_MANY_REQUESTS) => ReadError::RateLimited,
+        _ => ReadError::Failed(e.without_url().to_string()),
+    })
 }
 
 pub struct Yts {
@@ -117,7 +126,7 @@ impl Catalog for Yts {
         "yts".to_string()
     }
 
-    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, String> {
+    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, ReadError> {
         let query = [
             ("limit", "50"),
             ("sort_by", "date_added"),
@@ -170,7 +179,7 @@ impl Catalog for PirateBay {
         format!("tpb:{}", self.category)
     }
 
-    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, String> {
+    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, ReadError> {
         let browse = format!("category:{}:{}", self.category, number.saturating_sub(1));
         let url = format!("{}/q.php", self.address);
         let rows: Vec<PirateBayRow> = fetch(&self.client, &url, &[("q", &browse)]).await?;

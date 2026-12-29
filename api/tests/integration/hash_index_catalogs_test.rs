@@ -27,6 +27,8 @@ type Params = Query<HashMap<String, String>>;
 struct Sites {
     films: Arc<Mutex<Vec<u32>>>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// The Pirate Bay has had enough.
+    limited: Arc<AtomicBool>,
     /// The next answer about films is an error.
     stumbles: Arc<AtomicBool>,
 }
@@ -91,8 +93,14 @@ async fn yts(State(sites): State<Sites>, Query(params): Params) -> Result<Json<V
 }
 
 /// One page in one category, given again past the end.
-async fn pirate_bay(State(sites): State<Sites>, Query(params): Params) -> Json<Value> {
+async fn pirate_bay(
+    State(sites): State<Sites>,
+    Query(params): Params,
+) -> Result<Json<Value>, StatusCode> {
     sites.note(format!("tpb {}", params["q"]));
+    if sites.limited.load(Ordering::SeqCst) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     let row = if params["q"].starts_with("category:208:") {
         json!({
             "name": "Some.Show.S01E02.1080p.WEB.x264-GRP", "info_hash": hash(900),
@@ -101,7 +109,7 @@ async fn pirate_bay(State(sites): State<Sites>, Query(params): Params) -> Json<V
     } else {
         json!({ "name": "No results returned", "info_hash": "0".repeat(40), "imdb": null })
     };
-    Json(json!([row]))
+    Ok(Json(json!([row])))
 }
 
 async fn eztv(State(sites): State<Sites>, Query(params): Params) -> Json<Value> {
@@ -207,5 +215,22 @@ async fn every_show_in_the_index_is_looked_up_whole() {
         eztv: true,
     };
     assert_eq!(Covered::load(&server.pool).await, all);
+    server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_site_that_wants_fewer_requests_is_left_alone_until_the_next_run() {
+    let server = TestServer::start().await;
+    let sites = Sites::default();
+    sites.limited.store(true, Ordering::SeqCst);
+    let url = sites.serve().await;
+    create_provider(&server.pool, "real_debrid").await;
+
+    read(&server, &url).await;
+    assert_eq!(sites.take_asked("tpb").len(), 1);
+
+    sites.limited.store(false, Ordering::SeqCst);
+    read(&server, &url).await;
+    assert_eq!(count(&server, "tpb").await, 1);
     server.cleanup().await;
 }

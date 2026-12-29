@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::time::Duration;
 use tracing::warn;
 
-use super::catalog::{Catalog, fetch};
+use super::catalog::{Catalog, ReadError, fetch};
 use super::entry::imdb_id;
 use crate::repositories::hash_index::HashIndexEntry;
 
@@ -75,7 +75,7 @@ impl EztvClient {
         match tokio::time::timeout(TIMEOUT, self.show_page(imdb_id, 1)).await {
             Ok(Ok((entries, _))) => entries,
             Ok(Err(error)) => {
-                warn!(imdb_id, error, "eztv search failed");
+                warn!(imdb_id, %error, "eztv search failed");
                 Vec::new()
             }
             Err(_) => {
@@ -90,7 +90,7 @@ impl EztvClient {
         &self,
         imdb: &str,
         page: u32,
-    ) -> Result<(Vec<HashIndexEntry>, bool), String> {
+    ) -> Result<(Vec<HashIndexEntry>, bool), ReadError> {
         let numeric = imdb.strip_prefix("tt").unwrap_or(imdb);
         let (entries, full) = self
             .list(&[("imdb_id", numeric), ("page", &page.to_string())])
@@ -103,7 +103,7 @@ impl EztvClient {
         Ok((entries.collect(), full))
     }
 
-    async fn list(&self, query: &[(&str, &str)]) -> Result<(Vec<HashIndexEntry>, bool), String> {
+    async fn list(&self, query: &[(&str, &str)]) -> Result<(Vec<HashIndexEntry>, bool), ReadError> {
         let limit = PAGE_SIZE.to_string();
         let query: Vec<(&str, &str)> = [("limit", limit.as_str())]
             .into_iter()
@@ -123,7 +123,7 @@ impl Catalog for EztvClient {
         "eztv".to_string()
     }
 
-    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, String> {
+    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, ReadError> {
         let (entries, _) = self.list(&[("page", &number.to_string())]).await?;
         Ok(entries)
     }
