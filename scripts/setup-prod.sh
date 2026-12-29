@@ -41,7 +41,7 @@ NATS_TOKEN=${nats_token}
 # PROWLARR_BASE_URL=
 # PROWLARR_API_KEY=
 # POSTGRES_PASSWORD=kobload
-# RUST_LOG=info,kobload_api=info
+# RUST_LOG=info,html5ever=error
 EOF
     echo "  Created .env"
 fi

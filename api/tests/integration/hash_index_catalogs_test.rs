@@ -1,10 +1,12 @@
 //! Public catalogues are read into the hash index: all of them once, then only what is new.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -24,6 +26,8 @@ type Params = Query<HashMap<String, String>>;
 struct Sites {
     films: Arc<Mutex<Vec<u32>>>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// The next answer about films is an error.
+    stumbles: Arc<AtomicBool>,
 }
 
 fn hash(number: u32) -> String {
@@ -55,7 +59,10 @@ impl Sites {
 }
 
 /// Two films to a page, and no films past the end.
-async fn yts(State(sites): State<Sites>, Query(params): Params) -> Json<Value> {
+async fn yts(State(sites): State<Sites>, Query(params): Params) -> Result<Json<Value>, StatusCode> {
+    if sites.stumbles.swap(false, Ordering::SeqCst) {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let page: usize = params["page"].parse().unwrap();
     sites.note(format!("yts {page}"));
     let films = sites.films.lock().unwrap();
@@ -79,7 +86,7 @@ async fn yts(State(sites): State<Sites>, Query(params): Params) -> Json<Value> {
     } else {
         json!({ "movies": movies })
     };
-    Json(json!({ "status": "ok", "data": data }))
+    Ok(Json(json!({ "status": "ok", "data": data })))
 }
 
 /// One page in one category, given again past the end.
@@ -153,6 +160,7 @@ async fn catalogues_are_read_whole_once_and_then_only_for_what_is_new() {
     assert_eq!(sites.take_asked(""), [""; 0], "nothing plays torrents");
 
     create_provider(&server.pool, "real_debrid").await;
+    sites.stumbles.store(true, Ordering::SeqCst);
     read(&server, &url).await;
     assert_eq!(count(&server, "yts").await, 5);
     assert_eq!(count(&server, "tpb").await, 1);

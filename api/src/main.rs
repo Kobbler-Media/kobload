@@ -68,7 +68,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,kobload_api=info".to_string()),
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,html5ever=error".to_string()),
         )
         .init();
 

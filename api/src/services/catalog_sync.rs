@@ -16,6 +16,8 @@ use crate::repositories::hash_index::{self, HashIndexEntry};
 const SHOWS_AT_ONCE: i64 = 200;
 const SHOWS_AGAIN_AFTER: time::Duration = time::Duration::days(90);
 const FAILURES: u32 = 3;
+/// Some answer the odd request with an error, which would otherwise end the reading for this run.
+const TRIES: u32 = 3;
 
 /// The lists of one site, which are read one request at a time.
 pub struct Site {
@@ -194,8 +196,15 @@ impl CatalogSync<'_> {
     }
 
     async fn page(&self, list: &dyn Catalog, number: u32) -> Result<Vec<HashIndexEntry>, String> {
-        tokio::time::sleep(self.pause).await;
-        list.page(number).await
+        let mut tries = 0;
+        loop {
+            tokio::time::sleep(self.pause * (1 + 5 * tries)).await;
+            tries += 1;
+            match list.page(number).await {
+                Err(_) if tries < TRIES && !self.time_is_up() => {}
+                read => return read,
+            }
+        }
     }
 
     async fn add_old(&self, entries: &[HashIndexEntry]) -> Result<(), String> {
