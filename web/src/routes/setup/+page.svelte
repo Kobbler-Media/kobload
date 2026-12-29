@@ -127,7 +127,7 @@
 
 <div class="setup">
 	<aside class="rail">
-		<div class="brand"><img src={asset('brand.svg')} alt="" width="28" height="28" /> kobload</div>
+		<div class="brand"><img src={asset('brand.png')} alt="" width="28" height="28" /> kobload</div>
 		<h1>Let's get you set up</h1>
 		<p class="muted">About five minutes. You can change all of it later in Settings.</p>
 		<ol>

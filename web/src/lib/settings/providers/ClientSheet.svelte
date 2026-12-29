@@ -147,7 +147,7 @@
 			</button>{/if}
 	{/snippet}
 
-	<div class="stack">
+	<div class="stack wide">
 		{#if !editing && catalog.length}
 			<CatalogPicker
 				items={catalog}

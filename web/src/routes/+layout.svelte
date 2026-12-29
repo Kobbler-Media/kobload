@@ -57,9 +57,9 @@
 {#if onLogin}
 	{@render children()}
 {:else if auth.status === 'loading'}
-	<Splash logo={asset('brand.svg')} name="kobload" />
+	<Splash logo={asset('brand.png')} name="kobload" />
 {:else if auth.status === 'unreachable'}
-	<Splash logo={asset('brand.svg')} name="kobload" unreachable onRetry={() => auth.refresh()} />
+	<Splash logo={asset('brand.png')} name="kobload" unreachable onRetry={() => auth.refresh()} />
 {:else if auth.status === 'authed'}
 	{@render children()}
 {/if}

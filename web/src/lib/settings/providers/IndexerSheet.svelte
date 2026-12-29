@@ -244,7 +244,7 @@
 			</button>{/if}
 	{/snippet}
 
-	<div class="stack">
+	<div class="stack wide">
 		{#if !editing && (catalogs.indexer.length || catalogs.torrent_site.length)}
 			<Segmented
 				options={[
