@@ -37,6 +37,16 @@ pub fn due_at(want: &MediaWant) -> Option<OffsetDateTime> {
     }
 }
 
+/// Specials are often never released at all, so nothing turning up is no news.
+pub fn is_special(want: &MediaWant) -> bool {
+    match want {
+        MediaWant::TvEpisode { season, .. } | MediaWant::TvSeason { season, .. } => {
+            season.trim().parse() == Ok(0)
+        }
+        _ => false,
+    }
+}
+
 fn episode_tag(season: &str, episode: Option<&str>) -> Option<String> {
     let s: u32 = season.parse().ok()?;
     match episode {

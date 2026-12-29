@@ -370,7 +370,7 @@ pub async fn submit_download(
     // satisfy. Without this the pattern's coverage checks never see the grab, and
     // the next backlog search re-downloads episodes a manual season pack already
     // filled. Best-effort: a failure here must not fail the download itself.
-    record_out_of_band_match(ctx, &input, id, &download_url).await;
+    record_out_of_band_match(ctx, &input, id, &download_url, status != "failed").await;
 
     broadcast_download_created(ctx.pool, ctx.download_events, id).await;
 
@@ -387,6 +387,11 @@ pub async fn submit_download(
         external_id,
         error,
     })
+}
+
+/// The want a grab was picked for by hand.
+pub fn named_pattern_id(metadata: &serde_json::Value) -> Option<Uuid> {
+    metadata.get("pattern_id")?.as_str()?.parse().ok()
 }
 
 /// Whether a release title's parsed season is the season this pattern wants.
@@ -422,7 +427,8 @@ fn release_season_matches_pattern(release_title: &str, media_want: &serde_json::
 /// row, so a manually-grabbed season pack was invisible: the next backlog search
 /// saw an uncovered season and re-downloaded it episode by episode.
 ///
-/// The pattern is located by trying each of Kobbler's id fields against
+/// A grab picked for a want in our own UI names it in `pattern_id`. Otherwise the
+/// pattern is located by trying each of Kobbler's id fields against
 /// `watch_patterns.source_id` — which one is authoritative varies by want kind
 /// (see below). Best-effort throughout: no pattern, unparsable title, or a DB
 /// error simply means no row, never a failed download — the download itself has
@@ -432,6 +438,7 @@ async fn record_out_of_band_match(
     input: &DownloadSubmission,
     download_id: Uuid,
     download_url: &str,
+    accepted: bool,
 ) {
     // Only the manual routes reach here. The want and watch pipelines set
     // `skip_duplicate_url` and write their own match row — a reservation created
@@ -456,8 +463,17 @@ async fn record_out_of_band_match(
     // `season_id`, and movies under `movie_id`. Kobbler sends several of these at
     // once, so try each and take the one that actually resolves rather than
     // guessing from `source_type`.
-    let mut pattern = None;
+    let mut pattern = match named_pattern_id(&input.metadata) {
+        Some(id) => watch_repo::get_pattern_by_id(ctx.pool, id)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
     for key in ["season_id", "episode_id", "movie_id"] {
+        if pattern.is_some() {
+            break;
+        }
         let Some(candidate) = meta.get(key).and_then(|v| v.as_str()) else {
             continue;
         };
@@ -528,12 +544,25 @@ async fn record_out_of_band_match(
     };
 
     match watch_repo::create_match_if_not_exists(ctx.pool, &match_input).await {
-        Ok(Some(_)) => info!(
-            download_id = %download_id,
-            pattern_id = %pattern.id,
-            episode_key = ?episode_key,
-            "Linked out-of-band download to watch pattern"
-        ),
+        Ok(Some(match_id)) => {
+            info!(
+                download_id = %download_id,
+                pattern_id = %pattern.id,
+                episode_key = ?episode_key,
+                "Linked out-of-band download to watch pattern"
+            );
+            if accepted
+                && let Err(e) = watch_repo::cancel_held_matches_for_pattern(
+                    ctx.pool,
+                    pattern.id,
+                    episode_key.as_deref(),
+                    match_id,
+                )
+                .await
+            {
+                tracing::warn!(error = %e, pattern_id = %pattern.id, "Failed to let held matches go");
+            }
+        }
         Ok(None) => {}
         Err(e) => tracing::warn!(
             error = %e,

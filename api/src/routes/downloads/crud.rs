@@ -27,11 +27,7 @@ async fn media_kind_of_grabbed_want(
     state: &AppState,
     metadata: &serde_json::Value,
 ) -> Option<String> {
-    let want = match metadata
-        .get("pattern_id")
-        .and_then(|v| v.as_str())
-        .and_then(|id| id.parse::<Uuid>().ok())
-    {
+    let want = match crate::services::downloads::named_pattern_id(metadata) {
         Some(pattern_id) => crate::repositories::watch::get_pattern_by_id(&state.pool, pattern_id)
             .await
             .ok()

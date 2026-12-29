@@ -186,7 +186,9 @@ async fn streams(state: &AppState) -> Vec<StreamRow> {
 }
 
 async fn needs_look(state: &AppState) -> Result<NeedsLook> {
-    let open = crate::repositories::review::list_open(&state.pool).await?;
+    let mut open = crate::repositories::review::list_open(&state.pool).await?;
+    // A grab that may be wrong needs the user more than a release that never came.
+    open.sort_by_key(|i| i.kind == "missed");
     let wants: Vec<Uuid> = open.iter().map(|i| i.watch_pattern_id).collect();
     let titles: HashMap<Uuid, String> = story_repo::want_titles(&state.pool, &wants)
         .await?

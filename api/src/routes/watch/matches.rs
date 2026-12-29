@@ -7,7 +7,8 @@ use axum::{
         sse::{Event, KeepAlive, Sse},
     },
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::time::Duration;
 use tokio_stream::{StreamExt, wrappers::BroadcastStream};
@@ -18,7 +19,7 @@ use crate::auth::require_auth_with_token;
 use crate::repositories::watch as watch_repo;
 use crate::state::AppState;
 use crate::types::WatchStreamEvent;
-use crate::watch::{ListWatchMatchesResponse, WatchMatchResponse};
+use crate::watch::WatchMatchResponse;
 
 fn default_match_limit() -> i64 {
     50
@@ -40,12 +41,26 @@ pub(super) struct StreamQuery {
     pub token: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct MatchItem {
+    #[serde(flatten)]
+    found: WatchMatchResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    want_title: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MatchList {
+    items: Vec<MatchItem>,
+    next_cursor: Option<String>,
+}
+
 /// List watch matches with cursor pagination
 pub async fn list_watch_matches(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<ListMatchesQuery>,
-) -> Result<Json<ListWatchMatchesResponse>, (StatusCode, String)> {
+) -> Result<Json<MatchList>, (StatusCode, String)> {
     if require_auth(&state, &headers).await.is_err() {
         return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
     }
@@ -70,9 +85,23 @@ pub async fn list_watch_matches(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let items: Vec<WatchMatchResponse> = list_response.items.into_iter().map(Into::into).collect();
+    let mut titles: HashMap<Uuid, Option<String>> = HashMap::new();
+    let mut items = Vec::with_capacity(list_response.items.len());
+    for row in list_response.items {
+        let id = row.watch_pattern_id;
+        if !titles.contains_key(&id) {
+            let want = watch_repo::get_pattern_by_id(&state.pool, id)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            titles.insert(id, want.as_ref().map(super::wanted::title));
+        }
+        items.push(MatchItem {
+            found: row.into(),
+            want_title: titles[&id].clone(),
+        });
+    }
 
-    Ok(Json(ListWatchMatchesResponse {
+    Ok(Json(MatchList {
         items,
         next_cursor: list_response.next_cursor,
     }))

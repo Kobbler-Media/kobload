@@ -8,7 +8,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::similarity::best_similarity;
-use super::want::{contradicts_event, due_at, names, suggested_alias, want_label, words};
+use super::want::{
+    contradicts_event, due_at, is_special, names, suggested_alias, want_label, words,
+};
 use super::{Candidate, Detail, ItemKind, release_of};
 use crate::repositories::release_sightings::{self, Sighting};
 use crate::repositories::{RepositoryError, hash_index, review as repo, watch as watch_repo};
@@ -44,6 +46,7 @@ pub(super) async fn generate(
             .media_want
             .clone()
             .and_then(|v| serde_json::from_value::<MediaWant>(v).ok())
+            .filter(|w| !is_special(w))
             .and_then(|w| due_at(&w))
             .filter(|d| *d <= now - GRACE && *d >= now - LOOKBACK)
         else {

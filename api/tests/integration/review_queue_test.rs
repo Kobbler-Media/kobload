@@ -134,6 +134,34 @@ async fn a_missed_race_lists_what_was_seen_and_grabs_it_as_sport() {
 }
 
 #[tokio::test]
+async fn a_special_nobody_released_is_not_reported_as_missed() {
+    let tv = TvWatch::start().await;
+    let state = &tv.server.app_state;
+    let aired = Some("2026-10-04".to_string());
+    let mut special = episode_want("Kitsune Days", "0", "13", Some(818_181));
+    if let nats_jobs::MediaWant::TvEpisode { air_date, .. } = &mut special {
+        *air_date = aired.clone();
+    }
+    let specials: nats_jobs::MediaWant = serde_json::from_value(json!({
+        "kind": "tv_season", "show_name": "Kitsune Days", "season": "00", "last_air_date": aired,
+    }))
+    .unwrap();
+    for want in [&special, &specials] {
+        tv.pattern(want).await;
+    }
+    process_releases(
+        state,
+        &tv.source,
+        &[seen("Kitsune.Days.S01E13.1080p.WEB-DL.x264-GRP")],
+        &[],
+    )
+    .await;
+
+    assert_eq!(refresh(state, NOW).await.unwrap().missed, 0);
+    tv.server.cleanup().await;
+}
+
+#[tokio::test]
 async fn not_it_drops_candidates_until_none_are_left_and_they_never_return() {
     let tv = TvWatch::start().await;
     let state = &tv.server.app_state;

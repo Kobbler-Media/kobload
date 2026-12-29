@@ -106,6 +106,68 @@ async fn each_want_has_a_state_a_sentence_and_its_next_check() {
 }
 
 #[tokio::test]
+async fn a_want_holding_a_release_says_what_it_waits_for() {
+    let tv = TvWatch::start().await;
+    let cases = [
+        (
+            "40 minutes",
+            "Found one. Giving usenet about 40 minutes to turn up a copy before we take it.",
+        ),
+        (
+            "3 hours",
+            "Found one. Giving usenet about 3 hours to turn up a copy before we take it.",
+        ),
+        ("-1 minutes", "Found one. Taking it any minute."),
+    ];
+    for (wait, sentence) in cases {
+        let held = tv.pattern(&episode_want("Held Show", "1", "3", None)).await;
+        sql(&tv, &format!("INSERT INTO watch_matches (watch_pattern_id, release_guid, release_title, release_data, match_score, matched_pattern, action, held, hold_until)
+                  VALUES ($1, 'h', 'Held.Show.S01E03.1080p.WEB-DL.x264-TOR', '{{}}', 0.9, 'auto', 'held', TRUE, NOW() + INTERVAL '{wait}')"), held.id).await;
+
+        let item = listed(&tv, held.id).await;
+        assert_eq!(item["state"], "holding", "{item}");
+        assert_eq!(
+            item["pill"],
+            json!({ "label": "Found, waiting", "tone": "live" })
+        );
+        assert_eq!(item["state_sentence"], sentence);
+    }
+    tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn matches_across_wants_name_the_want_they_are_for() {
+    let tv = TvWatch::start().await;
+    let episode = tv.pattern(&episode_want("Stick", "2", "8", Some(1))).await;
+    let race = tv.pattern(&motogp_race_want()).await;
+    for id in [episode.id, race.id] {
+        sql(&tv, "INSERT INTO watch_matches (watch_pattern_id, release_guid, release_title, release_data, match_score, matched_pattern, action)
+                  VALUES ($1, 'g', 'Some.Release', '{}', 0.9, 'auto', 'downloaded')", id).await;
+    }
+    let resp = tv.server.admin_client().get("/api/v1/watch-matches").await;
+    resp.assert_ok();
+    let body: Value = resp.json();
+    let title_for = |id: Uuid| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["watch_pattern_id"] == id.to_string())
+            .map(|m| m["want_title"].clone())
+    };
+    assert_eq!(
+        title_for(episode.id),
+        Some(json!("Stick · S02E08")),
+        "{body}"
+    );
+    assert_eq!(
+        title_for(race.id),
+        Some(listed(&tv, race.id).await["title"].clone())
+    );
+    tv.server.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_want_loads_by_id_takes_new_timing_and_unblocks_a_release() {
     let tv = TvWatch::start().await;
     let pattern = tv.pattern(&episode_want("Stick", "2", "8", Some(1))).await;

@@ -18,6 +18,7 @@ use super::patterns::{apply_download_state, episode_progress, pattern_detail};
 use crate::auth::require_auth;
 use crate::repositories::watch::{self as watch_repo, PatternDownloadState, WatchPatternRow};
 use crate::review::{due_at, want_label};
+use crate::services::protocol::resolve_protocol_config;
 use crate::services::story::types::{Kind, Pill, Tone};
 use crate::state::AppState;
 use crate::watch::{WatchMatchResponse, WatchPatternResponse};
@@ -39,6 +40,7 @@ static SOURCE: LazyLock<regex::Regex> = LazyLock::new(|| {
 #[serde(rename_all = "snake_case")]
 pub enum WantState {
     Looking,
+    Holding,
     NotOut,
     Downloading,
     Improving,
@@ -182,6 +184,14 @@ fn describe(want: Option<&MediaWant>, patterns: &[String]) -> (String, Kind, Str
     }
 }
 
+pub(super) fn title(row: &WatchPatternRow) -> String {
+    let want: Option<MediaWant> = row
+        .media_want
+        .clone()
+        .and_then(|v| serde_json::from_value(v).ok());
+    describe(want.as_ref(), &row.patterns).0
+}
+
 fn excluded(row: &WatchPatternRow) -> Vec<Excluded> {
     row.excluded_releases
         .as_ref()
@@ -205,6 +215,44 @@ fn excluded(row: &WatchPatternRow) -> Vec<Excluded> {
         .unwrap_or_default()
 }
 
+/// A release we found but wait to take, in case the preferred source turns one up.
+struct Hold {
+    until: OffsetDateTime,
+    waiting_for: &'static str,
+}
+
+impl Hold {
+    async fn of(state: &AppState, row: &WatchPatternRow) -> Option<Self> {
+        let until = watch_repo::get_held_matches_for_pattern(&state.pool, row.id)
+            .await
+            .ok()?
+            .into_iter()
+            .filter_map(|m| m.hold_until)
+            .min()?;
+        let config = resolve_protocol_config(&state.pool, row.media_type_id).await;
+        let waiting_for = match config.as_ref().and_then(|c| c.preferred()) {
+            Some("torrent") => "torrents",
+            Some("debrid") => "debrid",
+            _ => "usenet",
+        };
+        Some(Self { until, waiting_for })
+    }
+
+    fn sentence(&self, now: OffsetDateTime) -> String {
+        let minutes = ((self.until - now).whole_seconds() + 59) / 60;
+        let wait = match minutes {
+            ..=0 => return "Found one. Taking it any minute.".to_string(),
+            1 => "a minute".to_string(),
+            2..=90 => format!("about {minutes} minutes"),
+            _ => format!("about {} hours", (minutes + 30) / 60),
+        };
+        format!(
+            "Found one. Giving {} {wait} to turn up a copy before we take it.",
+            self.waiting_for
+        )
+    }
+}
+
 struct Standing {
     state: WantState,
     sentence: String,
@@ -217,6 +265,7 @@ fn standing(
     ds: Option<&PatternDownloadState>,
     progress: Option<&Progress>,
     have: Option<&str>,
+    hold: Option<&Hold>,
     now: OffsetDateTime,
 ) -> Standing {
     let active = ds.is_some_and(|d| d.has_active);
@@ -269,6 +318,13 @@ fn standing(
             },
         };
     }
+    if let Some(hold) = hold {
+        return Standing {
+            state: WantState::Holding,
+            sentence: hold.sentence(now),
+            next_check_at: Some(hold.until.max(now)),
+        };
+    }
     let out_at = [row.search_not_before, want.and_then(due_at)]
         .into_iter()
         .flatten()
@@ -298,6 +354,7 @@ fn standing(
 fn pill(state: WantState) -> Pill {
     match state {
         WantState::Looking => Pill::new("Looking", Tone::Neutral),
+        WantState::Holding => Pill::new("Found, waiting", Tone::Live),
         WantState::NotOut => Pill::new("Not out yet", Tone::Neutral),
         WantState::Downloading => Pill::new("Downloading", Tone::Live),
         WantState::Improving => Pill::new("Have it, could improve", Tone::Ok),
@@ -336,12 +393,18 @@ async fn build(
     if let Some(p) = &progress {
         what = format!("{what}, have {} of {}", p.have, p.total);
     }
+    let hold = if ds.is_some_and(|d| d.has_held) {
+        Hold::of(state, &row).await
+    } else {
+        None
+    };
     let standing = standing(
         &row,
         want.as_ref(),
         ds,
         progress.as_ref(),
         have.as_deref(),
+        hold.as_ref(),
         now,
     );
     let mut pattern: WatchPatternResponse = row.clone().into();
