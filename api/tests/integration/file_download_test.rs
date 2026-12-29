@@ -928,6 +928,22 @@ fn tool_available(tool: &str) -> bool {
 }
 
 #[tokio::test]
+async fn archive_tools_run_in_a_utf8_locale_whatever_the_server_has() {
+    let tool = fixtures_dir().join("locale-tool");
+    let tool = tool.to_str();
+    for archive in ["Pack.rar", "Pack.7z"] {
+        let listed = kobload_api::archive::list_archive_contents(archive, "", tool, tool).await;
+        let names: Vec<_> = listed.iter().map(|f| f.relative_path.as_str()).collect();
+        assert_eq!(names, ["!C.UTF-8.txt"], "listing {archive}");
+
+        let stream = kobload_api::archive::stream_file(archive, "тест.txt", tool, tool)
+            .await
+            .unwrap();
+        assert_eq!(collect(stream).await, b"C.UTF-8", "streaming {archive}");
+    }
+}
+
+#[tokio::test]
 async fn test_stream_rar_inside_zip_via_unrar() {
     if !tool_available("unrar") {
         return;

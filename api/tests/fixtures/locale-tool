@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$1" in
+lt) printf 'Name: %s.txt\nType: File\nSize: 1\n' "$LC_ALL" ;;
+l) printf 'Path = %s.txt\nSize = 1\n' "$LC_ALL" ;;
+*) printf %s "$LC_ALL" ;;
+esac

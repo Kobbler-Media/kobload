@@ -542,6 +542,13 @@ async fn list_zip_contents(archive_path: &str, archive_relative_path: &str) -> V
     .unwrap_or_default()
 }
 
+fn archive_tool(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    // Without a UTF-8 locale, as in our images, unrar garbles non-ASCII names.
+    cmd.env("LC_ALL", "C.UTF-8");
+    cmd
+}
+
 /// List contents of a RAR file (using unrar CLI)
 async fn list_rar_contents(
     archive_path: &str,
@@ -551,7 +558,7 @@ async fn list_rar_contents(
     let unrar = unrar_path.unwrap_or("unrar");
 
     // Run: unrar lt archive.rar (technical list format - includes size)
-    let output = match Command::new(unrar)
+    let output = match archive_tool(unrar)
         .args(["lt", archive_path])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -681,7 +688,7 @@ async fn list_7z_contents(
     let sevenz = sevenz_path.unwrap_or("7z");
 
     // Run: 7z l -slt archive.7z (technical list format)
-    let output = match Command::new(sevenz)
+    let output = match archive_tool(sevenz)
         .args(["l", "-slt", archive_path])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1173,7 +1180,7 @@ async fn stream_from_rar(
 ) -> std::io::Result<OpenedEntry> {
     // unrar p -inul: print the entry to stdout, no messages. Exits non-zero
     // when the entry is missing. `--` because release paths can start with `-`.
-    let mut cmd = Command::new(unrar_path.unwrap_or("unrar"));
+    let mut cmd = archive_tool(unrar_path.unwrap_or("unrar"));
     cmd.args(["p", "-inul", "--", archive_path, inner_path]);
     stream_command(cmd, "unrar", None).await
 }
@@ -1185,7 +1192,7 @@ async fn stream_from_7z(
 ) -> std::io::Result<OpenedEntry> {
     // 7z e -so: extract the entry to stdout. -bso2 routes its messages to
     // stderr, which is the only place a missing entry shows: 7z still exits 0.
-    let mut cmd = Command::new(sevenz_path.unwrap_or("7z"));
+    let mut cmd = archive_tool(sevenz_path.unwrap_or("7z"));
     cmd.args(["e", "-so", "-bso2", "-bsp0", "--", archive_path, inner_path]);
     stream_command(cmd, "7z", Some("No files to process")).await
 }
