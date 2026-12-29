@@ -285,7 +285,7 @@
 								</a>
 							{/if}
 						</div>
-						<div class="score"><ScoreBar value={score} /><b>{score}</b></div>
+						<div class="score"><ScoreBar value={score} /></div>
 						<button
 							type="button"
 							class="btn btn-quiet btn-sm"

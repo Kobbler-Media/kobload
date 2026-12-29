@@ -49,8 +49,7 @@ export class MatchList {
 	}
 
 	#add(found: WatchMatch[], where: 'start' | 'end') {
-		const have = new Set(this.items.map((m) => m.id));
-		const fresh = found.filter((m) => !have.has(m.id));
+		const fresh = found.filter((m) => !this.items.some((x) => x.id === m.id));
 		this.items = where === 'start' ? [...fresh, ...this.items] : [...this.items, ...fresh];
 	}
 
@@ -100,10 +99,7 @@ export class MatchList {
 		);
 
 	#markRejected(ids: string[]) {
-		const at = new Date().toISOString();
-		this.items = this.items.map((m) =>
-			ids.includes(m.id) ? { ...m, rejected: true, rejected_at: at } : m
-		);
+		this.items = this.items.map((m) => (ids.includes(m.id) ? { ...m, rejected: true } : m));
 	}
 
 	/** Shows new finds as they arrive, unless a filter or search is on. */

@@ -27,7 +27,7 @@ The API refuses to start with only some of these set. Torrents are stored under 
 
 ### 2. The VPN
 
-In Settings, under VPN (Torrents and VPN in the classic UI), paste a WireGuard file from your provider. Until there is one, and whenever the tunnel drops, the engine sends nothing at all.
+In Settings, under VPN, paste a WireGuard file from your provider. Until there is one, and whenever the tunnel drops, the engine sends nothing at all.
 
 The nearest location is usually the fastest. The tunnel lives inside the engine, so it needs no extra container permissions and leaves the rest of the server's traffic alone. Two switches send more through it, both off by default:
 

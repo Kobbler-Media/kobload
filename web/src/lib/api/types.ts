@@ -6,9 +6,8 @@ export type Kind =
 export type Tone = 'ok' | 'warn' | 'err' | 'live' | 'neutral';
 /** The one status pill for an item. */
 export type Pill = { label: string; tone: Tone };
-/** href is a web-v2 route, e.g. "/downloads/<id>". */
+/** href is a route in this app, e.g. "/downloads/<id>". */
 export type Link = { label: string; href: string };
-export type Look = 'classic' | 'v2';
 export type Theme = 'dark' | 'light';
 
 export type DownloadSpeed = {
@@ -214,7 +213,7 @@ export type StreamPlay = {
 export type StreamPage = { items: StreamPlay[]; next?: string };
 export type StreamDetail = StreamPlay & { steps: StoryStep[] };
 
-export type Preferences = { ui: Look; theme?: Theme; advanced?: boolean };
+export type Preferences = { theme?: Theme; advanced?: boolean };
 export type Me = { id: string; email: string; preferences: Preferences };
 
 export type CatalogKind = 'usenet' | 'indexer' | 'torrent_site' | 'debrid' | 'app';

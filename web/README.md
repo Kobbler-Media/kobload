@@ -1,11 +1,9 @@
-# kobload web-v2
+# kobload web
 
-The kobload admin UI rebuilt on the Kobbler look: one screen that says what's going on,
+The kobload admin UI: one screen that says what's going on,
 plain-language history for every download, settings that fill themselves in, and the expert
 tools one click away under Troubleshoot. SvelteKit 3 (adapter-static SPA), Svelte 5 runes,
-TypeScript 6, Vite 8, `@koblibs/ui` from the sibling `koblibs` checkout. It runs beside the
-classic `web/` until it reaches parity. Design: `redesign/kobload/DESIGN.md`; API shapes:
-`redesign/kobload/api-contract.md`.
+TypeScript 6, Vite 8, `@koblibs/ui` from the sibling `koblibs` checkout.
 
 ```bash
 npm install
@@ -18,18 +16,14 @@ npm run build    # SPA in build/, then scripts/check-bundle.mjs
 ```
 
 `VITE_API_PROXY_TARGET` points the dev proxy at another API. In the dev compose stack the
-`web-v2` service runs it on port 5197 against the `api` container.
+`web` service runs it on port 5174 against the `api` container.
 `SHOTS_EMAIL=… SHOTS_PASSWORD=… node scripts/shots.mjs <outDir> /,/downloads` signs in and takes
 screenshots at 390, 768, 1024, 1440 and 2560 px against the dev server (`SHOTS_BASE` to change it).
 TypeScript stays on 6: svelte-check's TypeScript 7 support is still experimental.
 
-**Deploying:** there's no image of its own. `web/Dockerfile` builds this app beside the classic
-one, and `web/nginx.conf` serves whichever the `kobload_ui` cookie picks (`v2` gets this app;
-anything else gets the classic one). The switch is a per-account setting
-(`PUT /admin/me/preferences {ui}`): the classic app has it under Settings, Look and Feel, this one
-in the account menu and on `/account`. On load each app compares the saved preference with the
-cookie and, if they differ, sets the cookie and reloads. Cutover means flipping the map's default
-in `web/nginx.conf`.
+**Deploying:** `Dockerfile` builds it into an nginx image; `nginx.conf` serves it and proxies
+`/api` to the `api` container. It installs as an app: `static/manifest.json` and `static/sw.js`,
+whose `CACHE_VERSION` drops old caches when it changes.
 
 ## How it is put together
 
@@ -42,8 +36,7 @@ in `web/nginx.conf`.
   `fetch` from components. `routes.test.ts` parses the Rust router and fails if a wrapper calls
   a method and path the backend doesn't register. Contract endpoints not built yet sit in its
   `PENDING` list; once one is registered the test fails until you delete its entry.
-- **Session** is a bearer token in `localStorage` under `kobload-token`, the classic app's key,
-  so one sign-in serves both. A 401 clears it and goes to `/login`; a network failure or a 5xx
+- **Session** is a bearer token in `localStorage` under `kobload-token`. A 401 clears it and goes to `/login`; a network failure or a 5xx
   shows "can't reach the server", never "signed out" (`state/session.ts`).
 - **Live updates**: `state/events.svelte.ts` keeps one EventSource per stream path, shared by
   every subscriber, reconnecting with backoff, token as `?token=`. `subscribe(path, handler)`
@@ -95,7 +88,7 @@ Names without a path come from `@koblibs/ui`.
 | Provider catalogue                                               | `ProviderGrid`, `ProviderTile`                                                        |
 | Toasts                                                           | `toasts.show()` / `toasts.error(msg, err)`                                            |
 | Speed text                                                       | `formatRate()` from `#lib/shell/speed.js`; sizes and ages: `formatBytes`, `formatAge` |
-| Theme and look                                                   | `prefs.setTheme()`, `switchLook()` from `#lib/shell/switch.js`                        |
+| Theme                                                            | `prefs.setTheme()`                                                                    |
 
 ## Tests
 

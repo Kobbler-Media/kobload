@@ -61,17 +61,19 @@
 			{list.items.length === 1 ? 'release' : 'releases'}
 		</span>
 	</header>
-	<Segmented
-		label="Show"
-		options={MATCH_FILTERS.map(({ value, label }) => ({ value, label }))}
-		value={list.filter}
-		onchange={(v) => list.setFilter(v as MatchFilter)}
-	/>
+	<div class="filter">
+		<Segmented
+			label="Show"
+			options={MATCH_FILTERS.map(({ value, label }) => ({ value, label }))}
+			value={list.filter}
+			onchange={(v) => list.setFilter(v as MatchFilter)}
+		/>
+	</div>
 	{#if ranked.length}
 		<ol class="found">
 			{#each ranked as m, i (m.id)}
 				{const v = $derived(matchVerdict(m))}
-				<li class={{ picked: selected.has(m.id) }}>
+				<li class={{ picked: selected.has(m.id), plain: !wantId && !selecting }}>
 					{#if selecting}
 						<label class="check-hit">
 							<input
@@ -81,8 +83,8 @@
 								aria-label="Select {m.release_title}"
 							/>
 						</label>
-					{:else}
-						<span class="rank muted">{wantId ? i + 1 : ''}</span>
+					{:else if wantId}
+						<span class="rank muted">{i + 1}</span>
 					{/if}
 					<div class="txt">
 						{#if !wantId && m.watch_pattern_id}
@@ -180,6 +182,9 @@
 	.h span {
 		font-size: var(--fs-sm);
 	}
+	.filter > :global(*) {
+		border-radius: var(--r3);
+	}
 	.found {
 		list-style: none;
 		margin: 0;
@@ -191,6 +196,9 @@
 		gap: var(--s3);
 		padding: var(--s3) 0;
 		border-top: 1px solid var(--line-soft);
+	}
+	li.plain {
+		grid-template-columns: minmax(0, 1fr) 140px;
 	}
 	li:first-child {
 		border-top: 0;
@@ -243,7 +251,8 @@
 		width: 100%;
 	}
 	@media (max-width: 720px) {
-		li {
+		li,
+		li.plain {
 			grid-template-columns: minmax(0, 1fr);
 		}
 		.rank {

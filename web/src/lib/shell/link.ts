@@ -35,7 +35,7 @@ export function withHash(path: ResolvedPathname, hash: string): ResolvedPathname
 	return `${path}#${hash}` as ResolvedPathname;
 }
 
-/** A web-v2 path the API sent (Link.href and the like), with the base path applied. */
+/** A path in this app the API sent (Link.href and the like), with the base path applied. */
 export function appPath(path: string): ResolvedPathname {
 	return (resolve as (path: string) => ResolvedPathname)(path);
 }

@@ -61,7 +61,6 @@ Prefer integration tests over unit tests, and cover every entry point into the b
 - **HTTP clients** come from `crate::http::new_client()` so timeouts and TLS settings stay consistent.
 - **SQL** uses the compile-time-checked `sqlx::query!` / `query_as!` macros where possible. Run `make sqlx-prepare` after any change and commit the `.sqlx/` diff.
 - **New tables** need a matching update in `api/src/backup.rs`.
-- **Navigation** is duplicated between `web/src/lib/components/Sidebar.svelte` and `MobileMenu.svelte` — change both.
 - **Comments explain why, not what.** The codebase is deliberately light on comments; if code needs a comment to be readable, prefer renaming or refactoring it.
 - **No compatibility shims or commented-out code.** Delete what you replace; version control is the history.
 

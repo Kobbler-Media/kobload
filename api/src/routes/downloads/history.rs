@@ -1,4 +1,4 @@
-//! Downloads as web-v2 shows them: rows with parsed titles, speed and links between
+//! Downloads as the web UI shows them: rows with parsed titles, speed and links between
 //! related downloads, the download page's extra numbers, and the story.
 
 use axum::{

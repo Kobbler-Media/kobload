@@ -75,6 +75,7 @@
 		font-size: var(--fs-md, 1rem);
 	}
 	.quiet {
+		margin: 0 0 14px;
 		color: var(--text-lo);
 	}
 	.stream {

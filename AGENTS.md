@@ -29,7 +29,6 @@ koblibs must be checked out as a sibling directory; `api/Cargo.toml` depends on 
 - HTTP via `crate::http::new_client()`.
 - sqlx: prefer the `query!` / `query_as!` macros.
 - New tables: update `api/src/backup.rs`.
-- Navigation is duplicated in `Sidebar.svelte` and `MobileMenu.svelte` — change both.
 - Frontend: `svelte-check` must report zero warnings.
 - Comments explain non-obvious *why*. No docstrings restating what the code does.
 

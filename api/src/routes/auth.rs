@@ -316,13 +316,6 @@ async fn session(
     }
 }
 
-fn with_default_ui(mut preferences: serde_json::Value) -> serde_json::Value {
-    if let Some(map) = preferences.as_object_mut() {
-        map.entry("ui").or_insert_with(|| "classic".into());
-    }
-    preferences
-}
-
 #[derive(Debug, Serialize)]
 struct Me {
     id: Uuid,
@@ -339,7 +332,7 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> axum::response
         Ok(Some(user)) => Json(Me {
             id: user.id,
             email: user.email,
-            preferences: with_default_ui(user.preferences),
+            preferences: user.preferences,
         })
         .into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "user not found").into_response(),
@@ -354,18 +347,9 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> axum::response
 #[serde(deny_unknown_fields)]
 struct PreferenceChanges {
     #[serde(skip_serializing_if = "Option::is_none")]
-    ui: Option<UiChoice>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     theme: Option<Theme>,
     #[serde(skip_serializing_if = "Option::is_none")]
     advanced: Option<bool>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum UiChoice {
-    Classic,
-    V2,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -391,7 +375,7 @@ async fn update_preferences(
     let changes = serde_json::to_value(&changes).unwrap_or_default();
     match auth_repo::merge_user_preferences(&state.pool, session.user_id, &changes).await {
         Ok(Some(preferences)) => Json(serde_json::json!({
-            "preferences": with_default_ui(preferences)
+            "preferences": preferences
         }))
         .into_response(),
         Ok(None) => (StatusCode::NOT_FOUND, "user not found").into_response(),

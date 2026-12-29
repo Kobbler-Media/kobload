@@ -58,18 +58,15 @@ async fn me_shows_the_signed_in_person_and_stores_their_preferences() {
     let me: Value = pat.get("/api/v1/admin/me").await.json();
     assert_eq!(me["id"], id.to_string());
     assert_eq!(me["email"], "pat@test.local");
-    assert_eq!(me["preferences"], json!({ "ui": "classic" }));
+    assert_eq!(me["preferences"], json!({}));
 
     let resp = pat
-        .put_json(
-            "/api/v1/admin/me/preferences",
-            &json!({ "ui": "v2", "theme": "light" }),
-        )
+        .put_json("/api/v1/admin/me/preferences", &json!({ "theme": "light" }))
         .await;
     assert_eq!(resp.status, 200, "{}", resp.text());
     assert_eq!(
         resp.json::<Value>()["preferences"],
-        json!({ "ui": "v2", "theme": "light" })
+        json!({ "theme": "light" })
     );
     pat.put_json("/api/v1/admin/me/preferences", &json!({ "advanced": true }))
         .await
@@ -77,19 +74,15 @@ async fn me_shows_the_signed_in_person_and_stores_their_preferences() {
     let me: Value = pat.get("/api/v1/admin/me").await.json();
     assert_eq!(
         me["preferences"],
-        json!({ "ui": "v2", "theme": "light", "advanced": true })
+        json!({ "theme": "light", "advanced": true })
     );
 
     let admin: Value = server.admin_client().get("/api/v1/admin/me").await.json();
     assert_eq!(admin["email"], "admin@test.local");
-    assert_eq!(
-        admin["preferences"],
-        json!({ "ui": "classic" }),
-        "per person"
-    );
+    assert_eq!(admin["preferences"], json!({}), "per person");
 
     for bad in [
-        json!({ "ui": "v3" }),
+        json!({ "ui": "v2" }),
         json!({ "theme": "blue" }),
         json!({ "advanced": "yes" }),
     ] {
@@ -98,7 +91,7 @@ async fn me_shows_the_signed_in_person_and_stores_their_preferences() {
     }
     let resp = server
         .anon_client()
-        .put_json("/api/v1/admin/me/preferences", &json!({ "ui": "v2" }))
+        .put_json("/api/v1/admin/me/preferences", &json!({ "theme": "dark" }))
         .await;
     assert_eq!(resp.status, 401);
     server.cleanup().await;

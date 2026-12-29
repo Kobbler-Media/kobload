@@ -6,7 +6,7 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 
 export default defineConfig(
-	{ ignores: ['build/', '.svelte-kit/'] },
+	{ ignores: ['static/', 'build/', '.svelte-kit/'] },
 	js.configs.recommended,
 	ts.configs.recommended,
 	svelte.configs.recommended,

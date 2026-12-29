@@ -1,4 +1,4 @@
-//! Download history for web-v2: speed sampling by the poller, the extended list and detail,
+//! Download history for the web UI: speed sampling by the poller, the extended list and detail,
 //! the download story and Home's overview.
 
 use serde_json::{Value, json};

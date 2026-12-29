@@ -31,6 +31,8 @@
 	const paused = $derived(!!pause?.paused);
 	const active = $derived(overview.active);
 	const queued = $derived(overview.queued);
+	// Speed goes in whichever column is shorter.
+	const lookItems = $derived(overview.needs_look.items.length);
 	const today = dayOf({ created_at: new Date().toISOString() });
 
 	const isOverviewEvent = (d: unknown): d is { type: 'overview'; overview: Overview } =>
@@ -46,6 +48,10 @@
 		})
 	);
 </script>
+
+{#snippet speedCard()}
+	<div class="speed"><SpeedCard {speed} onchange={(s) => (speed = s)} /></div>
+{/snippet}
 
 <svelte:head><title>Home · kobload</title></svelte:head>
 
@@ -77,11 +83,12 @@
 					/>
 				</div>
 				<div class="happened"><WhatHappened recent={overview.recent} /></div>
+				{#if lookItems}{@render speedCard()}{/if}
 			</div>
 			<div class="col">
 				<NeedsLook look={overview.needs_look} />
 				{#if overview.days.length}<DaysCard days={overview.days} />{/if}
-				<SpeedCard {speed} onchange={(s) => (speed = s)} />
+				{#if !lookItems}{@render speedCard()}{/if}
 			</div>
 		</div>
 		{#if overview.connections.length}<ConnectionStrip connections={overview.connections} />{/if}
@@ -138,8 +145,11 @@
 		.now {
 			order: -1;
 		}
-		.happened {
+		.speed {
 			order: 1;
+		}
+		.happened {
+			order: 2;
 		}
 	}
 </style>

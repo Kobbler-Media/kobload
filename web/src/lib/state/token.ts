@@ -1,4 +1,3 @@
-// Same key as the classic web app, so one sign-in serves both.
 export const TOKEN_KEY = 'kobload-token';
 
 export function readToken(): string | null {
