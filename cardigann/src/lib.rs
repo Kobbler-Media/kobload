@@ -3,19 +3,24 @@
 //! Parses Prowlarr/Jackett-compatible YAML definitions and executes
 //! search/RSS queries against indexers.
 
+mod categories;
+mod dates;
 mod definition;
 mod engine;
+mod extract;
 mod filters;
+mod html;
+mod http;
+mod json;
 mod login;
 mod pattern;
-mod selector;
 mod template;
 
 #[cfg(test)]
 mod tests;
 
 pub use definition::{Definition, SettingDef};
-pub use engine::{CardigannEngine, CardigannResult, SearchRequest, SearchType};
+pub use engine::{CardigannEngine, CardigannResult, EngineError, SearchRequest, SearchType};
 
 /// Parse a YAML definition string into a `Definition`.
 pub fn load_definition(yaml: &str) -> Result<Definition, yaml_serde::Error> {

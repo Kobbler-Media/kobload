@@ -30,10 +30,10 @@ check: check-web sqlx-check
 build: build-api build-usenet build-torrent build-web
 
 fmt-api:
-	cargo fmt --manifest-path api/Cargo.toml
+	cargo fmt --manifest-path api/Cargo.toml -p kobload-api -p cardigann
 
 lint-api:
-	SQLX_OFFLINE=true cargo clippy --manifest-path api/Cargo.toml --all-targets -- -D warnings
+	SQLX_OFFLINE=true cargo clippy -p kobload-api -p cardigann --all-targets -- -D warnings
 
 # The usenet engine and its wire crate need no database. Packages are named rather than
 # `--all`, which would also reformat the koblibs path dependencies.
@@ -122,7 +122,7 @@ test-db-down:
 
 test-api: test-db-up
 	@DATABASE_URL=$(TEST_DATABASE_URL) \
-	cargo test --manifest-path api/Cargo.toml -- --test-threads=4; \
+	cargo test -p kobload-api -p cardigann -- --test-threads=4; \
 	EXIT_CODE=$$?; \
 	$(MAKE) test-db-down; \
 	exit $$EXIT_CODE

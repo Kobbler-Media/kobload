@@ -1,167 +1,270 @@
-//! Go-style template engine for Cardigann definitions.
-//!
-//! Supports: `{{ .Variable }}`, `{{ if .Var }}`, `{{ else }}`, `{{ end }}`,
-//! `{{ range .Var }}`, `{{ if eq .A .B }}`, `{{ if or .A .B }}`,
-//! `re_replace`, `join`.
+//! The Go-style templates of Cardigann definitions: `{{ .Variable }}`, `{{ if }}…{{ else }}…{{ end }}`,
+//! `{{ range .Categories }}{{ . }}{{ end }}` and the functions `and`, `or`, `eq`, `ne`, `join` and
+//! `re_replace`. Empty is false.
 
 use std::collections::HashMap;
 
-use crate::pattern::compiled;
+use crate::pattern;
 
-/// Render a Go-style template string with the given variables.
-pub fn render(template: &str, vars: &HashMap<String, String>) -> String {
-    let mut result = String::with_capacity(template.len());
-    let mut remaining = template;
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Text(String),
+    List(Vec<String>),
+}
 
-    while let Some(start) = remaining.find("{{") {
-        result.push_str(&remaining[..start]);
-        let after_open = &remaining[start + 2..];
-
-        let Some(end) = after_open.find("}}") else {
-            result.push_str(&remaining[start..]);
-            return result;
-        };
-
-        let expr = after_open[..end].trim();
-        remaining = &after_open[end + 2..];
-
-        if let Some(value) = evaluate_expr(expr, vars) {
-            result.push_str(&value);
+impl Value {
+    fn is_truthy(&self) -> bool {
+        match self {
+            Value::Text(s) => !s.is_empty(),
+            Value::List(l) => !l.is_empty(),
         }
     }
 
-    result.push_str(remaining);
-    result
+    fn into_text(self) -> String {
+        match self {
+            Value::Text(s) => s,
+            Value::List(l) => l.join(","),
+        }
+    }
 }
 
-fn evaluate_expr(expr: &str, vars: &HashMap<String, String>) -> Option<String> {
-    // Handle conditionals — for simple templates, just evaluate the variable
-    if expr.starts_with("if ") || expr == "else" || expr == "end" || expr.starts_with("range ") {
-        // These are block-level constructs; in simple usage we skip them
-        return Some(String::new());
+const TRUE: &str = "True";
+
+#[derive(Debug, Clone, Default)]
+pub struct Vars(HashMap<String, Value>);
+
+impl Vars {
+    pub fn set(&mut self, name: impl Into<String>, value: impl Into<String>) {
+        self.0.insert(name.into(), Value::Text(value.into()));
     }
 
-    // Handle re_replace
-    if expr.starts_with("re_replace ") {
-        return handle_re_replace(expr, vars);
+    pub fn set_flag(&mut self, name: impl Into<String>, on: bool) {
+        self.set(name, if on { TRUE } else { "" });
     }
 
-    // Handle join
-    if expr.starts_with("join ") {
-        return handle_join(expr, vars);
+    pub fn set_list(&mut self, name: impl Into<String>, values: Vec<String>) {
+        self.0.insert(name.into(), Value::List(values));
     }
 
-    // Variable lookup: `.Variable` or `.Config.name`
-    let var_name = expr.trim_start_matches('.');
-    if let Some(value) = vars.get(var_name) {
-        return Some(value.clone());
+    pub fn text(&self, name: &str) -> String {
+        self.get(name).into_text()
     }
 
-    // Try nested: Config.name -> look up "Config.name"
-    if let Some(value) = vars.get(expr.trim_start_matches('.')) {
-        return Some(value.clone());
+    fn get(&self, name: &str) -> Value {
+        match name {
+            "True" => Value::Text(TRUE.to_string()),
+            _ => self
+                .0
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| Value::Text(String::new())),
+        }
     }
-
-    Some(String::new())
 }
 
-fn handle_re_replace(expr: &str, vars: &HashMap<String, String>) -> Option<String> {
-    // re_replace .Var "pattern" "replacement"
-    let parts: Vec<&str> = split_template_args(expr);
-    if parts.len() < 4 {
-        return Some(String::new());
-    }
-    let var_name = parts[1].trim_start_matches('.');
-    let input = vars.get(var_name).cloned().unwrap_or_default();
-    let pattern = unquote(parts[2]);
-    let replacement = unquote(parts[3]);
-
-    let re = compiled(pattern)?;
-    Some(re.replace_all(&input, replacement).to_string())
+pub fn render(template: &str, vars: &Vars) -> String {
+    render_with(template, vars, &|s| s)
 }
 
-fn handle_join(expr: &str, vars: &HashMap<String, String>) -> Option<String> {
-    // join .Var "separator"
-    let parts: Vec<&str> = split_template_args(expr);
-    if parts.len() < 3 {
-        return Some(String::new());
-    }
-    let var_name = parts[1].trim_start_matches('.');
-    let separator = unquote(parts[2]);
-    let input = vars.get(var_name).cloned().unwrap_or_default();
-    // Assume input is comma-separated for now
-    let joined = input
-        .split(',')
-        .map(|s| s.trim())
-        .collect::<Vec<_>>()
-        .join(separator);
-    Some(joined)
+/// For addresses: what the variables hold is escaped, the template around them is not.
+pub fn render_url(template: &str, vars: &Vars) -> String {
+    render_with(template, vars, &|s| {
+        // A setting may hold a host with its port.
+        url::form_urlencoded::byte_serialize(s.as_bytes())
+            .collect::<String>()
+            .replace("%3A", ":")
+    })
 }
 
-fn split_template_args(expr: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut in_quote = false;
-    let mut start = 0;
+type Escape<'a> = &'a dyn Fn(String) -> String;
 
-    for (i, c) in expr.char_indices() {
-        match c {
-            '"' => in_quote = !in_quote,
-            ' ' if !in_quote => {
-                if start < i {
-                    parts.push(&expr[start..i]);
+fn render_with(template: &str, vars: &Vars, escape: Escape) -> String {
+    if !template.contains("{{") {
+        return template.to_string();
+    }
+    let pieces = split(template);
+    let mut out = String::with_capacity(template.len());
+    let mut at = 0;
+    while at < pieces.len() {
+        at = block(&pieces, at, vars, None, escape, Some(&mut out));
+        // A stray else or end closes nothing.
+        at += 1;
+    }
+    out
+}
+
+#[derive(Debug)]
+enum Piece<'a> {
+    Literal(&'a str),
+    Expr(&'a str),
+    If(&'a str),
+    Range(&'a str),
+    Else(Option<&'a str>),
+    End,
+}
+
+fn split(template: &str) -> Vec<Piece<'_>> {
+    let mut pieces = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        let Some(end) = rest[start..].find("}}").map(|e| start + e) else {
+            break;
+        };
+        if start > 0 {
+            pieces.push(Piece::Literal(&rest[..start]));
+        }
+        let expr = rest[start + 2..end].trim();
+        let (word, args) = expr
+            .split_once(char::is_whitespace)
+            .map_or((expr, ""), |(w, a)| (w, a.trim()));
+        pieces.push(match word {
+            "if" => Piece::If(args),
+            "range" => Piece::Range(args),
+            "else" => Piece::Else(args.strip_prefix("if ").map(str::trim)),
+            "end" => Piece::End,
+            _ => Piece::Expr(expr),
+        });
+        rest = &rest[end + 2..];
+    }
+    if !rest.is_empty() {
+        pieces.push(Piece::Literal(rest));
+    }
+    pieces
+}
+
+/// Writes pieces from `at` up to the else or end that closes this block, and returns where that
+/// is. Without `out` it only finds the way there.
+fn block(
+    pieces: &[Piece],
+    mut at: usize,
+    vars: &Vars,
+    item: Option<&str>,
+    escape: Escape,
+    mut out: Option<&mut String>,
+) -> usize {
+    while at < pieces.len() {
+        match &pieces[at] {
+            Piece::Else(_) | Piece::End => return at,
+            Piece::Literal(text) => {
+                if let Some(out) = out.as_deref_mut() {
+                    out.push_str(text);
                 }
-                start = i + 1;
             }
+            Piece::Expr(expr) => {
+                if let Some(out) = out.as_deref_mut() {
+                    out.push_str(&escape(evaluate(expr, vars, item).into_text()));
+                }
+            }
+            Piece::If(condition) => {
+                let mut open = out.is_some() && evaluate(condition, vars, item).is_truthy();
+                let mut done = open;
+                loop {
+                    let branch = out.as_deref_mut().filter(|_| open);
+                    at = block(pieces, at + 1, vars, item, escape, branch);
+                    let Some(Piece::Else(next)) = pieces.get(at) else {
+                        break;
+                    };
+                    open = !done && next.is_none_or(|c| evaluate(c, vars, item).is_truthy());
+                    done |= open;
+                }
+            }
+            Piece::Range(list) => {
+                let body = at + 1;
+                let items = match evaluate(list, vars, item) {
+                    Value::List(items) => items,
+                    Value::Text(s) if s.is_empty() => Vec::new(),
+                    Value::Text(s) => vec![s],
+                };
+                if let Some(out) = out.as_deref_mut() {
+                    for item in &items {
+                        block(pieces, body, vars, Some(item), escape, Some(out));
+                    }
+                }
+                at = block(pieces, body, vars, item, escape, None);
+                if let Some(Piece::Else(_)) = pieces.get(at) {
+                    let branch = out.as_deref_mut().filter(|_| items.is_empty());
+                    at = block(pieces, at + 1, vars, item, escape, branch);
+                }
+            }
+        }
+        at += 1;
+    }
+    at
+}
+
+fn evaluate(expr: &str, vars: &Vars, item: Option<&str>) -> Value {
+    let args = arguments(expr);
+    let value = |arg: &str| argument(arg, vars, item);
+    let text = |arg: Option<&&str>| arg.map(|a| value(a).into_text()).unwrap_or_default();
+    let flag = |on: bool| Value::Text(if on { TRUE } else { "" }.to_string());
+    let Some((&function, rest)) = args.split_first() else {
+        return Value::Text(String::new());
+    };
+    let pick = |stop_at: bool| {
+        let mut last = Value::Text(String::new());
+        for arg in rest {
+            last = value(arg);
+            if last.is_truthy() == stop_at {
+                break;
+            }
+        }
+        last
+    };
+    match function {
+        "and" => pick(false),
+        "or" => pick(true),
+        "eq" => flag(text(rest.first()) == text(rest.get(1))),
+        "ne" => flag(text(rest.first()) != text(rest.get(1))),
+        "join" => {
+            let separator = text(rest.get(1));
+            match rest.first().map(|a| value(a)) {
+                Some(Value::List(items)) => Value::Text(items.join(&separator)),
+                other => other.unwrap_or_else(|| Value::Text(String::new())),
+            }
+        }
+        "re_replace" => Value::Text(pattern::replace_all(
+            &text(rest.first()),
+            &text(rest.get(1)),
+            &text(rest.get(2)),
+        )),
+        _ => value(function),
+    }
+}
+
+fn argument(arg: &str, vars: &Vars, item: Option<&str>) -> Value {
+    if let Some(inner) = arg.strip_prefix('(').and_then(|a| a.strip_suffix(')')) {
+        return evaluate(inner, vars, item);
+    }
+    if let Some(literal) = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"')) {
+        return Value::Text(literal.to_string());
+    }
+    match arg.strip_prefix('.') {
+        Some("") => Value::Text(item.unwrap_or_default().to_string()),
+        Some(name) => vars.get(name),
+        None => Value::Text(arg.to_string()),
+    }
+}
+
+fn arguments(expr: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let (mut depth, mut quoted, mut start) = (0u32, false, None);
+    for (i, c) in expr.char_indices() {
+        if c.is_whitespace() && !quoted && depth == 0 {
+            if let Some(from) = start.take() {
+                args.push(&expr[from..i]);
+            }
+            continue;
+        }
+        start.get_or_insert(i);
+        match c {
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => depth = depth.saturating_sub(1),
             _ => {}
         }
     }
-    if start < expr.len() {
-        parts.push(&expr[start..]);
+    if let Some(from) = start {
+        args.push(&expr[from..]);
     }
-    parts
-}
-
-fn unquote(s: &str) -> &str {
-    s.trim_matches('"')
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_simple_variable() {
-        let mut vars = HashMap::new();
-        vars.insert("Keywords".to_string(), "test query".to_string());
-        assert_eq!(render("q={{ .Keywords }}", &vars), "q=test query");
-    }
-
-    #[test]
-    fn test_nested_variable() {
-        let mut vars = HashMap::new();
-        vars.insert("Config.username".to_string(), "admin".to_string());
-        assert_eq!(render("user={{ .Config.username }}", &vars), "user=admin");
-    }
-
-    #[test]
-    fn test_missing_variable() {
-        let vars = HashMap::new();
-        assert_eq!(render("q={{ .Missing }}", &vars), "q=");
-    }
-
-    #[test]
-    fn test_no_template() {
-        let vars = HashMap::new();
-        assert_eq!(render("plain text", &vars), "plain text");
-    }
-
-    #[test]
-    fn test_re_replace() {
-        let mut vars = HashMap::new();
-        vars.insert("Keywords".to_string(), "hello world".to_string());
-        assert_eq!(
-            render(r#"{{ re_replace .Keywords "world" "rust" }}"#, &vars),
-            "hello rust"
-        );
-    }
+    args
 }

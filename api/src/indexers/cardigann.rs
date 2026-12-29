@@ -89,8 +89,7 @@ impl IndexerHandler for CardigannIndexer {
             categories: request.categories,
             search_type,
             external_ids,
-            limit: request.limit.map(|l| l as i32),
-            offset: None,
+            limit: request.limit.map(|l| l as usize),
             season: request.season,
             episode: request.episode,
         };
@@ -98,12 +97,25 @@ impl IndexerHandler for CardigannIndexer {
         let results = engine
             .search(&def, &config, search_req)
             .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            .map_err(indexer_error)?;
 
         Ok(results
             .into_iter()
             .map(|r| convert_result(r, source))
             .collect())
+    }
+
+    async fn prepare_download(
+        &self,
+        ctx: &IndexerContext<'_>,
+        source: &watch_repo::IndexerSourceRow,
+        download_url: &str,
+    ) -> Result<String, IndexerError> {
+        let (def, config) = self.load_definition_for_source(source)?;
+        cardigann::CardigannEngine::new(ctx.http_client.clone())
+            .resolve_download(&def, &config, download_url)
+            .await
+            .map_err(indexer_error)
     }
 
     async fn rss(
@@ -114,10 +126,7 @@ impl IndexerHandler for CardigannIndexer {
         let (def, config) = self.load_definition_for_source(source)?;
         let engine = cardigann::CardigannEngine::new(ctx.http_client.clone());
 
-        let results = engine
-            .rss(&def, &config)
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        let results = engine.rss(&def, &config).await.map_err(indexer_error)?;
 
         Ok(results
             .into_iter()
@@ -149,23 +158,38 @@ impl CardigannIndexer {
             .ok_or_else(|| {
                 IndexerError::new(
                     StatusCode::BAD_REQUEST,
-                    format!("definition '{}' not found", definition_name),
+                    format!(
+                        "Prowlarr no longer lists this site ('{definition_name}'), so it can't be searched"
+                    ),
                 )
             })?;
 
-        // Extract config from handler_config (everything except "definition")
-        let config: HashMap<String, String> = source
-            .handler_config
-            .as_object()
-            .map(|obj| {
-                obj.iter()
-                    .filter(|(k, _)| *k != "definition")
-                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-                    .collect()
-            })
-            .unwrap_or_default();
+        Ok((def, site_settings(&source.handler_config)))
+    }
+}
 
-        Ok((def, config))
+pub fn site_settings(handler_config: &serde_json::Value) -> HashMap<String, String> {
+    use serde_json::Value;
+    handler_config
+        .get("settings")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| {
+            let value = match value {
+                Value::String(s) => s.clone(),
+                Value::Bool(_) | Value::Number(_) => value.to_string(),
+                _ => return None,
+            };
+            Some((name.clone(), value))
+        })
+        .collect()
+}
+
+fn indexer_error(error: cardigann::EngineError) -> IndexerError {
+    match error {
+        cardigann::EngineError::RateLimited(retry_after) => IndexerError::rate_limited(retry_after),
+        error => IndexerError::new(StatusCode::BAD_GATEWAY, error.to_string()),
     }
 }
 
@@ -225,12 +249,18 @@ pub fn reload_definitions(cache: &DefinitionCache, base_dir: &Path, override_dir
 }
 
 fn convert_result(r: cardigann::CardigannResult, source: &watch_repo::IndexerSourceRow) -> Release {
-    let info_hash = r.info_hash.as_deref().and_then(crate::info_hash::valid);
-    let protocol = if r.magnet_url.is_some() || r.info_hash.is_some() {
-        "torrent"
-    } else {
-        "usenet"
-    };
+    let protocol = "torrent";
+    let info_hash = r
+        .info_hash
+        .as_deref()
+        .and_then(crate::info_hash::valid)
+        .or_else(|| crate::info_hash::from_magnet(r.magnet_url.as_deref()?));
+    // Some sites publish only the hash.
+    let magnet_url = r.magnet_url.or_else(|| {
+        let hash = info_hash.as_ref().filter(|_| r.download_url.is_none())?;
+        let bare = format!("magnet:?xt=urn:btih:{hash}");
+        Some(crate::debrid::magnet::for_add(&bare, Some(&r.title)))
+    });
 
     let external_ids: Vec<ExternalId> = r
         .external_ids
@@ -253,7 +283,7 @@ fn convert_result(r: cardigann::CardigannResult, source: &watch_repo::IndexerSou
     let raw_data = serde_json::json!({
         "protocol": protocol,
         "download_url": &r.download_url,
-        "magnet_url": &r.magnet_url,
+        "magnet_url": &magnet_url,
         "category_ids": &r.category_ids,
     });
 
@@ -262,7 +292,7 @@ fn convert_result(r: cardigann::CardigannResult, source: &watch_repo::IndexerSou
         title: r.title,
         file_name: None,
         download_url: r.download_url,
-        magnet_url: r.magnet_url,
+        magnet_url,
         info_url: r.info_url,
         size: r.size,
         publish_date: r.publish_date,

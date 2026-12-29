@@ -1,8 +1,11 @@
 //! YAML definition types matching Prowlarr/Jackett Cardigann format.
 
+use indexmap::IndexMap;
 use serde::{de, Deserialize, Deserializer};
 use std::collections::HashMap;
 use std::fmt;
+
+pub type IndexInputs = IndexMap<String, YamlString>;
 
 /// Top-level Cardigann YAML definition.
 #[derive(Debug, Clone, Deserialize)]
@@ -28,6 +31,9 @@ pub struct Definition {
     pub download: Option<DownloadDef>,
     pub followredirect: Option<bool>,
     pub testlinktorrent: Option<bool>,
+    /// Seconds the site wants between requests.
+    #[serde(rename = "requestDelay")]
+    pub request_delay: Option<f64>,
 }
 
 /// Capabilities section.
@@ -46,9 +52,10 @@ pub struct Caps {
 #[derive(Debug, Clone, Deserialize)]
 pub struct CategoryMapping {
     pub id: YamlString,
-    pub cat: String,
+    pub cat: Option<String>,
     pub desc: Option<String>,
-    pub default: Option<bool>,
+    #[serde(default)]
+    pub default: bool,
 }
 
 /// Login configuration.
@@ -59,8 +66,9 @@ pub struct Login {
     pub method: Option<String>,
     pub cookie: Option<String>,
     #[serde(default)]
-    pub inputs: HashMap<String, YamlString>,
-    pub error: Option<Vec<SelectorBlock>>,
+    pub inputs: IndexInputs,
+    #[serde(default)]
+    pub error: Vec<ErrorBlock>,
     pub test: Option<LoginTest>,
     pub form: Option<String>,
     pub captcha: Option<CaptchaDef>,
@@ -89,62 +97,78 @@ pub struct SearchDef {
     pub paths: Vec<SearchPathDef>,
     pub method: Option<String>,
     #[serde(default)]
-    pub inputs: HashMap<String, YamlString>,
+    pub inputs: IndexInputs,
     pub rows: RowsDef,
+    /// In file order: a field may use the ones above it.
     #[serde(default)]
-    pub fields: HashMap<String, FieldDef>,
-    pub headers: Option<HashMap<String, StringOrVec>>,
-    pub keywordsfilters: Option<Vec<FilterDef>>,
-    pub followredirect: Option<bool>,
-    pub allowrawsearch: Option<bool>,
+    pub fields: IndexMap<String, SelectorBlock>,
+    #[serde(default)]
+    pub headers: HashMap<String, StringOrVec>,
+    #[serde(default)]
+    pub keywordsfilters: Vec<FilterDef>,
+    #[serde(default)]
+    pub error: Vec<ErrorBlock>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct SearchPathDef {
+    #[serde(default)]
     pub path: String,
+    /// The site's own category ids; a leading `!` means every category but these.
     #[serde(default)]
     pub categories: Vec<YamlString>,
     pub method: Option<String>,
     #[serde(default)]
-    pub inputs: HashMap<String, YamlString>,
-    pub followredirect: Option<bool>,
+    pub inputs: IndexInputs,
     pub inheritinputs: Option<bool>,
+    #[serde(default)]
+    pub response: ResponseDef,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ResponseDef {
+    #[serde(rename = "type")]
+    pub response_type: Option<String>,
+    #[serde(rename = "noResultsMessage")]
+    pub no_results_message: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RowsDef {
     pub selector: String,
-    pub after: Option<i32>,
+    /// How many following rows belong to each matched one.
+    pub after: Option<usize>,
     #[serde(default)]
     pub filters: Vec<FilterDef>,
     pub attribute: Option<String>,
     pub count: Option<SelectorBlock>,
     pub dateheaders: Option<SelectorBlock>,
-    pub multiple: Option<bool>,
-    pub missingattribute: Option<String>,
-    pub remove: Option<String>,
+    #[serde(default)]
+    pub multiple: bool,
+    #[serde(default, rename = "missingAttributeEqualsNoResults")]
+    pub missing_attribute_equals_no_results: bool,
 }
 
-/// Field extraction definition.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-pub enum FieldDef {
-    Simple(String),
-    Complex(FieldDefComplex),
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct FieldDefComplex {
+/// What to read out of a page, a row or a JSON object.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SelectorBlock {
     pub selector: Option<String>,
     pub text: Option<YamlString>,
     pub attribute: Option<String>,
     #[serde(default)]
     pub filters: Vec<FilterDef>,
-    pub optional: Option<bool>,
-    #[serde(rename = "case")]
-    pub case: Option<HashMap<YamlString, YamlString>>,
+    #[serde(default)]
+    pub optional: bool,
+    pub case: Option<IndexMap<YamlString, YamlString>>,
     pub remove: Option<String>,
     pub default: Option<YamlString>,
+}
+
+/// A page element that means the site refused.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ErrorBlock {
+    pub selector: Option<String>,
+    pub message: Option<SelectorBlock>,
 }
 
 /// Filter definition (used in field extraction pipeline).
@@ -275,16 +299,6 @@ impl<'de> Deserialize<'de> for YamlString {
     }
 }
 
-/// Selector block for error/test/etc.
-#[derive(Debug, Clone, Deserialize)]
-pub struct SelectorBlock {
-    pub selector: Option<String>,
-    pub text: Option<YamlString>,
-    pub attribute: Option<String>,
-    #[serde(default)]
-    pub filters: Vec<FilterDef>,
-}
-
 /// Settings definition for user-configurable fields.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SettingDef {
@@ -321,15 +335,13 @@ impl SettingDef {
     }
 }
 
-/// Download configuration (for download link rewriting).
+/// How to get from a result's link to its torrent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct DownloadDef {
-    pub selector: Option<String>,
-    pub attribute: Option<String>,
     #[serde(default)]
-    pub filters: Vec<FilterDef>,
-    pub method: Option<String>,
+    pub selectors: Vec<SelectorBlock>,
     pub before: Option<DownloadBeforeDef>,
+    pub infohash: Option<InfoHashDef>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -337,5 +349,11 @@ pub struct DownloadBeforeDef {
     pub path: Option<String>,
     pub method: Option<String>,
     #[serde(default)]
-    pub inputs: HashMap<String, YamlString>,
+    pub inputs: IndexInputs,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InfoHashDef {
+    pub hash: SelectorBlock,
+    pub title: Option<SelectorBlock>,
 }

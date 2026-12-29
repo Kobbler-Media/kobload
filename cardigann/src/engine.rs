@@ -1,19 +1,17 @@
-//! Core engine: executes search/RSS queries against a loaded definition.
+//! Runs searches and finds downloads as a loaded definition describes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use scraper::{Html, Selector};
-use tracing::warn;
+use dom_query::Document;
 
-use crate::definition::{Definition, FieldDef, SearchPathDef, StringOrVec};
+use crate::definition::{Definition, IndexInputs, SearchPathDef, SelectorBlock, SettingDef};
 use crate::filters::apply_filters;
-use crate::login;
-use crate::pattern::compiled;
-use crate::selector::extract_field_html;
-use crate::template;
+use crate::html::{self, Matchers};
+use crate::http::{address, inputs, wait_between_requests, Page, Request, Session};
+use crate::template::Vars;
+use crate::{categories, extract, login};
 
-/// Search type for ID-based searches.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchType {
     Search,
     TvSearch,
@@ -22,18 +20,38 @@ pub enum SearchType {
     MusicSearch,
 }
 
+impl SearchType {
+    fn mode(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::TvSearch => "tv-search",
+            Self::MovieSearch => "movie-search",
+            Self::BookSearch => "book-search",
+            Self::MusicSearch => "music-search",
+        }
+    }
+
+    fn query_type(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::TvSearch => "tvsearch",
+            Self::MovieSearch => "movie",
+            Self::BookSearch => "book",
+            Self::MusicSearch => "music",
+        }
+    }
+}
+
 /// Search request passed to the engine.
 #[derive(Debug, Clone)]
 pub struct SearchRequest {
     pub query: String,
+    /// Newznab category ids.
     pub categories: Vec<i32>,
     pub search_type: SearchType,
     pub external_ids: HashMap<String, String>,
-    pub limit: Option<i32>,
-    pub offset: Option<i32>,
-    /// Season identifier for TV searches (populates `{{.Query.Season}}`).
+    pub limit: Option<usize>,
     pub season: Option<String>,
-    /// Episode identifier for TV searches (populates `{{.Query.Ep}}`).
     pub episode: Option<String>,
 }
 
@@ -46,6 +64,7 @@ pub struct CardigannResult {
     pub size: i64,
     pub seeders: Option<i32>,
     pub leechers: Option<i32>,
+    /// RFC 3339, or empty when the site gives none.
     pub publish_date: String,
     pub info_hash: Option<String>,
     pub category_ids: Vec<i32>,
@@ -56,6 +75,8 @@ pub struct CardigannResult {
     pub external_ids: HashMap<String, String>,
     pub extra: HashMap<String, String>,
 }
+
+const OTHER_ADDRESSES: usize = 2;
 
 /// The Cardigann engine — holds an HTTP client for making requests.
 pub struct CardigannEngine {
@@ -68,6 +89,12 @@ pub enum EngineError {
     Login(#[from] login::LoginError),
     #[error("network error: {0}")]
     Network(String),
+    #[error("{0} is behind a Cloudflare browser check, which kobload can't pass")]
+    Blocked(String),
+    #[error("the site is rate limiting us")]
+    RateLimited(Option<u64>),
+    #[error("the site answered: {0}")]
+    Refused(String),
     #[error("parse error: {0}")]
     Parse(String),
     #[error("definition error: {0}")]
@@ -79,101 +106,63 @@ impl CardigannEngine {
         Self { client }
     }
 
-    /// Execute a search query against a definition.
+    /// A public site hiding behind a browser check may still answer at another of its addresses.
+    /// One that was signed in to, or whose address was chosen, is only ever asked there.
     pub async fn search(
         &self,
         def: &Definition,
         config: &HashMap<String, String>,
         req: SearchRequest,
     ) -> Result<Vec<CardigannResult>, EngineError> {
-        // Login if needed
-        login::perform_login(&self.client, def, config).await?;
-
-        let base_url = get_base_url(def, config);
-        let vars = build_vars(def, config, &req);
-
-        // Determine search paths
-        let paths = if def.search.paths.is_empty() {
-            vec![SearchPathDef {
-                path: def.search.path.clone().unwrap_or_default(),
-                categories: Vec::new(),
-                method: def.search.method.clone(),
-                inputs: HashMap::new(),
-                followredirect: None,
-                inheritinputs: None,
-            }]
-        } else {
-            def.search.paths.clone()
-        };
-
-        // Fetch all response bodies (async part)
-        let mut bodies = Vec::new();
-        for path_def in &paths {
-            if !path_def.categories.is_empty() && !req.categories.is_empty() {
-                let has_match = req.categories.iter().any(|c| {
-                    path_def
-                        .categories
-                        .iter()
-                        .any(|pc| pc.as_str() == c.to_string())
-                });
-                if !has_match {
-                    continue;
-                }
-            }
-
-            let path = template::render(&path_def.path, &vars);
-            let url = format!("{}/{}", base_url, path.trim_start_matches('/'));
-
-            let mut inputs: HashMap<String, String> = def
-                .search
-                .inputs
-                .iter()
-                .map(|(k, v)| (k.clone(), v.0.clone()))
-                .collect();
-            for (k, v) in &path_def.inputs {
-                inputs.insert(k.clone(), v.0.clone());
-            }
-            let rendered_inputs: HashMap<String, String> = inputs
-                .iter()
-                .map(|(k, v)| (k.clone(), template::render(v, &vars)))
-                .collect();
-
-            let method = path_def
-                .method
-                .as_deref()
-                .or(def.search.method.as_deref())
-                .unwrap_or("get");
-
-            let body = execute_request(
-                &self.client,
-                &url,
-                method,
-                &rendered_inputs,
-                &def.search.headers,
-            )
-            .await?;
-            bodies.push(body);
+        let first = self.search_at(def, config, &req).await;
+        let movable = def.site_type.as_deref() == Some("public")
+            && def.login.is_none()
+            && !config.contains_key("url")
+            && !config.contains_key("sitelink");
+        if !movable || !matches!(first, Err(EngineError::Blocked(_))) {
+            return first;
         }
-
-        // Parse all responses (sync — avoids scraper types crossing await boundaries)
-        let def = def.clone();
-        let limit = req.limit;
-        tokio::task::spawn_blocking(move || {
-            let mut all_results = Vec::new();
-            for body in &bodies {
-                let results = parse_response(&def, &base_url, body)?;
-                all_results.extend(results);
-                if let Some(limit) = limit {
-                    if all_results.len() >= limit as usize {
-                        all_results.truncate(limit as usize);
-                        break;
-                    }
-                }
+        for link in def.links.iter().skip(1).take(OTHER_ADDRESSES) {
+            let mut config = config.clone();
+            config.insert("url".to_string(), link.clone());
+            let found = self.search_at(def, &config, &req).await;
+            if found.is_ok() {
+                return found;
             }
-            Ok(all_results)
-        })
-        .await
-        .map_err(|e| EngineError::Parse(format!("spawn_blocking: {e}")))?
+        }
+        first
+    }
+
+    async fn search_at(
+        &self,
+        def: &Definition,
+        config: &HashMap<String, String>,
+        req: &SearchRequest,
+    ) -> Result<Vec<CardigannResult>, EngineError> {
+        let mut vars = site_vars(def, config);
+        let cookie = login::perform_login(&self.client, def, &vars).await?;
+        let session = Session::new(&self.client, def, &vars, cookie);
+        let site_categories = categories::to_site(def, &req.categories);
+        add_query(&mut vars, def, req, &site_categories);
+
+        let mut results: Vec<CardigannResult> = Vec::new();
+        let mut seen = HashSet::new();
+        for (sent, (path, request)) in requests(def, &vars, &site_categories)?.iter().enumerate() {
+            if sent > 0 {
+                wait_between_requests(def).await;
+            }
+            let page = session.send(request).await?;
+            let found = parse(def, path, page, &vars).await?;
+            results.extend(found.into_iter().filter(|r| seen.insert(r.guid.clone())));
+            if req.limit.is_some_and(|limit| results.len() >= limit) {
+                break;
+            }
+        }
+        if def.search.rows.filters.iter().any(|f| f.name == "andmatch") {
+            results.retain(|r| holds_every_word(&r.title, &vars.text("Keywords")));
+        }
+        results.truncate(req.limit.unwrap_or(usize::MAX));
+        Ok(results)
     }
 
     /// Fetch RSS results (search with empty query).
@@ -191,12 +180,57 @@ impl CardigannEngine {
                 search_type: SearchType::Search,
                 external_ids: HashMap::new(),
                 limit: None,
-                offset: None,
                 season: None,
                 episode: None,
             },
         )
         .await
+    }
+
+    /// Many sites link a result to its page, and only that page to the torrent.
+    pub async fn resolve_download(
+        &self,
+        def: &Definition,
+        config: &HashMap<String, String>,
+        link: &str,
+    ) -> Result<String, EngineError> {
+        let Some(download) = &def.download else {
+            return Ok(link.to_string());
+        };
+        if link.starts_with("magnet:") {
+            return Ok(link.to_string());
+        }
+        let url = reqwest::Url::parse(link)
+            .map_err(|e| EngineError::Definition(format!("bad download link: {e}")))?;
+        let mut vars = site_vars(def, config);
+        add_download_link(&mut vars, &url);
+        let cookie = login::perform_login(&self.client, def, &vars).await?;
+        let session = Session::new(&self.client, def, &vars, cookie);
+
+        if let Some(before) = &download.before {
+            let request = Request {
+                url: address(
+                    &vars.text("Config.sitelink"),
+                    before.path.as_deref().unwrap_or_default(),
+                    &vars,
+                )?,
+                post: is_post(before.method.as_deref()),
+                inputs: inputs(&before.inputs, &vars),
+            };
+            session.send(&request).await?;
+        }
+        if download.selectors.is_empty() && download.infohash.is_none() {
+            return Ok(link.to_string());
+        }
+        let page = session
+            .send(&Request {
+                url,
+                post: false,
+                inputs: Vec::new(),
+            })
+            .await?;
+        find_download(download, &page, &vars)
+            .ok_or_else(|| EngineError::Parse("no download link on the release's page".to_string()))
     }
 
     /// Test login for a definition.
@@ -205,438 +239,225 @@ impl CardigannEngine {
         def: &Definition,
         config: &HashMap<String, String>,
     ) -> Result<(), EngineError> {
-        login::perform_login(&self.client, def, config).await?;
-        login::test_login(&self.client, def, config).await?;
-        Ok(())
+        let vars = site_vars(def, config);
+        let cookie = login::perform_login(&self.client, def, &vars).await?;
+        let session = Session::new(&self.client, def, &vars, cookie);
+        login::test_login(&session, def, &vars).await
     }
 }
 
-fn get_base_url(def: &Definition, config: &HashMap<String, String>) -> String {
-    config
-        .get("url")
-        .or_else(|| config.get("sitelink"))
-        .cloned()
-        .or_else(|| def.links.first().cloned())
-        .unwrap_or_default()
-        .trim_end_matches('/')
-        .to_string()
+fn is_post(method: Option<&str>) -> bool {
+    method.is_some_and(|m| m.eq_ignore_ascii_case("post"))
 }
 
-fn build_vars(
-    _def: &Definition,
-    config: &HashMap<String, String>,
-    req: &SearchRequest,
-) -> HashMap<String, String> {
-    let mut vars = HashMap::new();
-
-    for (k, v) in config {
-        vars.insert(format!("Config.{}", k), v.clone());
+fn find_download(
+    download: &crate::definition::DownloadDef,
+    page: &Page,
+    vars: &Vars,
+) -> Option<String> {
+    let document = Document::from(page.body.as_str());
+    let mut matchers = Matchers::default();
+    let mut read = |block: &SelectorBlock| {
+        extract::value(block, vars, |b| {
+            html::read(document.root(), b, vars, &mut matchers)
+        })
+        .filter(|found| !found.trim().is_empty())
+    };
+    if let Some(infohash) = &download.infohash {
+        if let Some(hash) = read(&infohash.hash) {
+            let title = infohash.title.as_ref().and_then(&mut read);
+            let name: String =
+                url::form_urlencoded::byte_serialize(title.unwrap_or_default().trim().as_bytes())
+                    .collect();
+            return Some(format!("magnet:?xt=urn:btih:{}&dn={name}", hash.trim()));
+        }
     }
-
-    vars.insert("Keywords".to_string(), req.query.clone());
-    vars.insert("Query.Keywords".to_string(), req.query.clone());
-    vars.insert("Query.Q".to_string(), req.query.clone());
-
-    for (k, v) in &req.external_ids {
-        vars.insert(format!("Query.{}", k), v.clone());
-    }
-
-    if let Some(ref s) = req.season {
-        vars.insert("Query.Season".to_string(), s.clone());
-    }
-    if let Some(ref e) = req.episode {
-        vars.insert("Query.Ep".to_string(), e.clone());
-    }
-
-    let cat_str = req
-        .categories
+    download
+        .selectors
         .iter()
-        .map(|c| c.to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    vars.insert("Query.Categories".to_string(), cat_str);
+        .find_map(read)
+        .map(|link| extract::absolute(&page.url, link.trim()))
+}
 
-    vars.insert(
-        "Today.Year".to_string(),
-        chrono::Utc::now().format("%Y").to_string(),
-    );
-
+/// Everything a template can ask of the site itself: its address, and each setting as chosen or
+/// by default.
+fn site_vars(def: &Definition, config: &HashMap<String, String>) -> Vars {
+    let mut vars = Vars::default();
+    for setting in &def.settings {
+        if setting.setting_type.starts_with("info") {
+            continue;
+        }
+        let chosen = config
+            .get(&setting.name)
+            .filter(|value| !value.is_empty())
+            .cloned()
+            .or_else(|| setting.default.as_ref().map(|default| default.0.clone()))
+            .unwrap_or_default();
+        set_setting(&mut vars, setting, chosen);
+    }
+    for (name, value) in config {
+        if !def.settings.iter().any(|setting| setting.name == *name) {
+            vars.set(format!("Config.{name}"), value.clone());
+        }
+    }
+    vars.set("Config.sitelink", site_link(def, config));
+    vars.set("Today.Year", chrono::Utc::now().format("%Y").to_string());
     vars
 }
 
-async fn execute_request(
-    client: &reqwest::Client,
-    url: &str,
-    method: &str,
-    inputs: &HashMap<String, String>,
-    headers: &Option<HashMap<String, StringOrVec>>,
-) -> Result<String, EngineError> {
-    let mut builder = if method == "post" {
-        client.post(url).form(inputs)
+fn set_setting(vars: &mut Vars, setting: &SettingDef, chosen: String) {
+    let name = format!("Config.{}", setting.name);
+    if setting.setting_type == "checkbox" {
+        vars.set_flag(name, chosen.eq_ignore_ascii_case("true"));
     } else {
-        client.get(url).query(inputs)
-    };
-
-    if let Some(hdrs) = headers {
-        for (k, v) in hdrs {
-            builder = builder.header(k.as_str(), v.as_str());
-        }
-    }
-
-    let resp = builder
-        .send()
-        .await
-        .map_err(|e| EngineError::Network(e.to_string()))?;
-
-    if !resp.status().is_success() {
-        return Err(EngineError::Network(format!(
-            "HTTP {}",
-            resp.status().as_u16()
-        )));
-    }
-
-    resp.text()
-        .await
-        .map_err(|e| EngineError::Network(e.to_string()))
-}
-
-fn parse_response(
-    def: &Definition,
-    base_url: &str,
-    body: &str,
-) -> Result<Vec<CardigannResult>, EngineError> {
-    let trimmed = body.trim();
-    if trimmed.starts_with('[') || trimmed.starts_with('{') {
-        parse_json_response(def, body)
-    } else {
-        parse_html_response(def, base_url, body)
+        vars.set(name, chosen);
     }
 }
 
-fn parse_html_response(
-    def: &Definition,
-    base_url: &str,
-    body: &str,
-) -> Result<Vec<CardigannResult>, EngineError> {
-    let document = Html::parse_document(body);
-    let row_selector = Selector::parse(&def.search.rows.selector)
-        .map_err(|_| EngineError::Parse("invalid row selector".to_string()))?;
-
-    let rows: Vec<_> = document.select(&row_selector).collect();
-    let skip = def.search.rows.after.unwrap_or(0) as usize;
-
-    let mut results = Vec::new();
-
-    for row in rows.iter().skip(skip) {
-        if let Some(result) = extract_result_from_row(row, &def.search.fields, base_url) {
-            results.push(result);
-        }
-    }
-
-    Ok(results)
-}
-
-fn extract_result_from_row(
-    row: &scraper::ElementRef<'_>,
-    fields: &HashMap<String, FieldDef>,
-    base_url: &str,
-) -> Option<CardigannResult> {
-    let title = extract_field_html(row, fields.get("title")?, base_url)?;
-    if title.is_empty() {
-        return None;
-    }
-
-    let download_url = fields
-        .get("download")
-        .and_then(|f| extract_field_html(row, f, base_url));
-    let magnet_url = fields
-        .get("magnet")
-        .or(fields.get("magneturl"))
-        .and_then(|f| extract_field_html(row, f, base_url));
-    let info_url = fields
-        .get("details")
-        .or(fields.get("comments"))
-        .and_then(|f| extract_field_html(row, f, base_url));
-
-    let size = fields
-        .get("size")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .and_then(|s| parse_size(&s))
-        .unwrap_or(0);
-
-    let seeders = fields
-        .get("seeders")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .and_then(|s| parse_int(&s));
-    let leechers = fields
-        .get("leechers")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .and_then(|s| parse_int(&s));
-    let grabs = fields
-        .get("grabs")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .and_then(|s| parse_int(&s));
-    let files = fields
-        .get("files")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .and_then(|s| parse_int(&s));
-
-    let publish_date = fields
-        .get("date")
-        .and_then(|f| extract_field_html(row, f, base_url))
+/// Addresses the site has moved away from give way to its current one.
+fn site_link(def: &Definition, config: &HashMap<String, String>) -> String {
+    let bare = |link: &str| link.trim_end_matches('/').to_string();
+    let chosen = config
+        .get("url")
+        .or_else(|| config.get("sitelink"))
+        .map(|link| bare(link))
+        .filter(|link| !link.is_empty())
+        .filter(|link| !def.legacylinks.iter().any(|old| bare(old) == *link));
+    let link = chosen
+        .or_else(|| def.links.first().map(|link| bare(link)))
         .unwrap_or_default();
+    format!("{link}/")
+}
 
-    let info_hash = fields
-        .get("infohash")
-        .and_then(|f| extract_field_html(row, f, base_url));
-
-    let category_str = fields
-        .get("category")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .unwrap_or_default();
-    let category_ids: Vec<i32> = category_str
-        .split(',')
-        .filter_map(|s| s.trim().parse().ok())
-        .collect();
-
-    let guid = fields
-        .get("guid")
-        .and_then(|f| extract_field_html(row, f, base_url))
-        .or_else(|| download_url.clone())
-        .or_else(|| magnet_url.clone())
-        .unwrap_or_else(|| title.clone());
-
-    let mut extra = HashMap::new();
-    for key in [
-        "downloadvolumefactor",
-        "uploadvolumefactor",
-        "minimumratio",
-        "minimumseedtime",
+fn add_query(vars: &mut Vars, def: &Definition, req: &SearchRequest, site_categories: &[String]) {
+    vars.set("Query.Q", &req.query);
+    vars.set("Query.Keywords", &req.query);
+    vars.set("Query.Type", req.search_type.query_type());
+    vars.set("Query.Season", req.season.clone().unwrap_or_default());
+    vars.set("Query.Ep", req.episode.clone().unwrap_or_default());
+    vars.set_list("Categories", site_categories.to_vec());
+    let supported = def.caps.modes.get(req.search_type.mode());
+    for (key, name) in [
+        ("imdbid", "Query.IMDBID"),
+        ("tmdbid", "Query.TMDBID"),
+        ("tvdbid", "Query.TVDBID"),
+        ("tvmazeid", "Query.TVMazeID"),
     ] {
-        if let Some(value) = fields
-            .get(key)
-            .and_then(|f| extract_field_html(row, f, base_url))
-        {
-            extra.insert(key.to_string(), value);
+        let asked = supported.is_some_and(|params| params.iter().any(|p| p == key));
+        let Some(id) = req.external_ids.get(key).filter(|_| asked) else {
+            continue;
+        };
+        if key == "imdbid" {
+            let short = id.trim_start_matches("tt");
+            vars.set("Query.IMDBID", format!("tt{short}"));
+            vars.set("Query.IMDBIDShort", short);
+        } else {
+            vars.set(name, id);
         }
     }
-
-    let mut external_ids = HashMap::new();
-    for key in ["imdbid", "tmdbid", "tvdbid", "tvmazeid", "isbn"] {
-        if let Some(value) = fields
-            .get(key)
-            .and_then(|f| extract_field_html(row, f, base_url))
-        {
-            if !value.is_empty() {
-                external_ids.insert(key.to_string(), value);
-            }
-        }
-    }
-
-    Some(CardigannResult {
-        title,
-        download_url,
-        magnet_url,
-        size,
-        seeders,
-        leechers,
-        publish_date,
-        info_hash,
-        category_ids,
-        info_url,
-        guid,
-        files,
-        grabs,
-        external_ids,
-        extra,
-    })
+    let keywords = apply_filters(&req.query, &def.search.keywordsfilters, vars);
+    vars.set("Keywords", keywords);
 }
 
-fn parse_json_response(def: &Definition, body: &str) -> Result<Vec<CardigannResult>, EngineError> {
-    let json: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| EngineError::Parse(e.to_string()))?;
+fn add_download_link(vars: &mut Vars, url: &reqwest::Url) {
+    let path_and_query = &url[url::Position::BeforePath..url::Position::AfterQuery];
+    vars.set("DownloadUri.AbsoluteUri", url.as_str());
+    vars.set("DownloadUri.AbsolutePath", url.path());
+    vars.set("DownloadUri.PathAndQuery", path_and_query);
+    for (name, value) in url.query_pairs() {
+        vars.set(format!("DownloadUri.Query.{name}"), value);
+    }
+}
 
-    let items = match &json {
-        serde_json::Value::Array(arr) => arr.clone(),
-        serde_json::Value::Object(_) => {
-            let key = def
-                .search
-                .rows
-                .selector
-                .trim_start_matches('$')
-                .trim_start_matches('.');
-            match json.get(key) {
-                Some(serde_json::Value::Array(arr)) => arr.clone(),
-                _ => {
-                    warn!(selector = %def.search.rows.selector, "JSON row selector didn't match array");
-                    return Ok(Vec::new());
-                }
-            }
-        }
-        _ => return Ok(Vec::new()),
+fn requests(
+    def: &Definition,
+    vars: &Vars,
+    site_categories: &[String],
+) -> Result<Vec<(SearchPathDef, Request)>, EngineError> {
+    let site = vars.text("Config.sitelink");
+    let search = &def.search;
+    let only = [SearchPathDef {
+        path: search.path.clone().unwrap_or_default(),
+        ..Default::default()
+    }];
+    let paths = if search.paths.is_empty() {
+        &only[..]
+    } else {
+        &search.paths[..]
     };
-
-    let mut results = Vec::new();
-    for item in &items {
-        if let Some(result) = extract_result_from_json(item, &def.search.fields) {
-            results.push(result);
+    let mut requests: Vec<(SearchPathDef, Request)> = Vec::new();
+    for path in paths.iter().filter(|p| serves(p, site_categories)) {
+        let mut merged = IndexInputs::default();
+        if path.inheritinputs != Some(false) {
+            merged.extend(search.inputs.clone());
+        }
+        merged.extend(path.inputs.clone());
+        let request = Request {
+            url: address(&site, &path.path, vars)?,
+            post: is_post(path.method.as_deref().or(search.method.as_deref())),
+            inputs: inputs(&merged, vars),
+        };
+        // Pages that differ only for some searches come out the same for the rest.
+        if !requests.iter().any(|(_, other)| *other == request) {
+            requests.push((path.clone(), request));
         }
     }
-
-    Ok(results)
+    Ok(requests)
 }
 
-fn extract_result_from_json(
-    item: &serde_json::Value,
-    fields: &HashMap<String, FieldDef>,
-) -> Option<CardigannResult> {
-    let title = extract_json_field(item, fields.get("title")?)?;
-    if title.is_empty() {
-        return None;
+fn serves(path: &SearchPathDef, site_categories: &[String]) -> bool {
+    if path.categories.is_empty() || site_categories.is_empty() {
+        return true;
     }
-
-    let download_url = fields
-        .get("download")
-        .and_then(|f| extract_json_field(item, f));
-    let magnet_url = fields
-        .get("magnet")
-        .or(fields.get("magneturl"))
-        .and_then(|f| extract_json_field(item, f));
-    let info_url = fields
-        .get("details")
-        .and_then(|f| extract_json_field(item, f));
-
-    let size = fields
-        .get("size")
-        .and_then(|f| extract_json_field(item, f))
-        .and_then(|s| parse_size(&s))
-        .unwrap_or(0);
-
-    let seeders = fields
-        .get("seeders")
-        .and_then(|f| extract_json_field(item, f))
-        .and_then(|s| parse_int(&s));
-    let leechers = fields
-        .get("leechers")
-        .and_then(|f| extract_json_field(item, f))
-        .and_then(|s| parse_int(&s));
-    let grabs = fields
-        .get("grabs")
-        .and_then(|f| extract_json_field(item, f))
-        .and_then(|s| parse_int(&s));
-    let files = fields
-        .get("files")
-        .and_then(|f| extract_json_field(item, f))
-        .and_then(|s| parse_int(&s));
-
-    let publish_date = fields
-        .get("date")
-        .and_then(|f| extract_json_field(item, f))
-        .unwrap_or_default();
-
-    let info_hash = fields
-        .get("infohash")
-        .and_then(|f| extract_json_field(item, f));
-
-    let guid = fields
-        .get("guid")
-        .and_then(|f| extract_json_field(item, f))
-        .or_else(|| download_url.clone())
-        .or_else(|| magnet_url.clone())
-        .unwrap_or_else(|| title.clone());
-
-    Some(CardigannResult {
-        title,
-        download_url,
-        magnet_url,
-        size,
-        seeders,
-        leechers,
-        publish_date,
-        info_hash,
-        category_ids: Vec::new(),
-        info_url,
-        guid,
-        files,
-        grabs,
-        external_ids: HashMap::new(),
-        extra: HashMap::new(),
-    })
+    let listed = path
+        .categories
+        .iter()
+        .any(|c| site_categories.iter().any(|wanted| wanted == c.as_str()));
+    let all_but = path.categories[0].as_str() == "!";
+    listed != all_but
 }
 
-fn extract_json_field(item: &serde_json::Value, field: &FieldDef) -> Option<String> {
-    match field {
-        FieldDef::Simple(key) => {
-            let val = item.get(key)?;
-            Some(json_to_string(val))
+async fn parse(
+    def: &Definition,
+    path: &SearchPathDef,
+    page: Page,
+    vars: &Vars,
+) -> Result<Vec<CardigannResult>, EngineError> {
+    let nothing_found = path.response.no_results_message.as_deref();
+    if nothing_found.is_some_and(|message| {
+        page.body.trim().is_empty() || (!message.is_empty() && page.body.contains(message))
+    }) {
+        return Ok(Vec::new());
+    }
+    let is_json = match path.response.response_type.as_deref() {
+        Some("json") => true,
+        Some("xml") => {
+            return Err(EngineError::Definition(
+                "this site answers in XML, which kobload can't read".to_string(),
+            ))
         }
-        FieldDef::Complex(complex) => {
-            if let Some(text) = &complex.text {
-                return Some(apply_filters(text.as_str(), &complex.filters));
-            }
-            let key = complex.selector.as_deref()?;
-            let val = item.get(key)?;
-            let s = json_to_string(val);
-            Some(apply_filters(&s, &complex.filters))
-        }
-    }
-}
-
-fn json_to_string(val: &serde_json::Value) -> String {
-    match val {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Number(n) => n.to_string(),
-        serde_json::Value::Bool(b) => b.to_string(),
-        serde_json::Value::Null => String::new(),
-        _ => val.to_string(),
-    }
-}
-
-/// Parse a size string like "1.5 GB", "750 MB", "1024" (bytes).
-fn parse_size(s: &str) -> Option<i64> {
-    let s = s.trim().replace(',', "");
-    if let Ok(bytes) = s.parse::<i64>() {
-        return Some(bytes);
-    }
-
-    let re = compiled(r"(?i)([\d.]+)\s*(bytes?|kb|mb|gb|tb|kib|mib|gib|tib)")?;
-    let caps = re.captures(&s)?;
-    let num: f64 = caps[1].parse().ok()?;
-    let multiplier = match caps[2].to_lowercase().as_str() {
-        "byte" | "bytes" => 1.0,
-        "kb" => 1_000.0,
-        "mb" => 1_000_000.0,
-        "gb" => 1_000_000_000.0,
-        "tb" => 1_000_000_000_000.0,
-        "kib" => 1_024.0,
-        "mib" => 1_048_576.0,
-        "gib" => 1_073_741_824.0,
-        "tib" => 1_099_511_627_776.0,
-        _ => 1.0,
+        _ => page.body.trim_start().starts_with(['[', '{']),
     };
-    Some((num * multiplier) as i64)
+    let (def, vars) = (def.clone(), vars.clone());
+    // Parsed pages can't be held across an await, and big ones would hold up the runtime.
+    tokio::task::spawn_blocking(move || {
+        if is_json {
+            extract::json_results(&def, &page, &vars)
+        } else {
+            extract::html_results(&def, &page, &vars)
+        }
+    })
+    .await
+    .map_err(|e| EngineError::Parse(format!("spawn_blocking: {e}")))?
 }
 
-fn parse_int(s: &str) -> Option<i32> {
-    s.trim().replace(',', "").parse().ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_size() {
-        assert_eq!(parse_size("1.5 GB"), Some(1_500_000_000));
-        assert_eq!(parse_size("750 MB"), Some(750_000_000));
-        assert_eq!(parse_size("1024"), Some(1024));
-        assert_eq!(parse_size("1.2 GiB"), Some(1_288_490_188));
-    }
-
-    #[test]
-    fn test_parse_int() {
-        assert_eq!(parse_int("1,234"), Some(1234));
-        assert_eq!(parse_int("42"), Some(42));
-        assert_eq!(parse_int("abc"), None);
-    }
+fn holds_every_word(title: &str, keywords: &str) -> bool {
+    let words = |text: &str| -> HashSet<String> {
+        text.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    words(keywords).is_subset(&words(title))
 }

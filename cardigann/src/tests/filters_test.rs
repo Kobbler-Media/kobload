@@ -1,32 +1,67 @@
-use crate::definition::{FilterArgs, FilterDef, YamlString};
+use crate::definition::FilterDef;
 use crate::filters::apply_filters;
+use crate::template::Vars;
 
-#[test]
-fn test_filter_chain() {
-    let filters = vec![
-        FilterDef {
-            name: "trim".to_string(),
-            args: FilterArgs::None,
-        },
-        FilterDef {
-            name: "prepend".to_string(),
-            args: FilterArgs::Single(YamlString("https://example.com".to_string())),
-        },
-    ];
-    assert_eq!(
-        apply_filters("  /path  ", &filters),
-        "https://example.com/path"
-    );
+fn filtered(value: &str, filters: &str) -> String {
+    let filters: Vec<FilterDef> = yaml_serde::from_str(filters).unwrap();
+    let mut vars = Vars::default();
+    vars.set("Config.lang", "FRENCH");
+    apply_filters(value, &filters, &vars)
 }
 
 #[test]
-fn test_replace_filter() {
-    let filters = vec![FilterDef {
-        name: "replace".to_string(),
-        args: FilterArgs::List(vec![
-            YamlString(" ".to_string()),
-            YamlString("+".to_string()),
-        ]),
-    }];
-    assert_eq!(apply_filters("hello world", &filters), "hello+world");
+fn filters_apply_in_order() {
+    for (value, filters, expected) in [
+        (
+            "  /path  ",
+            "[{name: trim}, {name: prepend, args: 'https://x.test'}]",
+            "https://x.test/path",
+        ),
+        ("/tv/", "[{name: trim, args: /}]", "tv"),
+        (
+            "hello world",
+            "[{name: replace, args: [' ', '+']}]",
+            "hello+world",
+        ),
+        ("a|b|c", "[{name: split, args: ['|', 1]}]", "b"),
+        ("a|b|c", "[{name: split, args: ['|', -1]}]", "c"),
+        ("a|b", "[{name: split, args: ['|', -5]}]", ""),
+        (
+            "Size: 1.5 GB",
+            "[{name: regexp, args: 'Size:\\s*(.+)'}]",
+            "1.5 GB",
+        ),
+        ("no match", "[{name: regexp, args: 'Size:\\s*(.+)'}]", ""),
+        (
+            "Show MULTI",
+            r#"[{name: re_replace, args: ['(?i)\b(MULTI(?!.*FRENCH))\b', "{{ .Config.lang }}"]}]"#,
+            "Show FRENCH",
+        ),
+        (
+            "https://x.test/dl?id=1&u=magnet%3A%3Fxt%3D2",
+            "[{name: querystring, args: u}]",
+            "magnet:?xt=2",
+        ),
+        ("/dl?id=123", "[{name: querystring, args: id}]", "123"),
+        ("a%20b%26c+d", "[{name: urldecode}]", "a b&c d"),
+        ("a &amp; b &lt; c", "[{name: htmldecode}]", "a & b < c"),
+        ("Pokémon", "[{name: diacritics, args: replace}]", "Pokemon"),
+        (
+            "Action, Nonsense / Drama",
+            "[{name: validate, args: 'Action, Drama'}]",
+            "action, drama",
+        ),
+        (
+            "2024-03-01 10:20 +00:00",
+            "[{name: dateparse, args: 'yyyy-MM-dd HH:mm zzz'}]",
+            "2024-03-01T10:20:00+00:00",
+        ),
+        (
+            "not a date",
+            "[{name: dateparse, args: 'yyyy-MM-dd'}]",
+            "not a date",
+        ),
+    ] {
+        assert_eq!(filtered(value, filters), expected, "{value} {filters}");
+    }
 }

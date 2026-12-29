@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use serde::Serialize;
@@ -7,11 +6,13 @@ use uuid::Uuid;
 
 use super::{CheckError, CheckResult, Tick, text};
 use crate::catalog::Kind;
+use crate::indexers::cardigann::site_settings;
 use crate::indexers::newznab::{api_url, fetch_caps_at};
 use crate::indexers::types::{NewznabCaps, SearchTypeCaps};
 use crate::prowlarr::parse_api_limits;
 use crate::repositories::watch::{self as watch_repo, IndexerSourceRow};
 use crate::state::AppState;
+use crate::vpn::{Traffic, via};
 
 static NEWZNAB_ERROR: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"<error[^>]*\bcode="(\d+)"[^>]*?(?:description="([^"]*)")?"#)
@@ -246,14 +247,8 @@ async fn cardigann(
     else {
         return Err(CheckError::UnknownEntry(definition));
     };
-    let mut config: HashMap<String, String> = saved
-        .and_then(|s| s.handler_config.get("settings"))
-        .and_then(Value::as_object)
-        .map(|m| {
-            m.iter()
-                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
-                .collect()
-        })
+    let mut config = saved
+        .map(|s| site_settings(&s.handler_config))
         .unwrap_or_default();
     for (key, value) in fields {
         if OWN_KEYS.contains(&key.as_str()) {
@@ -265,13 +260,28 @@ async fn cardigann(
             config.insert(key.clone(), b.to_string());
         }
     }
-    let engine = cardigann::CardigannEngine::new(state.http_client.clone());
-    Ok(match engine.test_login(&def, &config).await {
-        Ok(()) => CheckResult {
-            ok: true,
-            ticks: vec![Tick::ok(format!("Signed in to {}", def.name))],
-            detected: Map::new(),
-        },
-        Err(e) => CheckResult::refused(&format!("Couldn't sign in to {}", def.name), e.to_string()),
-    })
+    let engine = cardigann::CardigannEngine::new(via(Traffic::Indexers, &state.http_client));
+    if let Err(e) = engine.test_login(&def, &config).await {
+        let title = format!("Couldn't sign in to {}", def.name);
+        return Ok(CheckResult::refused(&title, e.to_string()));
+    }
+    let mut result = CheckResult::default();
+    if def.login.is_some() {
+        result
+            .ticks
+            .push(Tick::ok(format!("Signed in to {}", def.name)));
+    }
+    let newest = match engine.rss(&def, &config).await {
+        Ok(found) if found.is_empty() => Tick::failed(
+            "Nothing found",
+            "The site answered, but its list of new releases is empty.",
+        ),
+        Ok(found) => {
+            result.ok = true;
+            Tick::ok(format!("Found {} releases", found.len()))
+        }
+        Err(e) => Tick::failed("Search failed", e.to_string()),
+    };
+    result.ticks.push(newest);
+    Ok(result)
 }
