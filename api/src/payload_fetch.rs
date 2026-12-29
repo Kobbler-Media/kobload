@@ -1,6 +1,8 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
+use kob_pace::{Pace, Paused, Rate, host};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{COOKIE, LOCATION, USER_AGENT};
 use reqwest::redirect::Policy;
@@ -14,6 +16,8 @@ const MAX_REDIRECTS: usize = 10;
 pub enum PayloadError {
     #[error(transparent)]
     Request(#[from] reqwest::Error),
+    #[error(transparent)]
+    Paused(#[from] Paused),
     #[error("refused to fetch the release: {0}")]
     Refused(&'static str),
 }
@@ -137,7 +141,13 @@ impl PayloadClients {
                     builder = builder.header(USER_AGENT, user_agent);
                 }
             }
+            let pace = Pace::shared();
+            let site = host(&url);
+            pace.turn(&site, Rate::UNLIMITED, Duration::ZERO).await?;
             let response = builder.send().await?;
+            if let Some(paused) = pace.note(&site, response.status(), response.headers()) {
+                return Err(paused.into());
+            }
             if !response.status().is_redirection() {
                 return Ok(response);
             }

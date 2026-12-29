@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderName, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -96,10 +97,10 @@ async fn yts(State(sites): State<Sites>, Query(params): Params) -> Result<Json<V
 async fn pirate_bay(
     State(sites): State<Sites>,
     Query(params): Params,
-) -> Result<Json<Value>, StatusCode> {
+) -> Result<Json<Value>, (StatusCode, [(HeaderName, &'static str); 1])> {
     sites.note(format!("tpb {}", params["q"]));
     if sites.limited.load(Ordering::SeqCst) {
-        return Err(StatusCode::TOO_MANY_REQUESTS);
+        return Err((StatusCode::TOO_MANY_REQUESTS, [(RETRY_AFTER, "2")]));
     }
     let row = if params["q"].starts_with("category:208:") {
         json!({
@@ -219,7 +220,7 @@ async fn every_show_in_the_index_is_looked_up_whole() {
 }
 
 #[tokio::test]
-async fn a_site_that_wants_fewer_requests_is_left_alone_until_the_next_run() {
+async fn a_site_that_wants_fewer_requests_is_left_alone_for_as_long_as_it_says() {
     let server = TestServer::start().await;
     let sites = Sites::default();
     sites.limited.store(true, Ordering::SeqCst);
@@ -230,6 +231,10 @@ async fn a_site_that_wants_fewer_requests_is_left_alone_until_the_next_run() {
     assert_eq!(sites.take_asked("tpb").len(), 1);
 
     sites.limited.store(false, Ordering::SeqCst);
+    read(&server, &url).await;
+    assert_eq!(sites.take_asked("tpb"), [""; 0], "it said to wait");
+
+    tokio::time::sleep(Duration::from_secs(2)).await;
     read(&server, &url).await;
     assert_eq!(count(&server, "tpb").await, 1);
     server.cleanup().await;

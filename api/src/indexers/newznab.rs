@@ -1,4 +1,5 @@
 use axum::http::StatusCode;
+use kob_pace::Rate;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Deserialize;
@@ -13,6 +14,7 @@ use crate::vpn::{Traffic, via};
 use crate::watch::Release;
 
 use super::feed_access::feed_access;
+use super::send::send;
 use super::types::{
     Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler,
     IndexerSearchRequest, NewznabCaps, RssPageResult, SearchType, SearchTypeCaps,
@@ -178,13 +180,8 @@ impl IndexerHandler for NewznabIndexer {
             }
         }
 
-        let resp = ctx
-            .http_client
-            .get(&url)
-            .query(&params)
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+        let request = ctx.http_client.get(&url).query(&params);
+        let resp = send(request, Rate::UNLIMITED).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("newznab", resp).await);
@@ -329,28 +326,13 @@ async fn remember_access(
 }
 
 /// Fetch RSS without caching (for pagination pages beyond page 0).
-/// Handles 429 responses with Retry-After header parsing.
 async fn fetch_direct(
     ctx: &IndexerContext<'_>,
     url: &str,
     params: &[(String, String)],
 ) -> Result<String, IndexerError> {
-    let resp = ctx
-        .http_client
-        .get(url)
-        .query(params)
-        .send()
-        .await
-        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
-
-    if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-        let retry_after = resp
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok());
-        return Err(IndexerError::rate_limited(retry_after));
-    }
+    let request = ctx.http_client.get(url).query(params);
+    let resp = send(request, Rate::UNLIMITED).await?;
 
     if !resp.status().is_success() {
         return Err(IndexerError::bad_status("newznab", resp).await);
@@ -378,22 +360,8 @@ async fn fetch_with_cache(
         }
     }
 
-    let resp = ctx
-        .http_client
-        .get(url)
-        .query(params)
-        .send()
-        .await
-        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
-
-    if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-        let retry_after = resp
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok());
-        return Err(IndexerError::rate_limited(retry_after));
-    }
+    let request = ctx.http_client.get(url).query(params);
+    let resp = send(request, Rate::UNLIMITED).await?;
 
     if !resp.status().is_success() {
         return Err(IndexerError::bad_status("newznab", resp).await);
@@ -459,21 +427,10 @@ pub async fn fetch_caps_at(
         params.push(("apikey".to_string(), api_key.to_string()));
     }
 
-    let resp = via(Traffic::Indexers, http_client)
+    let request = via(Traffic::Indexers, http_client)
         .get(api_url(base_url))
-        .query(&params)
-        .send()
-        .await
-        .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.without_url().to_string()))?;
-
-    if resp.status() == StatusCode::TOO_MANY_REQUESTS {
-        let retry_after = resp
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok());
-        return Err(IndexerError::rate_limited(retry_after));
-    }
+        .query(&params);
+    let resp = send(request, Rate::UNLIMITED).await?;
 
     if !resp.status().is_success() {
         return Err(IndexerError::bad_status("newznab caps", resp).await);

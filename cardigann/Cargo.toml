@@ -22,6 +22,7 @@ unicode-normalization = "0.1.26"
 indexmap = { version = "2.15.0", features = ["serde"] }
 encoding_rs = "0.8.44"
 quick-xml = "0.43.0"
+kob-pace = { path = "../../koblibs/kob-pace" }
 
 [dev-dependencies]
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros"] }

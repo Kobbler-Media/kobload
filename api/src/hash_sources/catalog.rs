@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use reqwest::{Client, StatusCode};
+use kob_pace::{Pace, Rate, SendError};
+use reqwest::Client;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -11,6 +12,7 @@ use super::entry::imdb_id;
 use crate::repositories::hash_index::HashIndexEntry;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
+const RATE: Rate = Rate::every(Duration::from_secs(1));
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
@@ -35,20 +37,16 @@ pub(super) async fn fetch<T: DeserializeOwned>(
     url: &str,
     query: &[(&str, &str)],
 ) -> Result<T, ReadError> {
+    let request = client.get(url).query(query).timeout(TIMEOUT);
     let answer = async {
-        client
-            .get(url)
-            .query(query)
-            .timeout(TIMEOUT)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await
+        let pace = Pace::shared();
+        let response = pace.send(request, None, RATE, Duration::ZERO).await?;
+        let response = response.error_for_status().map_err(SendError::Http)?;
+        response.json().await.map_err(SendError::Http)
     };
-    answer.await.map_err(|e: reqwest::Error| match e.status() {
-        Some(StatusCode::TOO_MANY_REQUESTS) => ReadError::RateLimited,
-        _ => ReadError::Failed(e.without_url().to_string()),
+    answer.await.map_err(|error: SendError| match error {
+        SendError::Paused(_) => ReadError::RateLimited,
+        SendError::Http(error) => ReadError::Failed(error.without_url().to_string()),
     })
 }
 

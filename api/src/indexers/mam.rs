@@ -6,6 +6,7 @@ use tracing::{info, warn};
 use crate::repositories::watch as watch_repo;
 use crate::watch::Release;
 
+use super::send::{SITE, send};
 use super::types::{
     Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
 };
@@ -302,12 +303,11 @@ impl MamIndexer {
 
         // Fetch from API
         let url = format!("{}/jsonLoad.php", MAM_BASE);
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(&url)
-            .header("Cookie", Self::build_cookie(mam_id))
-            .send()
-            .await;
+            .header("Cookie", Self::build_cookie(mam_id));
+        let resp = send(request, SITE).await;
 
         let is_vip = match resp {
             Ok(r) if r.status().is_success() => r
@@ -514,14 +514,12 @@ impl IndexerHandler for MamIndexer {
             request.limit.unwrap_or(100).to_string(),
         ));
 
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(&url)
             .header("Cookie", &cookie)
-            .query(&params)
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            .query(&params);
+        let resp = send(request, SITE).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("MAM", resp).await);
@@ -583,23 +581,12 @@ impl IndexerHandler for MamIndexer {
             ("tor[sortType]", "dateDesc"),
         ];
 
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(&url)
             .header("Cookie", &cookie)
-            .query(&params)
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
-
-        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            let retry_after = resp
-                .headers()
-                .get("retry-after")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok());
-            return Err(IndexerError::rate_limited(retry_after));
-        }
+            .query(&params);
+        let resp = send(request, SITE).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("MAM", resp).await);
@@ -667,13 +654,12 @@ impl IndexerHandler for MamIndexer {
         // Try to buy a personal freeleech wedge
         let cookie = Self::build_cookie(&config.mam_id);
         let buy_url = format!("{}/json/bonusBuy.php", MAM_BASE);
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(&buy_url)
             .header("Cookie", &cookie)
-            .query(&[("spendtype", "personalFL"), ("torrentid", &tid.to_string())])
-            .send()
-            .await;
+            .query(&[("spendtype", "personalFL"), ("torrentid", &tid.to_string())]);
+        let resp = send(request, SITE).await;
 
         match resp {
             Ok(r) if r.status().is_success() => {
@@ -720,13 +706,11 @@ impl IndexerHandler for MamIndexer {
             ));
         }
 
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(format!("{MAM_BASE}/jsonLoad.php"))
-            .header("Cookie", format!("mam_id={mam_id}"))
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            .header("Cookie", format!("mam_id={mam_id}"));
+        let resp = send(request, SITE).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("MAM", resp).await);

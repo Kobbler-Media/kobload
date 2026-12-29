@@ -15,6 +15,8 @@ const NZB_ROOT_WINDOW: usize = 4096;
 pub enum FetchError {
     Unreachable(String),
     Refused(StatusCode),
+    /// The indexer wants fewer requests, whichever release they are for.
+    Paused,
     TooLarge,
 }
 
@@ -23,6 +25,7 @@ impl FetchError {
         match self {
             Self::Unreachable(e) => format!("Could not fetch the NZB from the indexer: {e}"),
             Self::Refused(status) => indexer_refused(*status),
+            Self::Paused => indexer_refused(StatusCode::TOO_MANY_REQUESTS),
             Self::TooLarge => format!(
                 "Usenet release is not cached: its NZB is over {} MB",
                 MAX_NZB_BYTES >> 20
@@ -30,9 +33,10 @@ impl FetchError {
         }
     }
 
-    /// An answer from the indexer stays the answer for a while; a network error does not.
+    /// An answer about the release stays the answer for a while. Trouble reaching the indexer
+    /// does not, and a rate limit is kept by its pause.
     pub fn remembered(&self) -> bool {
-        !matches!(self, Self::Unreachable(_))
+        !matches!(self, Self::Unreachable(_) | Self::Paused)
     }
 
     /// Whether the answer is about this release. Auth failures, rate limits and outages
@@ -41,7 +45,7 @@ impl FetchError {
         match self {
             Self::Refused(status) => matches!(status.as_u16(), 404 | 410),
             Self::TooLarge => true,
-            Self::Unreachable(_) => false,
+            Self::Unreachable(_) | Self::Paused => false,
         }
     }
 }
@@ -68,6 +72,7 @@ pub async fn fetch(download_url: &str, origin: Origin) -> Result<Vec<u8>, FetchE
         .await
         .map_err(|e| match e {
             PayloadError::Request(e) => unreachable(e),
+            PayloadError::Paused(_) => FetchError::Paused,
             refused @ PayloadError::Refused(_) => FetchError::Unreachable(refused.to_string()),
         })?;
     let status = resp.status();

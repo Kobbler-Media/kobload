@@ -3,6 +3,7 @@
 //! Replaces the defunct Zilean ElfHosted instance. StremThru provides a torznab-compatible
 //! API that aggregates torrent metadata including DMM hashlists.
 
+use kob_pace::{Pace, Rate};
 use reqwest::Client;
 use std::time::Duration;
 use tracing::warn;
@@ -40,12 +41,13 @@ impl ZileanClient {
         // Torznab search: t=search for text, cat=2000 for movies, cat=5000 for TV
         // We search without category to get both
         let url = format!("{BASE_URL}/v0/torznab/api");
-        let resp = self
+        let request = self
             .client
             .get(&url)
             .query(&[("t", "search"), ("q", query)])
-            .timeout(TIMEOUT)
-            .send()
+            .timeout(TIMEOUT);
+        let resp = Pace::shared()
+            .send(request, None, Rate::UNLIMITED, Duration::ZERO)
             .await?
             .error_for_status()?;
 

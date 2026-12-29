@@ -4,6 +4,7 @@ use serde::Deserialize;
 use crate::repositories::watch as watch_repo;
 use crate::watch::Release;
 
+use super::send::{SITE, send};
 use super::types::{
     Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler, IndexerSearchRequest,
 };
@@ -409,15 +410,13 @@ impl IndexerHandler for TorrentDayIndexer {
             url = format!("{}?{}", url, query_parts.join(""));
         }
 
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(&url)
             .query(&[("q", &request.query)])
             .header("Cookie", &config.cookie)
-            .header("User-Agent", USER_AGENT)
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            .header("User-Agent", USER_AGENT);
+        let resp = send(request, SITE).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("TorrentDay", resp).await);
@@ -479,14 +478,12 @@ impl IndexerHandler for TorrentDayIndexer {
             url = format!("{url}?{cat_str}");
         }
 
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(&url)
             .header("Cookie", &config.cookie)
-            .header("User-Agent", USER_AGENT)
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            .header("User-Agent", USER_AGENT);
+        let resp = send(request, SITE).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("TorrentDay", resp).await);
@@ -539,14 +536,12 @@ impl IndexerHandler for TorrentDayIndexer {
             .filter(|v| !v.is_empty())
             .unwrap_or(DEFAULT_BASE_URL);
 
-        let resp = ctx
+        let request = ctx
             .http_client
             .get(format!("{}/t.json", base_url.trim_end_matches('/')))
             .header("Cookie", cookie)
-            .header("User-Agent", USER_AGENT)
-            .send()
-            .await
-            .map_err(|e| IndexerError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
+            .header("User-Agent", USER_AGENT);
+        let resp = send(request, SITE).await?;
 
         if !resp.status().is_success() {
             return Err(IndexerError::bad_status("TorrentDay", resp).await);

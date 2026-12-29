@@ -48,6 +48,7 @@ mod hash_index_titles_test;
 mod health_test;
 mod import_retry_test;
 mod indexer_auth_failure_test;
+mod indexer_pace_test;
 mod indexer_rss_cache_test;
 mod koblem_review_filter_test;
 mod koblem_ui_flag_test;

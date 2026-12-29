@@ -78,6 +78,7 @@ kob-ffmpeg = { path = "../../koblibs/kob-ffmpeg" }
 koblem-client = { path = "../../koblibs/koblem-client" }
 kob-providers = { path = "../../koblibs/kob-providers" }
 kob-normalize = { path = "../../koblibs/kob-normalize" }
+kob-pace = { path = "../../koblibs/kob-pace" }
 async-nats = "0.53.0"
 async-trait = "0.1.92"
 regex = "1.13.2"

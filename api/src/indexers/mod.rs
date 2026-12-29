@@ -5,6 +5,7 @@ mod mam;
 pub mod newznab;
 mod prowlarr;
 mod registry;
+pub(crate) mod send;
 mod serde_helpers;
 mod torrentday;
 pub mod types;

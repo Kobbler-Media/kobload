@@ -4,6 +4,7 @@
 //! with fallback enrichment from the pack name (title line 0) when the filename
 //! is bare (missing show/episode or quality info).
 
+use kob_pace::{Pace, Rate};
 use regex::Regex;
 use reqwest::Client;
 use serde::Deserialize;
@@ -171,7 +172,7 @@ impl TorrentioClient {
         );
 
         if let Err(e) = &debrid_result {
-            warn!(url = %debrid_url, error = %e, "torrentio debrid search failed");
+            warn!(url = %base_url, error = %e, "torrentio debrid search failed");
         }
         if let Err(e) = &keyless_result {
             warn!(url = %base_url, error = %e, "torrentio keyless search failed");
@@ -187,15 +188,14 @@ impl TorrentioClient {
         api_season: Option<u32>,
         api_episode: Option<u32>,
     ) -> Result<Vec<TorrentioResult>, Box<dyn std::error::Error + Send + Sync>> {
-        let resp = self
-            .client
-            .get(url)
-            .timeout(TIMEOUT)
-            .send()
+        let request = self.client.get(url).timeout(TIMEOUT);
+        let resp = Pace::shared()
+            .send(request, None, Rate::UNLIMITED, Duration::ZERO)
             .await?
-            .error_for_status()?;
+            .error_for_status()
+            .map_err(reqwest::Error::without_url)?;
 
-        let body = resp.text().await?;
+        let body = resp.text().await.map_err(reqwest::Error::without_url)?;
         Ok(parse_streams(
             &body,
             imdb_id,

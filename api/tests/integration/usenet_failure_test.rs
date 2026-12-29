@@ -98,8 +98,8 @@ async fn test_an_indexer_refusal_is_remembered_so_taps_do_not_grab_again() {
         .refuse("g-junk", EngineStatus::BAD_REQUEST, "invalid_nzb");
     for (guid, phrase) in [
         ("g-gone", "not cached"),
-        ("g-busy", "rate limit"),
         ("g-junk", "not cached"),
+        ("g-busy", "rate limit"),
     ] {
         let nzb_ref = rig
             .list(guid, "Engine.Gone.2026.1080p.WEB-DL.x264-NZB")
@@ -112,6 +112,30 @@ async fn test_an_indexer_refusal_is_remembered_so_taps_do_not_grab_again() {
         assert!(!text(&again).contains(INDEXER_KEY), "{again}");
         assert_eq!(rig.nzbs.fetches(guid), 1, "{guid} was grabbed again");
     }
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn test_a_rate_limited_indexer_is_spared_and_no_release_is_blamed_for_it() {
+    let rig = UsenetRig::start().await;
+    rig.nzbs
+        .serve("g-busy", Served::Status(StatusCode::TOO_MANY_REQUESTS));
+    for (guid, fetches) in [("g-busy", 1), ("g-next", 0)] {
+        let nzb_ref = rig
+            .list(guid, "Engine.Busy.2026.1080p.WEB-DL.x264-NZB")
+            .await;
+        let (status, body) = rig.resolve(json!({ "nzb_ref": nzb_ref })).await;
+        assert!(!status.is_success(), "{guid}: {body}");
+        assert!(text(&body).contains("rate limit"), "{guid}: {body}");
+        assert_eq!(rig.nzbs.fetches(guid), fetches, "{guid}");
+    }
+    let blamed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM usenet_releases WHERE fetch_failed_until IS NOT NULL",
+    )
+    .fetch_one(&rig.tv.server.pool)
+    .await
+    .unwrap();
+    assert_eq!(blamed, 0);
     rig.tv.server.cleanup().await;
 }
 

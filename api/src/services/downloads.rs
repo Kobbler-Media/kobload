@@ -677,6 +677,7 @@ async fn get_payload(
         .await
         .map_err(|e| match e {
             PayloadError::Request(e) => DownloadClientError::Request(e),
+            paused @ PayloadError::Paused(_) => DownloadClientError::Transient(paused.to_string()),
             refused @ PayloadError::Refused(_) => DownloadClientError::Message(refused.to_string()),
         })
 }

@@ -4,9 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use encoding_rs::{Encoding, UTF_8};
+use kob_pace::{host, rate_for, Pace, Paused, Rate};
 use reqwest::cookie::CookieStore;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, RETRY_AFTER, SET_COOKIE, USER_AGENT};
+use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE, USER_AGENT};
 use reqwest::{Client, StatusCode, Url};
 
 use crate::definition::{Definition, IndexInputs, StringOrVec};
@@ -23,6 +24,7 @@ pub struct Session<'a> {
     solver: Option<&'a Solver>,
     headers: HeaderMap,
     encoding: &'static Encoding,
+    rate: Rate,
 }
 
 pub struct Page {
@@ -81,6 +83,7 @@ impl<'a> Session<'a> {
             solver,
             headers: headers(&def.search.headers, vars),
             encoding: vars.encoding,
+            rate: rate(def),
         }
     }
 
@@ -110,6 +113,10 @@ impl<'a> Session<'a> {
             let query = before.map(|q| format!("{q}&")).unwrap_or_default();
             url.set_query(Some(&(query + &self.encode(&request.inputs))));
         }
+        Pace::shared()
+            .turn(&host(&url), rate_for(&url, self.rate), Duration::ZERO)
+            .await
+            .map_err(limited)?;
         let host = url.host_str().map(str::to_string);
         for _ in 0..=MAX_REDIRECTS {
             let trusted = url.host_str() == host.as_deref();
@@ -207,11 +214,8 @@ impl<'a> Session<'a> {
         let url = response.url().clone();
         let set = response.headers().get_all(SET_COOKIE);
         self.state.jar.set_cookies(&mut set.iter(), &url);
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            let after = response.headers().get(RETRY_AFTER);
-            return Err(EngineError::RateLimited(
-                after.and_then(|v| v.to_str().ok()?.parse().ok()),
-            ));
+        if let Some(paused) = Pace::shared().note(&host(&url), status, response.headers()) {
+            return Err(limited(paused));
         }
         let marked = response.headers().contains_key("cf-mitigated");
         let next = response
@@ -239,6 +243,10 @@ impl<'a> Session<'a> {
             .extend_pairs(inputs)
             .finish()
     }
+}
+
+fn limited(Paused(left): Paused) -> EngineError {
+    EngineError::RateLimited(Some(left.as_secs()))
 }
 
 fn headers<'d>(
@@ -303,8 +311,11 @@ pub fn inputs(inputs: &IndexInputs, vars: &Vars, keep_empty: bool) -> Vec<(Strin
 
 const LONGEST_DELAY: f64 = 5.0;
 
-pub async fn wait_between_requests(def: &Definition) {
-    if let Some(seconds) = def.request_delay {
-        tokio::time::sleep(Duration::from_secs_f64(seconds.clamp(0.0, LONGEST_DELAY))).await;
-    }
+/// What Prowlarr keeps to for a site that doesn't say.
+const USUAL_DELAY: Duration = Duration::from_secs(2);
+
+fn rate(def: &Definition) -> Rate {
+    Rate::every(def.request_delay.map_or(USUAL_DELAY, |seconds| {
+        Duration::from_secs_f64(seconds.clamp(0.0, LONGEST_DELAY))
+    }))
 }

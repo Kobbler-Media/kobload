@@ -8,7 +8,7 @@ use dom_query::Document;
 use crate::definition::{Definition, IndexInputs, SearchPathDef, SelectorBlock, SettingDef};
 use crate::filters::apply_filters;
 use crate::html::{self, Matchers};
-use crate::http::{address, inputs, wait_between_requests, Page, Request, Session};
+use crate::http::{address, inputs, Page, Request, Session};
 use crate::login::LoginError;
 use crate::session::SiteSession;
 use crate::solver::Solver;
@@ -179,15 +179,12 @@ impl CardigannEngine {
         let mut results: Vec<CardigannResult> = Vec::new();
         let mut seen = HashSet::new();
         let mut last_page: Option<Request> = None;
-        for (sent, (path, request)) in requests(def, &vars, &site_categories)?.iter().enumerate() {
+        for (path, request) in &requests(def, &vars, &site_categories)? {
             if last_page
                 .as_ref()
                 .is_some_and(|last| pages_on(last, request))
             {
                 continue;
-            }
-            if sent > 0 {
-                wait_between_requests(def).await;
             }
             let answer = self
                 .answer(&session, def, path, request, &vars, &mut signed_in)

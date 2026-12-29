@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use kob_pace::Rate;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -9,6 +10,7 @@ use crate::catalog::Kind;
 use crate::indexers::cardigann::site_settings;
 use crate::indexers::cardigann_sites;
 use crate::indexers::newznab::{api_url, fetch_caps_at};
+use crate::indexers::send::send;
 use crate::indexers::types::{NewznabCaps, SearchTypeCaps};
 use crate::prowlarr::parse_api_limits;
 use crate::repositories::watch::{self as watch_repo, IndexerSourceRow};
@@ -162,13 +164,8 @@ async fn newznab(
     if let Some(key) = api_key.as_deref() {
         query.push(("apikey", key));
     }
-    let body = match state
-        .http_client
-        .get(api_url(&base_url))
-        .query(&query)
-        .send()
-        .await
-    {
+    let request = state.http_client.get(api_url(&base_url)).query(&query);
+    let body = match send(request, Rate::UNLIMITED).await {
         Ok(resp) if resp.status().is_success() => resp.text().await.unwrap_or_default(),
         Ok(resp) => {
             result.ok = false;
@@ -180,9 +177,7 @@ async fn newznab(
         }
         Err(e) => {
             result.ok = false;
-            result
-                .ticks
-                .push(Tick::failed("Search failed", e.without_url().to_string()));
+            result.ticks.push(Tick::failed("Search failed", e.message));
             return Ok(result);
         }
     };
