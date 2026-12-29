@@ -12,7 +12,7 @@ use crate::common::stream_fixtures::hash;
 use crate::common::tv_watch::{TvWatch, episode_want, torrent_release};
 use kobload_api::hash_sources::torrentio::parse_streams;
 use kobload_api::repositories::hash_index::{
-    self, HashFileEntry, HashIndexEntry, classify_hash_file, derive_season_episodes,
+    self, HashFileEntry, HashIndexEntry, IndexWant, classify_hash_file, derive_season_episodes,
 };
 use kobload_api::services::stream::{KnownAvailability, known_availability};
 use nats_jobs::types::StreamGroup;
@@ -188,9 +188,17 @@ async fn test_hash_index_searches_leave_out_fake_torrents() {
     hash_index::upsert_batch(pool, &entries).await.unwrap();
     hash_index::upsert_files(pool, &files).await.unwrap();
 
-    let by_imdb = hash_index::search_by_imdb_with_files(pool, "tt7777777", Some(1), Some(1))
-        .await
-        .unwrap();
+    let by_imdb = hash_index::search_with_files(
+        pool,
+        &IndexWant {
+            imdb_id: "tt7777777".to_string(),
+            season: Some(1),
+            episode: Some(1),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
     assert!(
         by_imdb
             .iter()

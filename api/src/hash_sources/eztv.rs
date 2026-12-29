@@ -1,15 +1,18 @@
 //! EZTV TV torrent lookup client (TV only).
 
+use async_trait::async_trait;
 use reqwest::Client;
 use serde::Deserialize;
 use std::time::Duration;
 use tracing::warn;
 
-use crate::parsing::{ParsedMedia, parse_release};
+use super::catalog::{Catalog, fetch};
+use super::entry::imdb_id;
 use crate::repositories::hash_index::HashIndexEntry;
 
-const BASE_URL: &str = "https://eztv.re/api";
+pub const ADDRESS: &str = "https://eztv.re";
 const TIMEOUT: Duration = Duration::from_secs(3);
+const PAGE_SIZE: usize = 100;
 
 #[derive(Debug, Deserialize)]
 struct EztvResponse {
@@ -27,11 +30,7 @@ struct EztvTorrent {
     #[serde(default)]
     size_bytes: Option<StringOrInt>,
     #[serde(default)]
-    #[allow(dead_code)]
-    season: Option<StringOrInt>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    episode: Option<StringOrInt>,
+    imdb_id: Option<String>,
     #[serde(default)]
     seeds: Option<i32>,
 }
@@ -55,101 +54,95 @@ impl StringOrInt {
 
 pub struct EztvClient {
     client: Client,
+    address: String,
 }
 
 impl EztvClient {
     pub fn new(client: Client) -> Self {
-        Self { client }
+        Self::at(client, ADDRESS)
+    }
+
+    pub fn at(client: Client, address: &str) -> Self {
+        Self {
+            client,
+            address: address.to_string(),
+        }
     }
 
     /// Look up TV torrents by IMDB ID.
     /// The IMDB ID can include or exclude the "tt" prefix.
     pub async fn search_show(&self, imdb_id: &str) -> Vec<HashIndexEntry> {
-        match self.search_show_inner(imdb_id).await {
-            Ok(entries) => entries,
-            Err(e) => {
-                warn!(imdb_id, error = %e, "eztv search failed");
+        match tokio::time::timeout(TIMEOUT, self.show_page(imdb_id, 1)).await {
+            Ok(Ok((entries, _))) => entries,
+            Ok(Err(error)) => {
+                warn!(imdb_id, error, "eztv search failed");
+                Vec::new()
+            }
+            Err(_) => {
+                warn!(imdb_id, "eztv search timed out");
                 Vec::new()
             }
         }
     }
 
-    async fn search_show_inner(
+    /// One page of everything there is for a show, and whether another may follow.
+    pub async fn show_page(
         &self,
-        imdb_id: &str,
-    ) -> Result<Vec<HashIndexEntry>, Box<dyn std::error::Error + Send + Sync>> {
-        // EZTV expects numeric IMDB ID without "tt" prefix
-        let numeric_id = imdb_id.strip_prefix("tt").unwrap_or(imdb_id);
+        imdb: &str,
+        page: u32,
+    ) -> Result<(Vec<HashIndexEntry>, bool), String> {
+        let numeric = imdb.strip_prefix("tt").unwrap_or(imdb);
+        let (entries, full) = self
+            .list(&[("imdb_id", numeric), ("page", &page.to_string())])
+            .await?;
+        let of_this_show = imdb_id(imdb);
+        let entries = entries.into_iter().map(|entry| HashIndexEntry {
+            imdb_id: of_this_show.clone(),
+            ..entry
+        });
+        Ok((entries.collect(), full))
+    }
 
-        let url = format!("{BASE_URL}/get-torrents");
-        let resp = self
-            .client
-            .get(&url)
-            .query(&[("imdb_id", numeric_id), ("limit", "100")])
-            .timeout(TIMEOUT)
-            .send()
-            .await?
-            .error_for_status()?;
-
-        let data: EztvResponse = resp.json().await?;
-
-        let torrents = match data.torrents {
-            Some(t) => t,
-            None => return Ok(Vec::new()),
-        };
-
-        let full_imdb_id = if imdb_id.starts_with("tt") {
-            imdb_id.to_string()
-        } else {
-            format!("tt{imdb_id}")
-        };
-
-        let entries = torrents
+    async fn list(&self, query: &[(&str, &str)]) -> Result<(Vec<HashIndexEntry>, bool), String> {
+        let limit = PAGE_SIZE.to_string();
+        let query: Vec<(&str, &str)> = [("limit", limit.as_str())]
             .into_iter()
-            .filter(|t| crate::info_hash::valid(&t.hash).is_some())
-            .map(|t| {
-                let filename = t
-                    .filename
-                    .filter(|f| !f.is_empty())
-                    .or_else(|| {
-                        // EZTV sometimes has empty filename (e.g. season packs).
-                        // Fall back to title, stripping the trailing " EZTV" watermark.
-                        t.title
-                            .map(|t| t.strip_suffix(" EZTV").unwrap_or(&t).to_string())
-                    })
-                    .unwrap_or_default();
-                let parsed = parse_release(&filename, "tv");
-                let quality = serde_json::to_value(&parsed.quality).ok();
-                let year = match &parsed.media {
-                    ParsedMedia::Movie(m) => m.year.and_then(|y| i16::try_from(y).ok()),
-                    _ => None,
-                };
-
-                let size = t.size_bytes.and_then(|s| s.as_i64());
-
-                let (season, episodes) =
-                    crate::repositories::hash_index::derive_season_episodes_from_media(
-                        &parsed.media,
-                    );
-
-                HashIndexEntry {
-                    info_hash: t.hash.to_lowercase(),
-                    imdb_id: Some(full_imdb_id.clone()),
-                    tmdb_id: None,
-                    original_title: filename,
-                    parsed_title: Some(parsed.title),
-                    year,
-                    quality,
-                    size,
-                    magnet_url: None,
-                    source: "eztv".to_string(),
-                    seeders: t.seeds,
-                    season,
-                    episodes,
-                }
-            })
+            .chain(query.iter().copied())
             .collect();
+        let url = format!("{}/api/get-torrents", self.address);
+        let answer: EztvResponse = fetch(&self.client, &url, &query).await?;
+        let torrents = answer.torrents.unwrap_or_default();
+        let full = torrents.len() >= PAGE_SIZE;
+        Ok((torrents.into_iter().filter_map(entry).collect(), full))
+    }
+}
 
+#[async_trait]
+impl Catalog for EztvClient {
+    fn name(&self) -> String {
+        "eztv".to_string()
+    }
+
+    async fn page(&self, number: u32) -> Result<Vec<HashIndexEntry>, String> {
+        let (entries, _) = self.list(&[("page", &number.to_string())]).await?;
         Ok(entries)
     }
+}
+
+fn entry(torrent: EztvTorrent) -> Option<HashIndexEntry> {
+    let hash = crate::info_hash::valid(&torrent.hash)?;
+    // Some, season packs among them, have only a title, which carries the site's own mark.
+    let name = torrent
+        .filename
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            let title = torrent.title?;
+            Some(title.strip_suffix(" EZTV").unwrap_or(&title).to_string())
+        })?;
+    Some(HashIndexEntry {
+        imdb_id: torrent.imdb_id.as_deref().and_then(imdb_id),
+        size: torrent.size_bytes.and_then(|s| s.as_i64()),
+        seeders: torrent.seeds,
+        ..HashIndexEntry::named(&hash, &name, "eztv")
+    })
 }

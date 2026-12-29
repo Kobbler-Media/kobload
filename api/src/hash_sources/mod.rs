@@ -4,6 +4,8 @@
 //! torrent hash metadata. All clients return `Vec<HashIndexEntry>` and handle
 //! errors gracefully (returning empty results on failure).
 
+pub mod catalog;
+pub mod entry;
 pub mod eztv;
 pub mod torrentio;
 pub mod zilean;

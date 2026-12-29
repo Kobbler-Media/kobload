@@ -2,8 +2,17 @@ use crate::common;
 
 use common::TestServer;
 use kobload_api::repositories::hash_index::{
-    self, HashIndexEntry, derive_season_episodes, derive_season_episodes_from_media,
+    self, HashIndexEntry, IndexWant, derive_season_episodes, derive_season_episodes_from_media,
 };
+
+fn want(imdb_id: &str, season: Option<i16>, episode: Option<i16>) -> IndexWant {
+    IndexWant {
+        imdb_id: imdb_id.to_string(),
+        season,
+        episode,
+        ..Default::default()
+    }
+}
 
 /// `derive_season_episodes` maps parsed TV titles to (season, episodes list).
 /// Multi-episode ranges now land as a list (not a single value), and packs
@@ -55,7 +64,7 @@ fn derive_from_media_matches_title_path() {
     }
 }
 
-/// `search_by_imdb_with_files` episode-specific query (IMDB+season+episode):
+/// `search_with_files` episode-specific query (IMDB+season+episode):
 /// - include single-ep torrents whose parent matches exactly,
 /// - include packs with a file pinning the requested S/E,
 /// - include multi-ep range torrents whose `episodes` array contains the ep,
@@ -184,7 +193,7 @@ async fn search_filters_wrong_season_episode() {
     .expect("insert files");
 
     // ── Episode-specific: S5 / E1 ─────────────────────────────────────
-    let results = hash_index::search_by_imdb_with_files(pool, imdb, Some(5), Some(1))
+    let results = hash_index::search_with_files(pool, &want(imdb, Some(5), Some(1)))
         .await
         .expect("search S5E1");
     let hashes: std::collections::HashSet<String> =
@@ -212,7 +221,7 @@ async fn search_filters_wrong_season_episode() {
     );
 
     // ── Episode-specific: S1 / E10 ────────────────────────────────────
-    let results = hash_index::search_by_imdb_with_files(pool, imdb, Some(1), Some(10))
+    let results = hash_index::search_with_files(pool, &want(imdb, Some(1), Some(10)))
         .await
         .expect("search S1E10");
     let hashes: std::collections::HashSet<String> =
@@ -228,7 +237,7 @@ async fn search_filters_wrong_season_episode() {
     );
 
     // ── IMDB only — returns everything for the IMDB id ───────────────
-    let results = hash_index::search_by_imdb_with_files(pool, imdb, None, None)
+    let results = hash_index::search_with_files(pool, &want(imdb, None, None))
         .await
         .expect("search IMDB-only");
     let hashes: std::collections::HashSet<String> =
@@ -248,7 +257,7 @@ async fn search_filters_wrong_season_episode() {
     }
 
     // ── Season-only (S=5, E=None) ────────────────────────────────────
-    let results = hash_index::search_by_imdb_with_files(pool, imdb, Some(5), None)
+    let results = hash_index::search_with_files(pool, &want(imdb, Some(5), None))
         .await
         .expect("search season-only");
     let hashes: std::collections::HashSet<String> =

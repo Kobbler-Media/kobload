@@ -79,12 +79,6 @@ pub fn remember(key: &str, releases: &[Release]) {
     }
 }
 
-/// Allows FlareSolverr time to solve a Cloudflare challenge (10-20 s).
-pub const PATIENCE: Duration = Duration::from_secs(30);
-/// With usenet searched as well, which answers in about this long, public sites that hang must
-/// not keep its results from the viewer.
-pub const PATIENCE_BESIDE_USENET: Duration = Duration::from_secs(5);
-
 #[allow(clippy::too_many_arguments)]
 pub async fn search(
     pool: &PgPool,
@@ -94,7 +88,7 @@ pub async fn search(
     source_filter: Option<SourceFilter>,
     scope: TvScope,
     on_source_answered: Option<SourceAnswered<'_>>,
-    patience: Duration,
+    per_source_timeout: Duration,
 ) -> Result<IndexerSearch, String> {
     let external_ids: Vec<ExternalId> = request
         .media_want
@@ -135,12 +129,12 @@ pub async fn search(
         external_ids: &external_ids,
         media_want: request.media_want.as_ref(),
         media_type_id: None,
-        per_source_timeout: Some(PATIENCE),
+        per_source_timeout: Some(per_source_timeout),
         season,
         episode,
         source_filter,
         on_source_answered,
-        for_streaming: Some(patience),
+        for_streaming: true,
     })
     .await
 }

@@ -1,4 +1,4 @@
-mod access;
+pub(crate) mod access;
 mod engine;
 pub mod playback;
 mod settings;

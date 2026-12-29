@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT hash_title_key(title) AS \"key!\" FROM unnest($1::text[]) AS title\n           WHERE hash_title_key(title) <> ''",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "be1d81e1857eca07405eda7b081d3cfc9b1ee4c8d1d2018a9c02ad8c6a969883"
+}

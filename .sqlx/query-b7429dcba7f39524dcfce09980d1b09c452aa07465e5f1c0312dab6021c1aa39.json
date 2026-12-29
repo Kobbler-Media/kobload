@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO indexed_pages (url) VALUES ($1)\n         ON CONFLICT (url) DO UPDATE SET seen_at = NOW()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7429dcba7f39524dcfce09980d1b09c452aa07465e5f1c0312dab6021c1aa39"
+}

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kobload_api::debrid::DefaultDebridProviderResolver;
 use kobload_api::download_clients::DefaultDownloadClientResolver;
 use kobload_api::repositories::clients as clients_repo;
+use kobload_api::repositories::hash_index;
 use kobload_api::watch::Release;
 use nats_jobs::types::{StreamAvailability, StreamOption};
 use reqwest::StatusCode;
@@ -349,6 +350,8 @@ async fn a_private_torrent_with_a_hash_never_reaches_our_engine() {
     assert_eq!(options.len(), 1);
     assert_ne!(options[0].release_key, Some(hash('d')));
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let title = hash_index::get_original_title(&rig.tv.server.pool, &hash('d')).await;
+    assert_eq!(title.unwrap(), None, "the index would offer it to anyone");
     assert!(rig.engine.added.lock().unwrap().is_empty());
     rig.tv.server.cleanup().await;
 }

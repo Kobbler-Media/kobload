@@ -12,11 +12,13 @@ use uuid::Uuid;
 use super::indexer_search::{self, TvScope, is_episode_want, is_usenet_source};
 use super::service::StreamSearchContext;
 use crate::indexers::IndexerResolver;
+use crate::repositories::watch::IndexerSourceRow;
 use crate::services::search::IndexerSearch;
 use crate::watch::Release;
 use nats_jobs::types::StreamSearchRequest;
 
 pub const DEADLINE: Duration = Duration::from_secs(4);
+const INDEXER_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub enum UsenetSearch {
     Cached(Vec<Release>),
@@ -178,7 +180,7 @@ async fn search(
     scope: TvScope,
     board: &AnswerBoard,
 ) -> IndexerSearch {
-    let on_source_answered = |source: usize, releases: &[Release]| {
+    let on_source_answered = |source: usize, _: &IndexerSourceRow, releases: &[Release]| {
         board.record(scope, source, releases);
     };
     indexer_search::search(
@@ -189,7 +191,7 @@ async fn search(
         Some(is_usenet_source),
         scope,
         Some(&on_source_answered),
-        indexer_search::PATIENCE,
+        INDEXER_TIMEOUT,
     )
     .await
     .unwrap_or_else(|e| {

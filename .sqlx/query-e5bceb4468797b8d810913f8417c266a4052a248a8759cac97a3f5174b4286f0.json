@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM debrid_providers WHERE enabled AND provider_type <> 'usenet')\n               OR EXISTS (SELECT 1 FROM download_clients WHERE enabled AND client_type = 'debrid')\n               AS \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e5bceb4468797b8d810913f8417c266a4052a248a8759cac97a3f5174b4286f0"
+}

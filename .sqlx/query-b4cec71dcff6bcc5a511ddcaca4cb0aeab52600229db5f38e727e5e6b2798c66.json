@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT imdb_id AS \"imdb_id!\" FROM torrent_hash_index\n           WHERE imdb_id > $1 AND season IS NOT NULL\n           ORDER BY 1 LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "imdb_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "torrent_hash_index",
+            "name": "imdb_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b4cec71dcff6bcc5a511ddcaca4cb0aeab52600229db5f38e727e5e6b2798c66"
+}

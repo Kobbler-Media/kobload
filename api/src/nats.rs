@@ -13,11 +13,11 @@ use uuid::Uuid;
 use crate::jobs::handlers::{
     BacklogSearchHandler, BitmagnetSyncHandler, CacheCleanupHandler, DebridAccountRefreshHandler,
     DefinitionUpdateHandler, GrabHeldMatchHandler, HashIndexBootstrapHandler,
-    HashIndexImportHandler, IndexerSyncHandler, JobCleanupHandler, MetadataExtractionHandler,
-    RefreshIndexerCapsHandler, ReviewQueueHandler, SearchPatternNowHandler, SearchRequestHandler,
-    SeedingLimitsHandler, TrashFilterSyncHandler, UpgradeCleanupHandler, WantRequestHandler,
-    WatchDirectoryNotifyHandler, WatchDirectoryScanCheckHandler, WatchDirectoryScanHandler,
-    WatchPatternDeleteHandler,
+    HashIndexImportHandler, IndexCatalogsHandler, IndexSitesHandler, IndexerSyncHandler,
+    JobCleanupHandler, MetadataExtractionHandler, RefreshIndexerCapsHandler, ReviewQueueHandler,
+    SearchPatternNowHandler, SearchRequestHandler, SeedingLimitsHandler, TrashFilterSyncHandler,
+    UpgradeCleanupHandler, WantRequestHandler, WatchDirectoryNotifyHandler,
+    WatchDirectoryScanCheckHandler, WatchDirectoryScanHandler, WatchPatternDeleteHandler,
 };
 use crate::jobs::worker::JobHandler;
 
@@ -224,6 +224,16 @@ pub async fn start_nats_worker(
         state.http_client.clone(),
     )));
 
+    worker.register_handler(HandlerAdapter::new(IndexSitesHandler::new(
+        state.pool.clone(),
+        state.http_client.clone(),
+        state.indexers.clone(),
+    )));
+    worker.register_handler(HandlerAdapter::new(IndexCatalogsHandler::new(
+        state.pool.clone(),
+        state.http_client.clone(),
+    )));
+
     info!("Starting NATS job worker");
     if let Err(e) = worker.run(shutdown_rx).await {
         error!("NATS job worker error: {}", e);
@@ -340,6 +350,26 @@ pub async fn start_scheduler(nats: NatsClient, shutdown_rx: watch::Receiver<bool
         "bitmagnet_sync",
         std::time::Duration::from_secs(300), // 5 minutes
     ));
+
+    scheduler.register(
+        ScheduledJob::new(
+            "index-sites",
+            "kobload",
+            "index_sites",
+            std::time::Duration::from_secs(1800), // 30 minutes
+        )
+        .run_immediately(),
+    );
+
+    scheduler.register(
+        ScheduledJob::new(
+            "index-catalogs",
+            "kobload",
+            "index_catalogs",
+            std::time::Duration::from_secs(3600), // hourly
+        )
+        .run_immediately(),
+    );
 
     info!("Starting NATS scheduler");
     scheduler.run(shutdown_rx).await;

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM indexed_pages WHERE seen_at < NOW() - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "31cfc3363af713347f485affffeb042de2edab1feccb162f278a2d06a731c65d"
+}

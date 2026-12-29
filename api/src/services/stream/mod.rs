@@ -5,6 +5,7 @@ mod bad_copies;
 mod binge;
 mod continuity;
 pub(crate) mod flight;
+mod index_want;
 mod indexer_search;
 pub mod length_check;
 pub mod outcomes;
@@ -18,6 +19,7 @@ mod resolve;
 pub mod search_log;
 mod service;
 mod shared_lookup;
+mod site_search;
 mod swarm_listing;
 mod swarm_resolve;
 mod swarm_warm;
@@ -37,6 +39,7 @@ pub mod vouched;
 pub mod warm_cache;
 
 pub use availability::known_availability;
+pub(crate) use index_want::index_want;
 pub use ranking::{KnownAvailability, RankCandidate, RankPreferences, RankProvider, rank_options};
 pub use resolve::{ProviderConfig, StreamResolveContext, load_provider_config, stream_resolve};
 pub use service::{

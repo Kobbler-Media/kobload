@@ -8,18 +8,18 @@ use tracing::{info, warn};
 use uuid::Uuid;
 
 use super::availability::known_availability;
+use super::index_want::index_want;
 use super::ranking::{KnownAvailability, RankCandidate, RankPreferences, RankProvider};
 use super::search_log::ListedSearch;
 use super::shared_lookup::SharedLookups;
 use super::swarm_listing::{SwarmListing, is_swarm};
-use super::{indexer_search, usenet_listing, usenet_pack_slot, usenet_search};
+use super::{indexer_search, site_search, usenet_listing, usenet_pack_slot, usenet_search};
 use crate::debrid::{DebridProviderResolver, DebridProviderType};
 use crate::decision_log::types::{LogProviderCall, LogRelease};
 use crate::decision_log::{self, DecisionCollector};
 use crate::hash_sources::{EztvClient, TorrentioClient, ZileanClient};
 use crate::indexers::IndexerResolver;
 use crate::media::media_quality_profile_id;
-use crate::parsing::parse_release;
 use crate::repositories::app_settings;
 use crate::repositories::hash_index::{self, HashFileEntry, HashIndexEntry, HashIndexRow};
 use crate::repositories::quality_profiles;
@@ -630,28 +630,12 @@ pub async fn stream_search(
         };
         let cache_key = indexer_search::cache_key(request, scope);
         let fetch = || async {
-            indexer_search::search(
-                ctx.pool,
-                ctx.http_client,
-                ctx.indexers.as_ref(),
-                request,
-                source_filter,
-                indexer_search::TvScope::AsWanted,
-                None,
-                if usenet_search.is_some() {
-                    indexer_search::PATIENCE_BESIDE_USENET
-                } else {
-                    indexer_search::PATIENCE
-                },
-            )
-            .await
-            .unwrap_or_else(|e| {
-                warn!(error = %e, "Cardigann fallback search failed");
-                IndexerSearch {
-                    releases: Vec::new(),
-                    complete: false,
-                }
-            })
+            let patience = if usenet_search.is_some() {
+                site_search::PATIENCE_BESIDE_USENET
+            } else {
+                site_search::PATIENCE
+            };
+            site_search::search(ctx, request, source_filter, patience).await
         };
         let keep = |found: &IndexerSearch| found.complete && !found.releases.is_empty();
         let cg_releases = indexer_search::FALLBACK
@@ -1063,9 +1047,6 @@ pub async fn stream_search(
     timings.total_ms = search_start.elapsed().as_millis() as u64;
     timings.log_summary(options.len(), "Stream search complete");
 
-    // Auto-index new hashes from live search into the hash index (background)
-    background_index_releases(ctx.pool.clone(), releases);
-
     let search_id = collector.as_ref().map(DecisionCollector::session_id);
     if let Some(c) = collector {
         decision_log::spawn_flush(ctx.pool.clone(), c.into_flush_payload());
@@ -1214,7 +1195,7 @@ pub(super) fn scoring_config<'a>(
 }
 
 /// Extract the primary title from a MediaWant variant.
-fn media_want_title(mw: &nats_jobs::MediaWant) -> String {
+pub(super) fn media_want_title(mw: &nats_jobs::MediaWant) -> String {
     match mw {
         nats_jobs::MediaWant::Book { title, .. }
         | nats_jobs::MediaWant::Audiobook { title, .. }
@@ -1414,20 +1395,10 @@ async fn search_hash_index(pool: &PgPool, request: &StreamSearchRequest) -> Vec<
         .find(|(source, _)| source == "imdb")
         .map(|(_, id)| id.as_str());
 
-    if let Some(imdb) = imdb_id {
-        // Extract season/episode for filtered file lookup
-        let (season, episode) = match request.media_want.as_ref() {
-            Some(nats_jobs::MediaWant::TvEpisode {
-                season, episode, ..
-            }) => (season.parse::<i16>().ok(), episode.parse::<i16>().ok()),
-            Some(nats_jobs::MediaWant::TvSeason { season, .. }) => {
-                (season.parse::<i16>().ok(), None)
-            }
-            _ => (None, None),
-        };
-
-        let rows_with_files = hash_index::search_by_imdb_with_files(pool, imdb, season, episode)
+    if let (Some(imdb), Some(media_want)) = (imdb_id, request.media_want.as_ref()) {
+        let rows_with_files = hash_index::search_with_files(pool, &index_want(imdb, media_want))
             .await
+            .inspect_err(|error| warn!(%error, "Hash index search failed"))
             .unwrap_or_default();
 
         if !rows_with_files.is_empty() {
@@ -1968,74 +1939,6 @@ pub(super) fn strip_file_extension(filename: &str) -> String {
         }
     }
     filename.to_string()
-}
-
-/// Auto-index new hashes into the hash index in the background.
-/// Call after stream search completes to grow the index organically.
-fn background_index_releases(pool: PgPool, releases: Vec<Release>) {
-    if releases.is_empty() {
-        return;
-    }
-
-    tokio::spawn(async move {
-        let entries: Vec<hash_index::HashIndexEntry> = releases
-            .iter()
-            .filter_map(|r| {
-                let hash = r.info_hash.as_ref()?;
-                if hash.is_empty() {
-                    return None;
-                }
-
-                // Don't re-index things already from the hash index
-                if r.indexer.starts_with("hash_index:") {
-                    return None;
-                }
-
-                let parsed = parse_release(&r.title, "movies");
-                let quality_json = serde_json::to_value(&parsed.quality).ok();
-                let year = match &parsed.media {
-                    crate::parsing::ParsedMedia::Movie(m) => {
-                        m.year.and_then(|y| i16::try_from(y).ok())
-                    }
-                    _ => None,
-                };
-
-                // Extract IMDB ID from release external IDs
-                let imdb_id = r
-                    .external_ids
-                    .iter()
-                    .find(|eid| matches!(eid.source, crate::watch::ExternalIdSource::Imdb))
-                    .map(|eid| eid.id.clone());
-
-                let (season, episodes) = hash_index::derive_season_episodes(&r.title);
-
-                Some(hash_index::HashIndexEntry {
-                    info_hash: hash.to_lowercase(),
-                    imdb_id,
-                    tmdb_id: None,
-                    original_title: r.title.clone(),
-                    parsed_title: Some(parsed.title),
-                    year,
-                    quality: quality_json,
-                    size: if r.size > 0 { Some(r.size) } else { None },
-                    magnet_url: r.magnet_url.clone(),
-                    source: "live_search".to_string(),
-                    seeders: r.seeders,
-                    season,
-                    episodes,
-                })
-            })
-            .collect();
-
-        if !entries.is_empty() {
-            let count = entries.len();
-            if let Err(e) = hash_index::upsert_batch(&pool, &entries).await {
-                warn!(error = %e, "Failed to auto-index search results");
-            } else {
-                info!(count, "Auto-indexed search results into hash index");
-            }
-        }
-    });
 }
 
 /// Background-index Torrentio file entries into the torrent_hash_files table.

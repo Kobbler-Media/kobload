@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM unnest($1::text[]) AS wanted(info_hash)\n               WHERE NOT EXISTS (\n                   SELECT 1 FROM torrent_hash_index h WHERE h.info_hash = wanted.info_hash\n               )\n           ) AS \"missing!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "missing!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "43b762d8ba5637238bf265d2e57da42ed75b4688e7eabfef1f0cdc799b99801e"
+}

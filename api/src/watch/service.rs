@@ -16,6 +16,7 @@ use super::types::{Release, WatchMatchResponse};
 use crate::cpu_bound::run_cpu_bound;
 use crate::decision_log::{self, DecisionCollector, LogProviderCall, LogRelease};
 use crate::helpers::{release_matches_categories, resolve_categories_for_source};
+use crate::indexers::Access;
 use crate::media::{
     match_targets_from_media_want, media_type_key_to_quality_kind, search_terms_from_media_want,
 };
@@ -1616,7 +1617,11 @@ pub async fn process_releases(
     patterns: &[watch_repo::WatchPatternRow],
 ) {
     // Auto-index releases with info_hash into the hash index (background)
-    auto_index_releases_to_hash_index(state.pool.clone(), releases);
+    // A private torrent plays only through its own tracker, which the index can't tell anyone.
+    let access = crate::torrents::access(state.indexers.as_ref(), "", Some(source));
+    if access != Some(Access::Private) {
+        auto_index_releases_to_hash_index(state.pool.clone(), releases);
+    }
     let releases: Vec<Arc<Release>> = releases.iter().cloned().map(Arc::new).collect();
 
     let mut candidates: HashMap<CandidateKey, CandidateEntry> = HashMap::new();
@@ -1674,7 +1679,6 @@ async fn record_sightings(pool: &PgPool, sightings: &[Sighting]) {
 /// Auto-index releases from RSS/search into the hash index (background).
 /// Only indexes releases that have an info_hash (torrents).
 fn auto_index_releases_to_hash_index(pool: sqlx::PgPool, releases: &[Release]) {
-    use crate::parsing::parse_release;
     use crate::repositories::hash_index::{self, HashIndexEntry};
 
     // Regex-heavy parse over the full batch is pure CPU; run it via
@@ -1682,45 +1686,7 @@ fn auto_index_releases_to_hash_index(pool: sqlx::PgPool, releases: &[Release]) {
     let entries: Vec<HashIndexEntry> = run_cpu_bound(|| {
         releases
             .iter()
-            .filter_map(|r| {
-                let hash = r.info_hash.as_ref()?;
-                if hash.is_empty() {
-                    return None;
-                }
-
-                let parsed = parse_release(&r.title, "movies");
-                let quality_json = serde_json::to_value(&parsed.quality).ok();
-                let year = match &parsed.media {
-                    crate::parsing::ParsedMedia::Movie(m) => {
-                        m.year.and_then(|y| i16::try_from(y).ok())
-                    }
-                    _ => None,
-                };
-
-                let imdb_id = r
-                    .external_ids
-                    .iter()
-                    .find(|eid| matches!(eid.source, super::ExternalIdSource::Imdb))
-                    .map(|eid| eid.id.clone());
-
-                let (season, episodes) = hash_index::derive_season_episodes(&r.title);
-
-                Some(HashIndexEntry {
-                    info_hash: hash.to_lowercase(),
-                    imdb_id,
-                    tmdb_id: None,
-                    original_title: r.title.clone(),
-                    parsed_title: Some(parsed.title),
-                    year,
-                    quality: quality_json,
-                    size: if r.size > 0 { Some(r.size) } else { None },
-                    magnet_url: r.magnet_url.clone(),
-                    source: "rss".to_string(),
-                    seeders: r.seeders,
-                    season,
-                    episodes,
-                })
-            })
+            .filter_map(|release| HashIndexEntry::of_release(release, "rss"))
             .collect()
     });
 

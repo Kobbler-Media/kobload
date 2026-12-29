@@ -1541,7 +1541,7 @@ async fn search_hash_index_for_pattern(
 ) -> Vec<crate::watch::types::Release> {
     use crate::repositories::hash_index;
     use crate::services::stream::{
-        hash_index_rows_to_releases, hash_index_rows_with_files_to_releases,
+        hash_index_rows_to_releases, hash_index_rows_with_files_to_releases, index_want,
     };
 
     // Extract IMDB ID and media info for external API enrichment
@@ -1556,10 +1556,8 @@ async fn search_hash_index_for_pattern(
     // Search the now-enriched hash index, pulling per-file data so packs
     // with a file matching the wanted S/E get emitted per-file and parent-
     // NULL rows can still be recovered via file-level metadata.
-    if let Some(ref imdb) = imdb_id {
-        let imdb_season = season.and_then(|s| i16::try_from(s).ok());
-        let imdb_episode = episode.and_then(|e| i16::try_from(e).ok());
-        match hash_index::search_by_imdb_with_files(pool, imdb, imdb_season, imdb_episode).await {
+    if let (Some(imdb), Some(media_want)) = (&imdb_id, parsed_media_want) {
+        match hash_index::search_with_files(pool, &index_want(imdb, media_want)).await {
             Ok(rows) if !rows.is_empty() => {
                 let filtered: Vec<_> = rows
                     .into_iter()

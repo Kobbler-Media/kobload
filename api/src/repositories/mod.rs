@@ -13,6 +13,7 @@ pub mod engine_traffic;
 pub mod handler_type_defaults;
 pub mod hash_index;
 pub mod health;
+pub mod indexed_pages;
 pub mod indexer_category_mappings;
 pub mod indexer_rss_cache;
 pub mod jobs;

@@ -1,3 +1,4 @@
+pub mod catalog_sync;
 pub mod client_route;
 pub mod downloads;
 pub mod engine_traffic;
@@ -6,6 +7,7 @@ pub mod index_downloads;
 pub mod pause;
 pub mod protocol;
 pub mod search;
+pub mod site_index;
 pub mod speed;
 pub mod story;
 pub mod stream;

@@ -4,11 +4,6 @@
 //! For Newznab sources with stored capabilities, tries ID-based structured search
 //! first (no free-text query), then falls back to the text-based cascade.
 
-use std::time::Duration;
-
-use futures::StreamExt;
-use futures::stream::FuturesUnordered;
-use tokio::time::Instant;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -19,11 +14,9 @@ use crate::repositories::watch::{self as watch_repo, SearchContext};
 use crate::services::search::search_type_from_media_want;
 use crate::watch::{ExternalId, ExternalIdSource, Release};
 
-/// How much longer slower sites get once one has found something to play.
-const STRAGGLERS: Duration = Duration::from_secs(4);
-
 pub type SourceFilter = fn(&watch_repo::IndexerSourceRow) -> bool;
-pub type SourceAnswered<'a> = &'a (dyn Fn(usize, &[Release]) + Send + Sync);
+pub type SourceAnswered<'a> =
+    &'a (dyn Fn(usize, &watch_repo::IndexerSourceRow, &[Release]) + Send + Sync);
 
 pub struct SearchIndexersParams<'a> {
     pub ctx: &'a IndexerContext<'a>,
@@ -43,9 +36,8 @@ pub struct SearchIndexersParams<'a> {
     pub episode: Option<String>,
     pub source_filter: Option<SourceFilter>,
     pub on_source_answered: Option<SourceAnswered<'a>>,
-    /// How long someone waiting to press play gives the sites. Those kept for streaming are
-    /// asked too, and the slow ones are not waited for once another has found something.
-    pub for_streaming: Option<Duration>,
+    /// Asks the sites kept for streaming too.
+    pub for_streaming: bool,
 }
 
 #[derive(Clone)]
@@ -60,7 +52,7 @@ pub async fn search_indexers(params: &SearchIndexersParams<'_>) -> Result<Indexe
 
     let search_type = search_type_from_media_want(params.media_want);
 
-    let enabled_sources = if params.for_streaming.is_some() {
+    let enabled_sources = if params.for_streaming {
         watch_repo::list_streaming_sources(pool).await
     } else {
         watch_repo::list_enabled_sources(pool).await
@@ -95,8 +87,6 @@ pub async fn search_indexers(params: &SearchIndexersParams<'_>) -> Result<Indexe
             .enumerate()
             .map(|(index, source)| search_source(params, search_type, index, source));
         outcomes = futures::future::join_all(searches).await;
-    } else if let Some(patience) = params.for_streaming {
-        outcomes = search_side_by_side(params, search_type, &searchable_sources, patience).await;
     } else {
         for (index, source) in searchable_sources.iter().enumerate() {
             outcomes.push(search_source(params, search_type, index, source).await);
@@ -104,42 +94,6 @@ pub async fn search_indexers(params: &SearchIndexersParams<'_>) -> Result<Indexe
     }
 
     combine(outcomes)
-}
-
-async fn search_side_by_side(
-    params: &SearchIndexersParams<'_>,
-    search_type: SearchType,
-    sources: &[&watch_repo::IndexerSourceRow],
-    patience: Duration,
-) -> Vec<SourceOutcome> {
-    let mut searches: FuturesUnordered<_> = sources
-        .iter()
-        .enumerate()
-        .map(|(index, source)| async move {
-            let outcome = search_source(params, search_type, index, source).await;
-            (index, outcome)
-        })
-        .collect();
-    let mut outcomes = Vec::new();
-    let mut give_up_at = Instant::now() + patience;
-    loop {
-        match tokio::time::timeout_at(give_up_at, searches.next()).await {
-            Ok(Some((index, outcome))) => {
-                if matches!(&outcome, SourceOutcome::Answered(found) if !found.is_empty()) {
-                    give_up_at = give_up_at.min(Instant::now() + STRAGGLERS);
-                }
-                outcomes.push((index, outcome));
-            }
-            Ok(None) => break,
-            Err(_) => {
-                info!(sites = searches.len(), "Not waiting for the slower sites");
-                outcomes.push((sources.len(), SourceOutcome::NoAnswer));
-                break;
-            }
-        }
-    }
-    outcomes.sort_by_key(|(index, _)| *index);
-    outcomes.into_iter().map(|(_, outcome)| outcome).collect()
 }
 
 enum SourceOutcome {
@@ -244,7 +198,7 @@ async fn search_source(
         Ok(source_releases) => {
             let _ = watch_repo::record_success(pool, source.id).await;
             if let Some(on_source_answered) = params.on_source_answered {
-                on_source_answered(index, &source_releases);
+                on_source_answered(index, source, &source_releases);
             }
             SourceOutcome::Answered(source_releases)
         }

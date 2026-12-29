@@ -139,6 +139,8 @@ pub struct MockIndexer {
     source_delays: Mutex<HashMap<Uuid, Duration>>,
     source_results: Mutex<HashMap<Uuid, Vec<Release>>>,
     source_errors: Mutex<HashMap<Uuid, axum::http::StatusCode>>,
+    pages: Mutex<HashMap<String, String>>,
+    page_reads: AtomicUsize,
     searches: AtomicUsize,
     searched_episodes: Mutex<BTreeSet<String>>,
 }
@@ -155,6 +157,8 @@ impl MockIndexer {
             source_delays: Mutex::new(HashMap::new()),
             source_results: Mutex::new(HashMap::new()),
             source_errors: Mutex::new(HashMap::new()),
+            pages: Mutex::new(HashMap::new()),
+            page_reads: AtomicUsize::new(0),
             searches: AtomicUsize::new(0),
             searched_episodes: Mutex::new(BTreeSet::new()),
         }
@@ -195,6 +199,16 @@ impl MockIndexer {
 
     pub fn take_searched_episodes(&self) -> BTreeSet<String> {
         std::mem::take(&mut self.searched_episodes.lock().unwrap())
+    }
+
+    /// What a release's own page links to.
+    pub fn set_page(&self, url: &str, download: &str) {
+        let mut pages = self.pages.lock().unwrap();
+        pages.insert(url.to_string(), download.to_string());
+    }
+
+    pub fn page_reads(&self) -> usize {
+        self.page_reads.load(Ordering::SeqCst)
     }
 
     pub fn searches(&self) -> usize {
@@ -309,6 +323,17 @@ impl IndexerHandler for MockIndexer {
         _source: &watch_repo::IndexerSourceRow,
     ) -> Result<Vec<Release>, IndexerError> {
         Ok(self.rss_results.lock().unwrap().clone())
+    }
+
+    async fn prepare_download(
+        &self,
+        _ctx: &IndexerContext<'_>,
+        _source: &watch_repo::IndexerSourceRow,
+        download_url: &str,
+    ) -> Result<String, IndexerError> {
+        self.page_reads.fetch_add(1, Ordering::SeqCst);
+        let page = self.pages.lock().unwrap().get(download_url).cloned();
+        Ok(page.unwrap_or_else(|| download_url.to_string()))
     }
 }
 

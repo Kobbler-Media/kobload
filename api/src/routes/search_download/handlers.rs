@@ -154,7 +154,7 @@ async fn search_and_download(
             episode: None,
             source_filter: None,
             on_source_answered: None,
-            for_streaming: None,
+            for_streaming: false,
         })
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e))?

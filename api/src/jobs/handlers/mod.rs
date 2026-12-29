@@ -8,6 +8,8 @@ mod definition_update;
 mod grab_held_match;
 pub(crate) mod hash_index_bootstrap;
 pub(crate) mod hash_index_import;
+mod index_catalogs;
+mod index_sites;
 mod indexer_sync;
 mod job_cleanup;
 mod metadata_extraction;
@@ -34,6 +36,8 @@ pub use grab_held_match::GrabHeldMatchHandler;
 pub(crate) use grab_held_match::grab_held_match_core;
 pub use hash_index_bootstrap::HashIndexBootstrapHandler;
 pub use hash_index_import::HashIndexImportHandler;
+pub use index_catalogs::{CatalogAddresses, IndexCatalogsHandler};
+pub use index_sites::IndexSitesHandler;
 pub use indexer_sync::IndexerSyncHandler;
 pub use job_cleanup::JobCleanupHandler;
 pub use metadata_extraction::{

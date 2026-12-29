@@ -118,7 +118,7 @@ pub async fn search_since(pool: &PgPool, since: time::OffsetDateTime) -> Result<
 ///   explicitly contains the requested episode. Bare packs (parent
 ///   `episodes IS NULL`) are NOT returned — without file-level data we can't
 ///   prove they contain the wanted episode. Callers that need file-level
-///   fallback should use [`search_by_imdb_with_files`].
+///   fallback should use [`search_with_files`].
 pub async fn search_by_imdb(
     pool: &PgPool,
     imdb_id: &str,
@@ -214,12 +214,25 @@ pub struct HashIndexRowWithFiles {
     pub files: Vec<HashFileEntry>,
 }
 
-/// Search by IMDB ID with per-file data attached.
+/// The film, or the part of a show, a search is after.
+#[derive(Debug, Clone, Default)]
+pub struct IndexWant {
+    pub imdb_id: String,
+    /// Names it goes by, for the rows that carry no IMDb id.
+    pub titles: Vec<String>,
+    /// A film's: another film of the same name is told apart only by it.
+    pub year: Option<i16>,
+    pub season: Option<i16>,
+    pub episode: Option<i16>,
+}
+
+/// Search by IMDB ID, or by name where a row has none, with per-file data attached.
 ///
 /// A row passes on parent match OR via a file inside the torrent. Three
 /// modes depending on supplied args:
 ///
-/// * IMDB only (season/episode both `None`) — every row for that IMDB id.
+/// * IMDB only (season/episode both `None`) — every row for that IMDB id, and by name only films
+///   of that year.
 /// * IMDB + season — parent season matches, OR a video file inside is at
 ///   that season. Packs at the right season pass via the parent branch.
 /// * IMDB + season + episode — parent season matches AND parent's `episodes`
@@ -230,12 +243,11 @@ pub struct HashIndexRowWithFiles {
 ///
 /// Dropped: parent at wrong season with no matching file; parent with NULL
 /// season and no matching file.
-pub async fn search_by_imdb_with_files(
+pub async fn search_with_files(
     pool: &PgPool,
-    imdb_id: &str,
-    season: Option<i16>,
-    episode: Option<i16>,
+    want: &IndexWant,
 ) -> Result<Vec<HashIndexRowWithFiles>> {
+    let named = named_or_identified(pool, want).await?;
     let rows = sqlx::query(
         r#"SELECT h.info_hash, h.imdb_id, h.tmdb_id, h.original_title, h.parsed_title,
                   h.year, h.quality, h.size, h.magnet_url, h.source, h.seeders,
@@ -247,9 +259,9 @@ pub async fn search_by_imdb_with_files(
                AND f.media_type = 'video'
                AND ($2::smallint IS NULL OR f.season IS NULL OR f.season = $2)
                AND ($3::smallint IS NULL OR f.episodes IS NULL OR f.episodes @> ARRAY[$3]::smallint[])
-           WHERE h.imdb_id = $1
+           WHERE h.info_hash = ANY($1)
              AND (
-               -- IMDB only — no season/episode filtering.
+               -- No season/episode filtering.
                $2::smallint IS NULL
                -- Parent matches the requested season. For season-only
                -- queries any episodes layout passes (packs too). For
@@ -280,9 +292,9 @@ pub async fn search_by_imdb_with_files(
            ORDER BY h.size DESC NULLS LAST, h.info_hash, f.file_idx ASC NULLS LAST
            LIMIT 5000"#,
     )
-    .bind(imdb_id)
-    .bind(season)
-    .bind(episode)
+    .bind(&named)
+    .bind(want.season)
+    .bind(want.episode)
     .fetch_all(pool)
     .await?;
 
@@ -335,6 +347,36 @@ pub async fn search_by_imdb_with_files(
     }
 
     without_fakes(pool, result, |r| &r.info_hash).await
+}
+
+/// Torrents that carry the IMDb id, or none but one of the names. Asked in steps because the
+/// planner can't tell how few rows a computed name matches, and then reads the files table whole.
+async fn named_or_identified(pool: &PgPool, want: &IndexWant) -> Result<Vec<String>> {
+    let keys: Vec<String> = sqlx::query_scalar!(
+        r#"SELECT DISTINCT hash_title_key(title) AS "key!" FROM unnest($1::text[]) AS title
+           WHERE hash_title_key(title) <> ''"#,
+        &want.titles,
+    )
+    .fetch_all(pool)
+    .await?;
+    let hashes = sqlx::query_scalar!(
+        r#"SELECT info_hash AS "info_hash!" FROM torrent_hash_index WHERE imdb_id = $1
+           UNION
+           SELECT info_hash FROM torrent_hash_index
+           WHERE imdb_id IS NULL
+             AND hash_title_key(parsed_title) = ANY($2)
+             AND (
+               $3::smallint IS NOT NULL
+               OR (season IS NULL AND ($4::smallint IS NULL OR year BETWEEN $4 - 1 AND $4 + 1))
+             )"#,
+        want.imdb_id,
+        &keys,
+        want.season,
+        want.year,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(hashes)
 }
 
 /// Drops torrents whose only indexed video is a decoy. A second query rather than a join:
@@ -423,7 +465,7 @@ pub async fn bulk_insert(pool: &PgPool, entries: &[HashIndexEntry]) -> Result<u6
         return Ok(0);
     }
 
-    upsert_entries(pool, entries, 2000).await
+    upsert_entries(pool, entries, 2000, false).await
 }
 
 /// Upsert a batch of entries — for incremental updates from search results, APIs, etc.
@@ -432,7 +474,55 @@ pub async fn upsert_batch(pool: &PgPool, entries: &[HashIndexEntry]) -> Result<u
     if entries.is_empty() {
         return Ok(0);
     }
-    upsert_entries(pool, entries, 500).await
+    upsert_entries(pool, entries, 500, false).await
+}
+
+/// Adds torrents from far back in a site's list. Not marked as seen now, so they don't crowd
+/// new ones out of [`search_since`].
+pub async fn add_old(pool: &PgPool, entries: &[HashIndexEntry]) -> Result<u64> {
+    upsert_entries(pool, entries, 500, true).await
+}
+
+/// Whether every one of these is in the index already.
+pub async fn all_known(pool: &PgPool, info_hashes: &[&str]) -> Result<bool> {
+    let missing = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM unnest($1::text[]) AS wanted(info_hash)
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM torrent_hash_index h WHERE h.info_hash = wanted.info_hash
+               )
+           ) AS "missing!""#,
+        info_hashes as &[&str],
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(!missing)
+}
+
+/// IMDb ids of the shows in the index, in order, from after the given one.
+pub async fn show_ids_after(pool: &PgPool, after: &str, limit: i64) -> Result<Vec<String>> {
+    let ids = sqlx::query_scalar!(
+        r#"SELECT DISTINCT imdb_id AS "imdb_id!" FROM torrent_hash_index
+           WHERE imdb_id > $1 AND season IS NOT NULL
+           ORDER BY 1 LIMIT $2"#,
+        after,
+        limit,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(ids)
+}
+
+/// Whether anything is set up that plays or downloads what the index lists.
+pub async fn is_used(pool: &PgPool) -> Result<bool> {
+    let used = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM debrid_providers WHERE enabled AND provider_type <> 'usenet')
+               OR EXISTS (SELECT 1 FROM download_clients WHERE enabled AND client_type = 'debrid')
+               AS "used!""#
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(used)
 }
 
 /// Encode an Option<Vec<i16>> as the Postgres array-literal string form
@@ -458,6 +548,7 @@ async fn upsert_entries(
     pool: &PgPool,
     entries: &[HashIndexEntry],
     chunk_size: usize,
+    old: bool,
 ) -> Result<u64> {
     let mut entries = dedup_entries(entries);
     // Several callers upsert overlapping hashes concurrently; a fixed (byte)
@@ -491,10 +582,11 @@ async fn upsert_entries(
             r#"INSERT INTO torrent_hash_index
                    (info_hash, imdb_id, tmdb_id, original_title, parsed_title,
                     year, quality, size, magnet_url, source, seeders,
-                    season, episodes)
+                    season, episodes, last_seen)
                SELECT info_hash, imdb_id, tmdb_id, original_title, parsed_title,
                       year, quality, size, magnet_url, source, seeders,
-                      season, ep_lit::smallint[]
+                      season, ep_lit::smallint[],
+                      CASE WHEN $14 THEN 'epoch'::timestamptz ELSE NOW() END
                FROM unnest(
                    $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
                    $6::smallint[], $7::jsonb[], $8::bigint[], $9::text[], $10::text[], $11::int[],
@@ -503,7 +595,7 @@ async fn upsert_entries(
                       year, quality, size, magnet_url, source, seeders,
                       season, ep_lit)
                ON CONFLICT (info_hash) DO UPDATE SET
-                   last_seen = NOW(),
+                   last_seen = GREATEST(torrent_hash_index.last_seen, EXCLUDED.last_seen),
                    imdb_id = COALESCE(torrent_hash_index.imdb_id, EXCLUDED.imdb_id),
                    tmdb_id = COALESCE(torrent_hash_index.tmdb_id, EXCLUDED.tmdb_id),
                    quality = CASE
@@ -540,6 +632,7 @@ async fn upsert_entries(
         .bind(&seeders as &[Option<i32>])
         .bind(&seasons as &[Option<i16>])
         .bind(&episodes_lit as &[Option<String>])
+        .bind(old)
         .execute(pool)
         .await?;
 
@@ -638,6 +731,7 @@ pub async fn drop_secondary_indexes(pool: &PgPool) -> std::result::Result<(), sq
         "DROP INDEX IF EXISTS idx_hash_index_imdb;
          DROP INDEX IF EXISTS idx_hash_index_tmdb;
          DROP INDEX IF EXISTS idx_hash_index_title;
+         DROP INDEX IF EXISTS idx_hash_index_title_key;
          DROP INDEX IF EXISTS idx_hash_index_source;
          DROP INDEX IF EXISTS idx_hash_index_imdb_season;
          DROP INDEX IF EXISTS idx_hash_index_episodes_gin;
@@ -781,6 +875,7 @@ pub async fn recreate_secondary_indexes(pool: &PgPool) -> std::result::Result<()
         "CREATE INDEX IF NOT EXISTS idx_hash_index_imdb ON torrent_hash_index(imdb_id) WHERE imdb_id IS NOT NULL;
          CREATE INDEX IF NOT EXISTS idx_hash_index_tmdb ON torrent_hash_index(tmdb_id) WHERE tmdb_id IS NOT NULL;
          CREATE INDEX IF NOT EXISTS idx_hash_index_title ON torrent_hash_index USING gin(to_tsvector('english', original_title));
+         CREATE INDEX IF NOT EXISTS idx_hash_index_title_key ON torrent_hash_index(hash_title_key(parsed_title), season) WHERE imdb_id IS NULL;
          CREATE INDEX IF NOT EXISTS idx_hash_index_source ON torrent_hash_index(source);
          CREATE INDEX IF NOT EXISTS idx_hash_index_imdb_season ON torrent_hash_index(imdb_id, season) WHERE imdb_id IS NOT NULL;
          CREATE INDEX IF NOT EXISTS idx_hash_index_episodes_gin ON torrent_hash_index USING gin(episodes) WHERE episodes IS NOT NULL;

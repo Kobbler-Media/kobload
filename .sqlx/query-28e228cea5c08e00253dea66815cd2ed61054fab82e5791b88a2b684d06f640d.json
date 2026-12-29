@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT info_hash AS \"info_hash!\" FROM torrent_hash_index WHERE imdb_id = $1\n           UNION\n           SELECT info_hash FROM torrent_hash_index\n           WHERE imdb_id IS NULL\n             AND hash_title_key(parsed_title) = ANY($2)\n             AND (\n               $3::smallint IS NOT NULL\n               OR (season IS NULL AND ($4::smallint IS NULL OR year BETWEEN $4 - 1 AND $4 + 1))\n             )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "info_hash!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "28e228cea5c08e00253dea66815cd2ed61054fab82e5791b88a2b684d06f640d"
+}
