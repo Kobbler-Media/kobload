@@ -8,7 +8,7 @@ use axum::{
     },
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::convert::Infallible;
 use std::time::Duration;
 use tokio_stream::{StreamExt, wrappers::BroadcastStream};
@@ -89,11 +89,11 @@ pub async fn list_watch_matches(
     let mut items = Vec::with_capacity(list_response.items.len());
     for row in list_response.items {
         let id = row.watch_pattern_id;
-        if !titles.contains_key(&id) {
+        if let Entry::Vacant(title) = titles.entry(id) {
             let want = watch_repo::get_pattern_by_id(&state.pool, id)
                 .await
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            titles.insert(id, want.as_ref().map(super::wanted::title));
+            title.insert(want.as_ref().map(super::wanted::title));
         }
         items.push(MatchItem {
             found: row.into(),

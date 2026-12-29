@@ -1,26 +1,27 @@
+import { sveltekit } from '@sveltejs/kit/vite';
 import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
-import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vitest/config';
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
-  return {
-    plugins: [
-      sveltekit({
-        preprocess: vitePreprocess(),
-        adapter: adapter({ fallback: 'index.html' })
-      })
-    ],
-    server: {
-      proxy: {
-        '/api': {
-          // VITE_PROXY_TARGET for docker (http://api:8080), fallback to localhost for local dev
-          target: env.VITE_PROXY_TARGET || 'http://localhost:7080',
-          changeOrigin: true,
-          ws: true // Enable WebSocket proxying for /api/v1/library/stream
-        }
-      }
-    }
-  };
+export default defineConfig({
+	plugins: [
+		sveltekit({
+			preprocess: vitePreprocess(),
+			adapter: adapter({ fallback: '200.html' })
+		})
+	],
+	server: {
+		port: 5197,
+		strictPort: true,
+		proxy: {
+			'/api': {
+				target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:7080',
+				changeOrigin: true
+			}
+		}
+	},
+	test: {
+		include: ['src/**/*.test.ts'],
+		environment: 'node'
+	}
 });
