@@ -49,6 +49,7 @@ pub mod torrents;
 pub mod trash_filters;
 pub mod types;
 pub mod usenet;
+pub mod video_damage;
 pub mod video_length;
 pub mod vpn;
 pub mod wanted_name;

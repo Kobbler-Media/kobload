@@ -13,6 +13,10 @@ pub const SHORT: &str = "video_3min.mkv";
 pub const FULL: &str = "video_45min.mkv";
 /// Its length is past the first 64 KB, as in an MP4 not made for streaming.
 pub const FULL_INDEX_LAST: &str = "video_45min_index_last.mp4";
+/// A 24 fps pan captured at 30 fps, with every fourth frame lost on the way.
+pub const LOST_FRAMES: &str = "video_lost_frames.mkv";
+/// The same pan carried in 30 fps whole.
+pub const PULLDOWN: &str = "video_pulldown.mkv";
 
 pub fn fixture(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

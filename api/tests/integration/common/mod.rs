@@ -8,6 +8,7 @@
 pub mod client;
 pub mod debrid_mock;
 pub mod entry_points;
+pub mod grab;
 pub mod mocks;
 pub mod provider_fakes;
 pub mod resolve_fixture;

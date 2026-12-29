@@ -26,6 +26,7 @@ mod disabled_client_poll_test;
 mod download_history_test;
 mod download_length_test;
 mod download_list_test;
+mod dropped_frames_test;
 mod e2e_want_test;
 mod e2e_watch_match_test;
 mod early_release_test;

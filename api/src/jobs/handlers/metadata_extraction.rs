@@ -24,6 +24,7 @@ use crate::nats::NatsState;
 use crate::parsing::file::{VIDEO_EXTENSIONS, is_decoy_video};
 use crate::parsing::{FileRole, classify_file, extract_file_metadata, parse_release};
 use crate::repositories::{app_settings, downloads as downloads_repo, watch as watch_repo};
+use crate::video_damage;
 use crate::video_length::Expected;
 use nats_jobs::{DownloadCompletedEvent, DownloadFileInfo, FileGroupInfo, ReleaseInfo};
 use tokio_util::sync::CancellationToken;
@@ -213,13 +214,19 @@ impl JobHandler for MetadataExtractionHandler {
         // Fake/premature releases (e.g. .exe bundles with no actual video) should be
         // failed here so Kobbler never sees them, and re-search can find a real release.
         let unusable = if has_valid_content(&enriched_files, media_kind) {
-            too_short(
-                &self.pool,
-                download_id,
-                &enriched_files,
-                &release_interpretation,
-            )
-            .await
+            match auto_grabbed_want(&self.pool, download_id).await {
+                Some(want) => {
+                    unwatchable(
+                        &self.pool,
+                        &want,
+                        &enriched_files,
+                        &release_interpretation,
+                        &cancel,
+                    )
+                    .await
+                }
+                None => None,
+            }
         } else {
             Some(format!(
                 "No valid {media_kind} content files found (files: {})",
@@ -230,6 +237,7 @@ impl JobHandler for MetadataExtractionHandler {
                     .join(", ")
             ))
         };
+        nats_jobs::check_cancelled(&cancel)?;
         if let Some(reason) = unusable {
             warn!(download_id = %download_id, %reason, "Marking download as failed — no usable content");
 
@@ -653,18 +661,11 @@ fn holds_film(file: &ScannedFile) -> bool {
 /// a video whose length could not be read.
 async fn too_short(
     pool: &PgPool,
-    download_id: Uuid,
+    want: &nats_jobs::MediaWant,
     files: &[ScannedFile],
     release: &crate::parsing::ParsedRelease,
 ) -> Option<String> {
-    let want = watch_repo::auto_grabbed_want(pool, download_id)
-        .await
-        .inspect_err(|e| warn!(%download_id, error = %e, "Failed to load the want of a download"))
-        .ok()??;
-    let want: nats_jobs::MediaWant = serde_json::from_value(want).ok()?;
-    let longest = files
-        .iter()
-        .filter(|f| is_video_ext(&f.extension) && !is_decoy_video(&f.relative_path))
+    let longest = playable(files)
         .map(|f| f.file_metadata.as_ref().and_then(|m| m.duration_seconds))
         .collect::<Option<Vec<f64>>>()?
         .into_iter()
@@ -672,9 +673,42 @@ async fn too_short(
     let unlisted_minutes = app_settings::get_min_video_minutes(pool)
         .await
         .unwrap_or(app_settings::DEFAULT_MIN_VIDEO_MINUTES);
-    Expected::for_release(&want, release)
+    Expected::for_release(want, release)
         .too_short(longest, unlisted_minutes)
         .map(|why| format!("Fake release: {why}"))
+}
+
+/// What a grab was made for, or `None` when a person picked it and it is theirs to judge.
+async fn auto_grabbed_want(pool: &PgPool, download_id: Uuid) -> Option<nats_jobs::MediaWant> {
+    let want = watch_repo::auto_grabbed_want(pool, download_id)
+        .await
+        .inspect_err(|e| warn!(%download_id, error = %e, "Failed to load the want of a download"))
+        .ok()??;
+    serde_json::from_value(want).ok()
+}
+
+async fn unwatchable(
+    pool: &PgPool,
+    want: &nats_jobs::MediaWant,
+    files: &[ScannedFile],
+    release: &crate::parsing::ParsedRelease,
+    cancel: &CancellationToken,
+) -> Option<String> {
+    if let Some(why) = too_short(pool, want, files, release).await {
+        return Some(why);
+    }
+    for file in playable(files) {
+        if let Some(why) = video_damage::dropped_frames(&file.absolute_path, cancel).await {
+            return Some(why);
+        }
+    }
+    None
+}
+
+fn playable(files: &[ScannedFile]) -> impl Iterator<Item = &ScannedFile> {
+    files
+        .iter()
+        .filter(|f| is_video_ext(&f.extension) && !is_decoy_video(&f.relative_path))
 }
 
 /// Check whether the enriched files contain at least one file that is valid
