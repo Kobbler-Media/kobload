@@ -1,32 +1,27 @@
 <script lang="ts">
 	import { BulkBar, Confirm, ScoreBar, Segmented } from '@koblibs/ui';
-	import type { WatchMatch } from '#lib/api/wanted.js';
+	import { route } from '#lib/shell/link.js';
 	import { toTone } from '#lib/ui/tone.js';
 	import { toggled } from '#lib/ui/sets.js';
 	import Card from './Card.svelte';
 	import { searchLogHref } from './links.js';
-	import { MATCH_FILTERS, matchMeta, matchScore, matchVerdict, type MatchFilter } from './match.js';
+	import {
+		MATCH_FILTERS,
+		matchHow,
+		matchMeta,
+		matchScore,
+		matchVerdict,
+		type MatchFilter
+	} from './match.js';
+	import type { MatchList } from './matches.svelte.js';
 
 	let {
 		wantId,
-		matches,
-		more,
-		busy,
-		filter,
-		onfilter,
-		onmore,
-		onreject,
-		onbulk
+		list
 	}: {
-		wantId: string;
-		matches: WatchMatch[];
-		more: boolean;
-		busy: boolean;
-		onmore: () => void;
-		filter: MatchFilter;
-		onfilter: (f: MatchFilter) => void;
-		onreject: (m: WatchMatch) => void;
-		onbulk: (what: 'reject' | 'delete', ids: string[]) => Promise<void>;
+		/** Left out to list what was found for every want, newest first. */
+		wantId?: string;
+		list: MatchList;
 	} = $props();
 
 	let selecting = $state(false);
@@ -43,15 +38,18 @@
 	}
 
 	async function bulk(what: 'reject' | 'delete') {
-		await onbulk(what, [...selected]);
+		await list.bulk(what, [...selected]);
 		confirmDelete = false;
 		clear();
 	}
 
 	const ranked = $derived(
-		[...matches].sort(
-			(a, b) => b.match_score - a.match_score || Date.parse(b.created_at) - Date.parse(a.created_at)
-		)
+		wantId
+			? [...list.items].sort(
+					(a, b) =>
+						b.match_score - a.match_score || Date.parse(b.created_at) - Date.parse(a.created_at)
+				)
+			: list.items
 	);
 </script>
 
@@ -59,15 +57,15 @@
 	<header class="h">
 		<h2>What we found</h2>
 		<span class="muted">
-			{matches.length}{more ? '+' : ''}
-			{matches.length === 1 ? 'release' : 'releases'}
+			{list.items.length}{list.next ? '+' : ''}
+			{list.items.length === 1 ? 'release' : 'releases'}
 		</span>
 	</header>
 	<Segmented
 		label="Show"
 		options={MATCH_FILTERS.map(({ value, label }) => ({ value, label }))}
-		value={filter}
-		onchange={(v) => onfilter(v as MatchFilter)}
+		value={list.filter}
+		onchange={(v) => list.setFilter(v as MatchFilter)}
 	/>
 	{#if ranked.length}
 		<ol class="found">
@@ -84,12 +82,22 @@
 							/>
 						</label>
 					{:else}
-						<span class="rank muted">{i + 1}</span>
+						<span class="rank muted">{wantId ? i + 1 : ''}</span>
 					{/if}
 					<div class="txt">
+						{#if !wantId && m.watch_pattern_id}
+							<a class="for" href={route('/wanted/[id]', { id: m.watch_pattern_id })}>
+								{m.want_title ?? 'A wanted item'}
+							</a>
+						{/if}
 						<p class="name">{m.release_title}</p>
-						<p class="muted meta">{matchMeta(m)}</p>
-						<p class="verdict" data-tone={toTone(v.tone)}>{v.text}</p>
+						<p class="muted meta">{[matchMeta(m), matchHow(m)].filter(Boolean).join(' · ')}</p>
+						<p class="verdict" data-tone={toTone(v.tone)}>
+							{v.text}
+							{#if !wantId && m.download_id}
+								<a href={route('/downloads/[id]', { id: m.download_id })}>See the download</a>
+							{/if}
+						</p>
 					</div>
 					<div class="side">
 						<ScoreBar value={matchScore(m)} />
@@ -97,8 +105,8 @@
 							<button
 								class="btn btn-ghost btn-sm"
 								type="button"
-								disabled={busy}
-								onclick={() => onreject(m)}
+								disabled={list.busy}
+								onclick={() => list.reject(m)}
 							>
 								Not it
 							</button>
@@ -109,14 +117,18 @@
 		</ol>
 	{:else}
 		<p class="muted">
-			Nothing found yet. Every release we see for this shows up here with why we took it or not.
+			{list.filter !== 'all' || list.search.trim()
+				? 'Nothing like that.'
+				: 'Nothing found yet. Every release we see for a want shows up here with why we took it or not.'}
 		</p>
 	{/if}
 	<div class="actions">
-		{#if more}<button class="link" type="button" disabled={busy} onclick={onmore}>
+		{#if list.next}<button class="link" type="button" disabled={list.busy} onclick={list.more}>
 				Show more
 			</button>{/if}
-		<a class="link" href={searchLogHref(wantId)}>See every search and its scoring</a>
+		{#if wantId}
+			<a class="link" href={searchLogHref(wantId)}>See every search and its scoring</a>
+		{/if}
 		{#if ranked.length && !selecting}
 			<button class="btn btn-ghost btn-sm end" type="button" onclick={() => (selecting = true)}>
 				Select
@@ -128,7 +140,12 @@
 	{#if selecting && selected.size}
 		<BulkBar label="Selected releases" count="{selected.size} selected" onClear={clear}>
 			{#snippet actions()}
-				<button class="btn btn-quiet" type="button" disabled={busy} onclick={() => bulk('reject')}>
+				<button
+					class="btn btn-quiet"
+					type="button"
+					disabled={list.busy}
+					onclick={() => bulk('reject')}
+				>
 					Not it
 				</button>
 			{/snippet}
@@ -187,6 +204,12 @@
 	.rank {
 		font-size: var(--fs-sm);
 		padding-top: 2px;
+	}
+	.for,
+	.verdict a {
+		color: var(--action);
+		font-size: var(--fs-sm);
+		font-weight: 600;
 	}
 	.name {
 		font-weight: 600;

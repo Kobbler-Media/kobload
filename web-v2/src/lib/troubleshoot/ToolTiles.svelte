@@ -2,6 +2,7 @@
 	import type { Component } from 'svelte';
 	import Search from '@lucide/svelte/icons/search';
 	import List from '@lucide/svelte/icons/list';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import Play from '@lucide/svelte/icons/play';
 	import Server from '@lucide/svelte/icons/server';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -21,6 +22,12 @@
 			title: 'Search log',
 			body: 'Every search, the releases it saw, and why each won or lost.',
 			icon: Search
+		},
+		{
+			href: link('/troubleshoot/matches'),
+			title: 'Found for your wants',
+			body: 'Every release that matched something in Wanted, and what we did with it.',
+			icon: ListChecks
 		},
 		{
 			href: link('/troubleshoot/feeds'),

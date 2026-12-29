@@ -20,6 +20,7 @@
 	import { subscribe } from '#lib/state/events.svelte.js';
 	import { ui } from '#lib/state/ui.svelte.js';
 	import { pill } from '#lib/ui/tone.js';
+	import { wantTitle } from '#lib/wanted/want.js';
 
 	let { data } = $props();
 
@@ -83,9 +84,14 @@
 			"Couldn't look at the files again"
 		);
 
+	function findAnother() {
+		menuOpen = false;
+		ui.openFind(d.title ?? d.name, data.want ?? null);
+	}
+
 	function onaction(action: string) {
 		if (action === 'reingest') reingesting = true;
-		else if (action === 'pick_another') ui.openFind(d.title ?? d.name);
+		else if (action === 'pick_another') findAnother();
 		// No endpoint does this yet; the ruled-out words live with the rules.
 		else if (action === 'skip_soundtracks') void goto(link('/settings/rules'));
 	}
@@ -103,6 +109,11 @@
 		<div class="what">
 			<h1>{rowTitle(d)}</h1>
 			<p class="muted">{headerLine(d)}</p>
+			{#if data.want}
+				<a class="want" href={route('/wanted/[id]', { id: data.want.id })}>
+					For {wantTitle(data.want)} in Wanted
+				</a>
+			{/if}
 		</div>
 		<div class="actions">
 			<StatusPill {...pill(rowPill(d))} />
@@ -153,11 +164,7 @@
 					<button type="button" role="menuitem" disabled={isActive(d)} onclick={doRescan}>
 						Rescan files
 					</button>
-					<button
-						type="button"
-						role="menuitem"
-						onclick={() => ((menuOpen = false), ui.openFind(d.title ?? d.name))}
-					>
+					<button type="button" role="menuitem" onclick={findAnother}>
 						Find another release
 					</button>
 					<hr />
@@ -311,6 +318,14 @@
 	}
 	.what p {
 		margin: 6px 0 0;
+	}
+	.want {
+		display: inline-flex;
+		align-items: center;
+		min-height: 32px;
+		color: var(--action);
+		font-size: var(--fs-sm);
+		font-weight: 600;
 	}
 	.actions {
 		display: flex;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import { BulkBar, Confirm, EmptyState, Menu, Segmented, advanced, toasts } from '@koblibs/ui';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Search from '@lucide/svelte/icons/search';
@@ -50,6 +51,7 @@
 	let confirmDelete = $state(false);
 	let busy = $state(false);
 
+	const focus = $derived(page.url.searchParams.get('review'));
 	const profileNames = $derived(new Map(data.profiles.map((p) => [p.id, p.name])));
 	const rules = (w: Want) => {
 		const id = w.media_want?.quality_profile_id;
@@ -65,6 +67,7 @@
 
 	const STATE_ORDER: WantState[] = [
 		'looking',
+		'holding',
 		'not_out',
 		'downloading',
 		'improving',
@@ -104,10 +107,10 @@
 	async function loadRest(cursor: string | null) {
 		try {
 			while (cursor) {
-				const page = await listWanted({ cursor, limit: 100 });
+				const more = await listWanted({ cursor, limit: 100 });
 				const have = new Set(wants.map((w) => w.id));
-				wants = [...wants, ...page.items.filter((w) => !have.has(w.id))];
-				cursor = page.next_cursor;
+				wants = [...wants, ...more.items.filter((w) => !have.has(w.id))];
+				cursor = more.next_cursor;
 			}
 		} catch (e) {
 			toasts.error("Couldn't load every wanted item", e);
@@ -234,7 +237,13 @@
 		</div>
 	</header>
 
-	<ReviewSection items={review} onchange={refreshReview} />
+	<ReviewSection
+		title="Is this the right one?"
+		sub="We grabbed these but weren't sure. Your answer teaches kobload."
+		items={review.filter((r) => r.kind === 'doubtful')}
+		{focus}
+		onchange={refreshReview}
+	/>
 
 	{#if wants.length}
 		<div class="filters">
@@ -287,6 +296,15 @@
 			detail="When you ask Kobbler for something it can't find in your library, it shows up here."
 		/>
 	{/if}
+
+	<ReviewSection
+		title="Not found in time"
+		sub="Past their date with nothing that matched. We keep looking either way."
+		items={review.filter((r) => r.kind !== 'doubtful')}
+		{focus}
+		folded
+		onchange={refreshReview}
+	/>
 
 	{#if selecting && selected.size}
 		<BulkBar

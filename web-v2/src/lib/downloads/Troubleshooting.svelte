@@ -1,9 +1,5 @@
 <script lang="ts">
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import { goto } from '$app/navigation';
-	import { toasts } from '@koblibs/ui';
-	import { getWantDetail } from '#lib/api/wanted.js';
-	import { route } from '#lib/shell/link.js';
 	import type { DownloadDetail, DownloadEvent } from '#lib/api/types.js';
 	import { idFacts, kobblerFacts } from './detail.js';
 
@@ -15,18 +11,6 @@
 	const sourceName = $derived(
 		typeof d.release_payload?.indexer === 'string' ? d.release_payload.indexer : (d.source ?? '')
 	);
-	async function openWant() {
-		if (!d.watch_pattern_source_system || !d.watch_pattern_source_id) return;
-		try {
-			const w = await getWantDetail({
-				source_system: d.watch_pattern_source_system,
-				source_id: d.watch_pattern_source_id
-			});
-			await goto(route('/wanted/[id]', { id: w.pattern.id }));
-		} catch (e) {
-			toasts.error("Couldn't open the want", e);
-		}
-	}
 	const metadata = $derived(d.metadata && Object.keys(d.metadata).length ? d.metadata : null);
 </script>
 
@@ -102,11 +86,6 @@
 			{#each ids as [k, v] (k)}<dt>{k}</dt>
 				<dd><code>{v}</code></dd>{/each}
 		</dl>
-		{#if d.watch_pattern_source_id}
-			<button type="button" class="btn btn-quiet btn-sm want" onclick={openWant}>
-				Open the want it came from
-			</button>
-		{/if}
 	</details>
 </section>
 
@@ -195,9 +174,6 @@
 	dd {
 		margin: 0;
 		word-break: break-all;
-	}
-	.want {
-		margin-bottom: 12px;
 	}
 	.none,
 	.sub {

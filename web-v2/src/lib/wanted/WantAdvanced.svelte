@@ -149,7 +149,7 @@
 
 	<SettingRow
 		label="Lowest score to grab"
-		help="Below this we hold the release for you to decide."
+		help="Below this we leave it. You can still pick one yourself."
 		field="min_score"
 		forId="{id}-min"
 		stack

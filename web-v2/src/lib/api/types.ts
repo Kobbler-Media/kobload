@@ -251,7 +251,8 @@ export type SabImportOffer = {
 	}[];
 };
 
-export type WantState = 'looking' | 'not_out' | 'downloading' | 'improving' | 'have' | 'paused';
+export type WantState =
+	'looking' | 'holding' | 'not_out' | 'downloading' | 'improving' | 'have' | 'paused';
 
 export type NameSpan = { text: string; state: 'matched' | 'unplaced' | 'plain' };
 

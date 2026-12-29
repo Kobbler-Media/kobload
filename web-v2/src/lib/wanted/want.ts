@@ -124,7 +124,7 @@ export function wantWhat(
 
 const STATES: Record<string, WantState> = {
 	searching: 'looking',
-	held: 'looking',
+	held: 'holding',
 	downloading: 'downloading',
 	upgrading: 'improving',
 	satisfied: 'have',
@@ -139,6 +139,7 @@ export function wantState(w: Pick<Want, 'state' | 'status' | 'enabled'>): WantSt
 
 export const STATE_LABEL: Record<WantState, string> = {
 	looking: 'Looking',
+	holding: 'Found, waiting',
 	not_out: 'Not out yet',
 	downloading: 'Downloading',
 	improving: 'Have it, could improve',
@@ -154,6 +155,7 @@ export const STATE_FILTER: Record<WantState, string> = {
 
 const STATE_TONE: Record<WantState, Pill['tone']> = {
 	looking: 'neutral',
+	holding: 'live',
 	not_out: 'neutral',
 	downloading: 'live',
 	improving: 'ok',
@@ -163,7 +165,6 @@ const STATE_TONE: Record<WantState, Pill['tone']> = {
 
 export function wantPill(w: Pick<Want, 'pill' | 'state' | 'status' | 'enabled'>): Pill {
 	if (w.pill) return w.pill;
-	if (w.enabled && w.status === 'held') return { label: 'Waiting for you', tone: 'warn' };
 	const s = wantState(w);
 	return { label: STATE_LABEL[s], tone: STATE_TONE[s] };
 }
@@ -174,8 +175,8 @@ export function wantSentence(w: Want, now = new Date()): string {
 	const ep = w.episode_progress;
 	const s = wantState(w);
 	if (s === 'paused') return "Paused. We aren't looking for this until you resume it.";
-	if (w.status === 'held')
-		return 'We found one that scored below your lowest score to grab. It is waiting for you.';
+	if (s === 'holding')
+		return 'Found one. Giving your first choice of source a head start before we take it.';
 	if (s === 'downloading')
 		return ep
 			? `Have ${ep.imported} of ${ep.total} episodes. Downloading the next.`

@@ -6,20 +6,13 @@
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import {
-		deleteMatches,
 		deleteWants,
 		grabHeld,
-		listMatches,
-		MATCHES_STREAM,
 		patchWant,
-		rejectMatch,
-		rejectMatches,
 		searchNow,
 		WANTED_STREAM,
-		type MatchEvent,
 		type Want,
-		type WantEvent,
-		type WatchMatch
+		type WantEvent
 	} from '#lib/api/wanted.js';
 	import { link } from '#lib/shell/link.js';
 	import { subscribe } from '#lib/state/events.svelte.js';
@@ -28,26 +21,32 @@
 	import FoundList from '#lib/wanted/FoundList.svelte';
 	import { shortDate } from '#lib/wanted/format.js';
 	import { searchLogHref } from '#lib/wanted/links.js';
-	import { MATCH_FILTERS, wantDownloads, type MatchFilter } from '#lib/wanted/match.js';
+	import { wantDownloads } from '#lib/wanted/match.js';
+	import { MatchList } from '#lib/wanted/matches.svelte.js';
 	import WantAdvanced from '#lib/wanted/WantAdvanced.svelte';
 	import WantDownloads from '#lib/wanted/WantDownloads.svelte';
 	import WantStatus from '#lib/wanted/WantStatus.svelte';
 	import { KIND_LABEL } from '#lib/ui/kind.js';
-	import { hasRules, lookSentence, wantKind, wantPill, wantTitle } from '#lib/wanted/want.js';
+	import {
+		derivedTerms,
+		hasRules,
+		lookSentence,
+		wantKind,
+		wantPill,
+		wantTitle
+	} from '#lib/wanted/want.js';
+	import { ui } from '#lib/state/ui.svelte.js';
 
 	let { data } = $props();
 
 	// svelte-ignore state_referenced_locally
 	let want = $state<Want>(data.want);
 	// svelte-ignore state_referenced_locally
-	let matches = $state<WatchMatch[]>(data.matches);
-	// svelte-ignore state_referenced_locally
-	let next = $state<string | null>(data.next);
+	const found = new MatchList({ items: data.matches, next_cursor: data.next }, data.want.id);
+	const matches = $derived(found.items);
 	let busy = $state(false);
 	let menuOpen = $state(false);
 	let confirmDelete = $state(false);
-	let filter = $state<MatchFilter>('all');
-	const filterQuery = (f: MatchFilter) => MATCH_FILTERS.find((x) => x.value === f)?.query ?? {};
 
 	const kind = $derived(wantKind(want));
 	const title = $derived(wantTitle(want));
@@ -85,12 +84,7 @@
 					void goto(link('/wanted'));
 				}
 			}),
-			subscribe(MATCHES_STREAM, (raw) => {
-				const e = raw as MatchEvent;
-				if (e.type !== 'created' || e.watch_match.watch_pattern_id !== want.id || filter !== 'all')
-					return;
-				if (!matches.some((m) => m.id === e.watch_match.id)) matches = [e.watch_match, ...matches];
-			})
+			found.follow()
 		];
 		return () => stops.forEach((s) => s());
 	});
@@ -123,62 +117,16 @@
 			toasts.show('Grabbed the release we were holding. It shows up in Downloads.');
 		}, "Couldn't grab it");
 
+	function pickOne() {
+		menuOpen = false;
+		ui.openFind(want.patterns[0] ?? derivedTerms(want.media_want)[0] ?? title, want);
+	}
+
 	const setEnabled = (enabled: boolean) =>
 		act(async () => {
 			want = await patchWant(want.id, { enabled });
 			toasts.show(enabled ? 'Looking for it again.' : "Paused. We won't look until you resume.");
 		}, "Couldn't change that");
-
-	const reject = (m: WatchMatch) =>
-		act(async () => {
-			await rejectMatch(m.id);
-			matches = matches.map((x) =>
-				x.id === m.id ? { ...x, rejected: true, rejected_at: new Date().toISOString() } : x
-			);
-			toasts.show("Blocked. We won't grab that one for this.");
-		}, "Couldn't turn it down");
-
-	const more = () =>
-		act(async () => {
-			if (!next) return;
-			const page = await listMatches({
-				watch_pattern_id: want.id,
-				cursor: next,
-				limit: 50,
-				...filterQuery(filter)
-			});
-			const have = new Set(matches.map((m) => m.id));
-			matches = [...matches, ...page.items.filter((m) => !have.has(m.id))];
-			next = page.next_cursor;
-		}, "Couldn't load more");
-
-	const setFilter = (f: MatchFilter) =>
-		act(async () => {
-			const page = await listMatches({ watch_pattern_id: want.id, limit: 50, ...filterQuery(f) });
-			filter = f;
-			matches = page.items;
-			next = page.next_cursor;
-		}, "Couldn't load those");
-
-	async function bulk(what: 'reject' | 'delete', ids: string[]) {
-		busy = true;
-		try {
-			if (what === 'reject') {
-				const { rejected } = await rejectMatches(ids);
-				const set = new Set(ids);
-				matches = matches.map((m) => (set.has(m.id) ? { ...m, rejected: true } : m));
-				toasts.show(`Blocked ${rejected}.`);
-			} else {
-				const { deleted } = await deleteMatches(ids);
-				matches = matches.filter((m) => !ids.includes(m.id));
-				toasts.show(`Deleted ${deleted} from history.`);
-			}
-		} catch (e) {
-			toasts.error(what === 'reject' ? "Couldn't turn them down" : "Couldn't delete them", e);
-		} finally {
-			busy = false;
-		}
-	}
 
 	async function remove() {
 		await deleteWants([want.id]);
@@ -204,7 +152,7 @@
 			<StatusPill {...pill(wantPill(want))} />
 			{#if want.status === 'held'}
 				<button class="btn btn-quiet" type="button" disabled={busy} onclick={grab}>
-					Grab held
+					Take it now
 				</button>
 			{/if}
 			<button
@@ -236,6 +184,7 @@
 							Resume looking
 						</button>
 					{/if}
+					<button role="menuitem" type="button" onclick={pickOne}>Pick a release yourself</button>
 					<a role="menuitem" href={searchLogHref(want.id)}>Search log for this</a>
 					<hr />
 					<button
@@ -258,17 +207,7 @@
 
 	<div class="cols">
 		<div class="main">
-			<FoundList
-				wantId={want.id}
-				{matches}
-				more={!!next}
-				{busy}
-				{filter}
-				onfilter={setFilter}
-				onmore={more}
-				onreject={reject}
-				onbulk={bulk}
-			/>
+			<FoundList wantId={want.id} list={found} />
 			<WantDownloads {downloads} />
 		</div>
 		<section class="look">

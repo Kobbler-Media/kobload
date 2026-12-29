@@ -31,6 +31,7 @@ export type SearchRequest = {
 	media_type?: string;
 	media_want?: Record<string, unknown>;
 	auto_download: false;
+	min_score?: number;
 };
 
 export const searchReleases = (body: SearchRequest) =>

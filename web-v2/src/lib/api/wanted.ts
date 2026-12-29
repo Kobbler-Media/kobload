@@ -75,6 +75,8 @@ export type WatchMatch = {
 	created_at: string;
 	import_confirmed_at: string | null;
 	episode_key?: string;
+	/** Only from GET /watch-matches, not from the live stream. */
+	want_title?: string;
 };
 
 export type MatchEvent =

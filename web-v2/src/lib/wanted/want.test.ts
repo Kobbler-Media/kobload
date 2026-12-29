@@ -74,7 +74,7 @@ describe('wantTitle / wantWhat / wantKind', () => {
 describe('wantState and wantPill', () => {
 	it.each([
 		['searching', true, 'looking', 'Looking'],
-		['held', true, 'looking', 'Waiting for you'],
+		['held', true, 'holding', 'Found, waiting'],
 		['downloading', true, 'downloading', 'Downloading'],
 		['upgrading', true, 'improving', 'Have it, could improve'],
 		['satisfied', true, 'have', 'Have it'],

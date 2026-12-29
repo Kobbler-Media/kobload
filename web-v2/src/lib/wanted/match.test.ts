@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DownloadListItem } from '#lib/api/types.js';
 import { match } from './fixtures.js';
-import { matchMeta, matchScore, matchVerdict, wantDownloads } from './match.js';
+import { clock } from '#lib/downloads/detail.js';
+import { matchHow, matchMeta, matchScore, matchVerdict, wantDownloads } from './match.js';
 
 const now = new Date('2026-12-18T00:00:00Z');
 
@@ -22,11 +23,21 @@ describe('matchVerdict', () => {
 		[match({ rejected: true, download_id: null }), 'Ruled out. Now blocked.', 'warn'],
 		[
 			match({ held: true, hold_until: '2026-12-20T00:00:00Z', action: 'held' }),
-			'Held for you to decide until 20 Dec: it scored below your lowest score to grab.',
-			'warn'
+			'Holding it until 20 Dec, in case your first choice of source has one.',
+			'live'
 		],
 		[match({ action: 'notified' }), 'Told Kobbler about it; you grab it from there.', 'neutral'],
-		[match({ action: 'upgraded' }), 'Grabbed as an upgrade of the copy you had.', 'ok'],
+		[
+			match({ held: true, hold_until: '2026-12-18T00:40:00Z', action: 'held' }),
+			`Holding it until ${clock('2026-12-18T00:40:00Z')}, in case your first choice of source has one.`,
+			'live'
+		],
+		[
+			match({ action: 'skipped_active_download', download_id: null }),
+			'Skipped: another copy was already on its way.',
+			'neutral'
+		],
+		[match({ action: 'upgrade' }), 'Grabbed as an upgrade of the copy you had.', 'ok'],
 		[match({ action: 'error', callback_error: 'no client' }), "Couldn't grab it: no client", 'err']
 	])('%#', (m, text, tone) => expect(matchVerdict(m, now)).toEqual({ text, tone }));
 });
@@ -38,6 +49,17 @@ describe('matchMeta and score', () => {
 		);
 		expect(matchScore(match())).toBe(71);
 	});
+});
+
+describe('matchHow', () => {
+	it.each([
+		[
+			{ quality_score: 0.65, matched_pattern: 'Stick S02E05' },
+			'Quality 65 · matched "Stick S02E05"'
+		],
+		[{ quality_score: null, matched_pattern: 'manual' }, 'picked by hand'],
+		[{}, '']
+	])('%o', (m, text) => expect(matchHow(match(m))).toBe(text));
 });
 
 describe('wantDownloads', () => {

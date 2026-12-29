@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReleaseResult } from '#lib/api/search.js';
+import { want } from '#lib/wanted/fixtures.js';
 import { buildWant, canGrab, grabRequest, readAs, rulesFor, rulesKind, score100 } from './find.js';
 
 describe('rulesKind', () => {
@@ -102,6 +103,16 @@ describe('grabRequest', () => {
 			download_url: 'magnet:?x',
 			quality_profile_id: 'p',
 			media_kind: 'tv'
+		});
+	});
+
+	it('tells Kobbler when the pick is for a want', () => {
+		const w = want({ metadata: { movie_id: 'm' } });
+		expect(grabRequest(r, 'tv', 'other', w)).toMatchObject({
+			callback_url: 'http://kobbler/cb',
+			metadata: { movie_id: 'm', origin: 'manual-search', pattern_id: 'w1' },
+			quality_profile_id: 'p1',
+			media_kind: undefined
 		});
 	});
 

@@ -1,6 +1,7 @@
 import type { ReleaseResult } from '#lib/api/search.js';
 import type { ParsedMedia } from '#lib/api/tools.js';
 import type { GrabRequest } from '#lib/api/downloads.js';
+import type { Want } from '#lib/api/wanted.js';
 
 /** Media type keys the search filters by (media_types.key). */
 export const FIND_KINDS = [
@@ -109,8 +110,15 @@ export function score100(r: Pick<ReleaseResult, 'total_score' | 'match_score'>):
 export function grabRequest(
 	r: ReleaseResult,
 	mediaType: string,
-	rulesId: string | null
+	rulesId: string | null,
+	want: Want | null = null
 ): GrabRequest {
+	const forWant = want && {
+		callback_url: want.callback_url,
+		metadata: { ...want.metadata, origin: 'manual-search', pattern_id: want.id },
+		quality_profile_id: want.media_want?.quality_profile_id ?? null,
+		media_kind: undefined
+	};
 	return {
 		source: r.indexer,
 		protocol: r.protocol,
@@ -119,7 +127,8 @@ export function grabRequest(
 		metadata: {},
 		release: r as unknown as Record<string, unknown>,
 		quality_profile_id: rulesId,
-		media_kind: mediaType || undefined
+		media_kind: mediaType || undefined,
+		...forWant
 	};
 }
 
