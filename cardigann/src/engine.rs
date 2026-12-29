@@ -1,6 +1,7 @@
 //! Runs searches and finds downloads as a loaded definition describes.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use dom_query::Document;
 
@@ -8,6 +9,9 @@ use crate::definition::{Definition, IndexInputs, SearchPathDef, SelectorBlock, S
 use crate::filters::apply_filters;
 use crate::html::{self, Matchers};
 use crate::http::{address, inputs, wait_between_requests, Page, Request, Session};
+use crate::login::LoginError;
+use crate::session::SiteSession;
+use crate::solver::Solver;
 use crate::template::Vars;
 use crate::{categories, extract, login};
 
@@ -78,9 +82,10 @@ pub struct CardigannResult {
 
 const OTHER_ADDRESSES: usize = 2;
 
-/// The Cardigann engine — holds an HTTP client for making requests.
 pub struct CardigannEngine {
     client: reqwest::Client,
+    session: Arc<SiteSession>,
+    solver: Option<Solver>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -89,8 +94,12 @@ pub enum EngineError {
     Login(#[from] login::LoginError),
     #[error("network error: {0}")]
     Network(String),
-    #[error("{0} is behind a Cloudflare browser check, which kobload can't pass")]
+    #[error("{0} is behind a Cloudflare browser check, which takes a solver to pass (Settings, Where we look)")]
     Blocked(String),
+    #[error(
+        "{host} is behind a Cloudflare browser check, and the solver didn't get past it: {reason}"
+    )]
+    Unsolved { host: String, reason: String },
     #[error("the site is rate limiting us")]
     RateLimited(Option<u64>),
     #[error("the site answered: {0}")]
@@ -102,8 +111,21 @@ pub enum EngineError {
 }
 
 impl CardigannEngine {
+    /// The client should leave redirects to the engine, or cookies set on one are lost.
     pub fn new(client: reqwest::Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            session: Arc::default(),
+            solver: None,
+        }
+    }
+
+    pub fn with_session(self, session: Arc<SiteSession>) -> Self {
+        Self { session, ..self }
+    }
+
+    pub fn with_solver(self, solver: Option<Solver>) -> Self {
+        Self { solver, ..self }
     }
 
     /// A public site hiding behind a browser check may still answer at another of its addresses.
@@ -114,23 +136,31 @@ impl CardigannEngine {
         config: &HashMap<String, String>,
         req: SearchRequest,
     ) -> Result<Vec<CardigannResult>, EngineError> {
-        let first = self.search_at(def, config, &req).await;
+        let solver = self.solver.as_ref();
         let movable = def.site_type.as_deref() == Some("public")
             && def.login.is_none()
             && !config.contains_key("url")
             && !config.contains_key("sitelink");
-        if !movable || !matches!(first, Err(EngineError::Blocked(_))) {
+        if !movable {
+            return self.search_at(def, config, &req, solver).await;
+        }
+        let first = self.search_at(def, config, &req, None).await;
+        if !matches!(first, Err(EngineError::Blocked(_))) {
             return first;
         }
         for link in def.links.iter().skip(1).take(OTHER_ADDRESSES) {
             let mut config = config.clone();
             config.insert("url".to_string(), link.clone());
-            let found = self.search_at(def, &config, &req).await;
+            let found = self.search_at(def, &config, &req, None).await;
             if found.is_ok() {
                 return found;
             }
         }
-        first
+        // Solving takes ten seconds or more, so the other addresses go first.
+        match solver {
+            Some(_) => self.search_at(def, config, &req, solver).await,
+            None => first,
+        }
     }
 
     async fn search_at(
@@ -138,10 +168,11 @@ impl CardigannEngine {
         def: &Definition,
         config: &HashMap<String, String>,
         req: &SearchRequest,
+        solver: Option<&Solver>,
     ) -> Result<Vec<CardigannResult>, EngineError> {
         let mut vars = site_vars(def, config);
-        let cookie = login::perform_login(&self.client, def, &vars).await?;
-        let session = Session::new(&self.client, def, &vars, cookie);
+        let session = Session::new(&self.client, &self.session, solver, def, &vars);
+        let mut signed_in = login::sign_in(&session, def, &vars, 0).await?;
         let site_categories = categories::to_site(def, &req.categories);
         add_query(&mut vars, def, req, &site_categories);
 
@@ -151,8 +182,26 @@ impl CardigannEngine {
             if sent > 0 {
                 wait_between_requests(def).await;
             }
-            let page = session.send(request).await?;
-            let found = parse(def, path, page, &vars).await?;
+            let read = async |page: Arc<Page>| {
+                page.check_status()?;
+                parse(def, path, page, &vars).await
+            };
+            let page = Arc::new(session.fetch(request).await?);
+            let mut found = read(Arc::clone(&page)).await;
+            let nothing = !matches!(&found, Ok(found) if !found.is_empty());
+            if nothing && login::signed_out(&session, def, &page, &request.url, &vars) {
+                signed_in = login::sign_in(&session, def, &vars, signed_in).await?;
+                let page = Arc::new(session.fetch(request).await?);
+                found = read(Arc::clone(&page)).await;
+                let nothing = !matches!(&found, Ok(found) if !found.is_empty());
+                if nothing && login::still_signed_out(&session, def, &page, &request.url, &vars) {
+                    return Err(LoginError::LoginFailed(
+                        "the site keeps asking us to sign in".to_string(),
+                    )
+                    .into());
+                }
+            }
+            let found = found?;
             results.extend(found.into_iter().filter(|r| seen.insert(r.guid.clone())));
             if req.limit.is_some_and(|limit| results.len() >= limit) {
                 break;
@@ -194,9 +243,6 @@ impl CardigannEngine {
         config: &HashMap<String, String>,
         link: &str,
     ) -> Result<String, EngineError> {
-        let Some(download) = &def.download else {
-            return Ok(link.to_string());
-        };
         if link.starts_with("magnet:") {
             return Ok(link.to_string());
         }
@@ -204,8 +250,18 @@ impl CardigannEngine {
             .map_err(|e| EngineError::Definition(format!("bad download link: {e}")))?;
         let mut vars = site_vars(def, config);
         add_download_link(&mut vars, &url);
-        let cookie = login::perform_login(&self.client, def, &vars).await?;
-        let session = Session::new(&self.client, def, &vars, cookie);
+        let session = Session::new(
+            &self.client,
+            &self.session,
+            self.solver.as_ref(),
+            def,
+            &vars,
+        );
+        // Even a direct link needs the session's cookies to be fetched.
+        let signed_in = login::sign_in(&session, def, &vars, 0).await?;
+        let Some(download) = &def.download else {
+            return Ok(link.to_string());
+        };
 
         if let Some(before) = &download.before {
             let request = Request {
@@ -215,34 +271,44 @@ impl CardigannEngine {
                     &vars,
                 )?,
                 post: is_post(before.method.as_deref()),
-                inputs: inputs(&before.inputs, &vars),
+                inputs: inputs(&before.inputs, &vars, false),
             };
             session.send(&request).await?;
         }
         if download.selectors.is_empty() && download.infohash.is_none() {
             return Ok(link.to_string());
         }
-        let page = session
-            .send(&Request {
-                url,
-                post: false,
-                inputs: Vec::new(),
-            })
-            .await?;
-        find_download(download, &page, &vars)
+        let request = Request::get(url);
+        let mut page = session.fetch(&request).await?;
+        let mut found = find_download(download, &page, &vars);
+        if found.is_none() && login::signed_out(&session, def, &page, &request.url, &vars) {
+            login::sign_in(&session, def, &vars, signed_in).await?;
+            page = session.fetch(&request).await?;
+            found = find_download(download, &page, &vars);
+        }
+        page.check_status()?;
+        found
             .ok_or_else(|| EngineError::Parse("no download link on the release's page".to_string()))
     }
 
-    /// Test login for a definition.
+    /// Signs in afresh, whatever the session holds.
     pub async fn test_login(
         &self,
         def: &Definition,
         config: &HashMap<String, String>,
     ) -> Result<(), EngineError> {
         let vars = site_vars(def, config);
-        let cookie = login::perform_login(&self.client, def, &vars).await?;
-        let session = Session::new(&self.client, def, &vars, cookie);
-        login::test_login(&session, def, &vars).await
+        let session = Session::new(
+            &self.client,
+            &self.session,
+            self.solver.as_ref(),
+            def,
+            &vars,
+        );
+        let current = self.session.sign_in.lock().await.count;
+        login::sign_in(&session, def, &vars, current)
+            .await
+            .map(|_| ())
     }
 }
 
@@ -282,7 +348,11 @@ fn find_download(
 /// Everything a template can ask of the site itself: its address, and each setting as chosen or
 /// by default.
 fn site_vars(def: &Definition, config: &HashMap<String, String>) -> Vars {
+    let encoding = def.encoding.as_deref();
     let mut vars = Vars::default();
+    vars.encoding = encoding
+        .and_then(|name| encoding_rs::Encoding::for_label(name.as_bytes()))
+        .unwrap_or(encoding_rs::UTF_8);
     for setting in &def.settings {
         if setting.setting_type.starts_with("info") {
             continue;
@@ -395,7 +465,7 @@ fn requests(
         let request = Request {
             url: address(&site, &path.path, vars)?,
             post: is_post(path.method.as_deref().or(search.method.as_deref())),
-            inputs: inputs(&merged, vars),
+            inputs: inputs(&merged, vars, search.allow_empty_inputs),
         };
         // Pages that differ only for some searches come out the same for the rest.
         if !requests.iter().any(|(_, other)| *other == request) {
@@ -420,7 +490,7 @@ fn serves(path: &SearchPathDef, site_categories: &[String]) -> bool {
 async fn parse(
     def: &Definition,
     path: &SearchPathDef,
-    page: Page,
+    page: Arc<Page>,
     vars: &Vars,
 ) -> Result<Vec<CardigannResult>, EngineError> {
     let nothing_found = path.response.no_results_message.as_deref();
@@ -429,26 +499,17 @@ async fn parse(
     }) {
         return Ok(Vec::new());
     }
-    let is_json = match path.response.response_type.as_deref() {
-        Some("json") => true,
-        Some("xml") => {
-            return Err(EngineError::Definition(
-                "this site answers in XML, which kobload can't read".to_string(),
-            ))
-        }
-        _ => page.body.trim_start().starts_with(['[', '{']),
+    let read = match path.response.response_type.as_deref() {
+        Some("json") => extract::json_results,
+        Some("xml") => extract::xml_results,
+        _ if page.body.trim_start().starts_with(['[', '{']) => extract::json_results,
+        _ => extract::html_results,
     };
     let (def, vars) = (def.clone(), vars.clone());
     // Parsed pages can't be held across an await, and big ones would hold up the runtime.
-    tokio::task::spawn_blocking(move || {
-        if is_json {
-            extract::json_results(&def, &page, &vars)
-        } else {
-            extract::html_results(&def, &page, &vars)
-        }
-    })
-    .await
-    .map_err(|e| EngineError::Parse(format!("spawn_blocking: {e}")))?
+    tokio::task::spawn_blocking(move || read(&def, &page, &vars))
+        .await
+        .map_err(|e| EngineError::Parse(format!("spawn_blocking: {e}")))?
 }
 
 fn holds_every_word(title: &str, keywords: &str) -> bool {

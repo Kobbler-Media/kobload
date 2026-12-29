@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::CookieHolds;
 use crate::{load_definition, CardigannEngine, CardigannResult, SearchRequest, SearchType};
 
 fn request(query: &str) -> SearchRequest {
@@ -445,7 +446,8 @@ search:
     let site = Site::new(yaml).await.config("cookie", "uid=1; pass=2");
     Mock::given(method("GET"))
         .and(path("/browse"))
-        .and(header("Cookie", "uid=1; pass=2"))
+        .and(CookieHolds("uid=1"))
+        .and(CookieHolds("pass=2"))
         .respond_with(
             ResponseTemplate::new(200)
                 .set_body_string("<table><tr><td><a>Night Train</a></td></tr></table>"),

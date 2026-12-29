@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use encoding_rs::{Encoding, UTF_8};
+
 use crate::pattern;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,12 +32,32 @@ impl Value {
 
 const TRUE: &str = "True";
 
-#[derive(Debug, Clone, Default)]
-pub struct Vars(HashMap<String, Value>);
+#[derive(Debug, Clone)]
+pub struct Vars {
+    values: HashMap<String, Value>,
+    /// What the site writes its pages and reads its addresses in.
+    pub encoding: &'static Encoding,
+}
+
+impl Default for Vars {
+    fn default() -> Self {
+        Self {
+            values: HashMap::new(),
+            encoding: UTF_8,
+        }
+    }
+}
 
 impl Vars {
+    pub fn in_utf8(&self) -> Self {
+        Self {
+            encoding: UTF_8,
+            ..self.clone()
+        }
+    }
+
     pub fn set(&mut self, name: impl Into<String>, value: impl Into<String>) {
-        self.0.insert(name.into(), Value::Text(value.into()));
+        self.values.insert(name.into(), Value::Text(value.into()));
     }
 
     pub fn set_flag(&mut self, name: impl Into<String>, on: bool) {
@@ -43,7 +65,7 @@ impl Vars {
     }
 
     pub fn set_list(&mut self, name: impl Into<String>, values: Vec<String>) {
-        self.0.insert(name.into(), Value::List(values));
+        self.values.insert(name.into(), Value::List(values));
     }
 
     pub fn text(&self, name: &str) -> String {
@@ -54,7 +76,7 @@ impl Vars {
         match name {
             "True" => Value::Text(TRUE.to_string()),
             _ => self
-                .0
+                .values
                 .get(name)
                 .cloned()
                 .unwrap_or_else(|| Value::Text(String::new())),
@@ -70,7 +92,7 @@ pub fn render(template: &str, vars: &Vars) -> String {
 pub fn render_url(template: &str, vars: &Vars) -> String {
     render_with(template, vars, &|s| {
         // A setting may hold a host with its port.
-        url::form_urlencoded::byte_serialize(s.as_bytes())
+        url::form_urlencoded::byte_serialize(&vars.encoding.encode(&s).0)
             .collect::<String>()
             .replace("%3A", ":")
     })

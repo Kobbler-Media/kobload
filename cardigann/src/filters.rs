@@ -33,7 +33,9 @@ fn apply_filter(value: String, filter: &FilterDef, vars: &Vars) -> String {
         "append" => format!("{value}{}", arg(0)),
         "tolower" => value.to_lowercase(),
         "toupper" => value.to_uppercase(),
-        "urlencode" => url::form_urlencoded::byte_serialize(value.as_bytes()).collect(),
+        "urlencode" => {
+            url::form_urlencoded::byte_serialize(&vars.encoding.encode(&value).0).collect()
+        }
         "urldecode" => urldecode(&value),
         "htmldecode" => html_decode(&value),
         "htmlencode" => value

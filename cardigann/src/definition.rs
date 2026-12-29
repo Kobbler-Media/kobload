@@ -73,6 +73,17 @@ pub struct Login {
     pub form: Option<String>,
     pub captcha: Option<CaptchaDef>,
     pub submitpath: Option<String>,
+    /// Sent with every request from the start.
+    #[serde(default)]
+    pub cookies: Vec<String>,
+    /// Instead of the ones searches send.
+    pub headers: Option<HashMap<String, StringOrVec>>,
+    /// The names in `inputs` are selectors for the fields to fill.
+    #[serde(default)]
+    pub selectors: bool,
+    /// Read from the login page: tokens and the like.
+    #[serde(default)]
+    pub selectorinputs: IndexMap<String, SelectorBlock>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -85,7 +96,7 @@ pub struct LoginTest {
 pub struct CaptchaDef {
     #[serde(rename = "type")]
     pub captcha_type: Option<String>,
-    pub image: Option<String>,
+    pub selector: Option<String>,
     pub input: Option<String>,
 }
 
@@ -98,6 +109,8 @@ pub struct SearchDef {
     pub method: Option<String>,
     #[serde(default)]
     pub inputs: IndexInputs,
+    #[serde(default, rename = "allowEmptyInputs")]
+    pub allow_empty_inputs: bool,
     pub rows: RowsDef,
     /// In file order: a field may use the ones above it.
     #[serde(default)]
@@ -317,8 +330,8 @@ impl SettingDef {
     pub fn info_description(&self) -> Option<&'static str> {
         match self.setting_type.as_str() {
             "info_flaresolverr" => Some(
-                "This indexer is protected by Cloudflare and requires \
-                 FlareSolverr to access it.",
+                "This site is behind a Cloudflare browser check. Set up a solver under \
+                 Settings, Where we look, to reach it.",
             ),
             "info_cookie" => Some(
                 "This indexer requires browser cookies for authentication. \

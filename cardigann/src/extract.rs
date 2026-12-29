@@ -14,7 +14,7 @@ use crate::html::{self, Matchers};
 use crate::http::Page;
 use crate::pattern::compiled;
 use crate::template::{render, Vars};
-use crate::{categories, dates, json};
+use crate::{categories, dates, json, xml};
 
 const ALWAYS_OPTIONAL: [&str; 11] = [
     "imdb",
@@ -59,9 +59,26 @@ pub fn html_results(
     page: &Page,
     vars: &Vars,
 ) -> Result<Vec<CardigannResult>, EngineError> {
-    let document = Document::from(page.body.as_str());
+    document_results(def, page, vars, &Document::from(page.body.as_str()))
+}
+
+pub fn xml_results(
+    def: &Definition,
+    page: &Page,
+    vars: &Vars,
+) -> Result<Vec<CardigannResult>, EngineError> {
+    let document = xml::document(&page.body).map_err(EngineError::Parse)?;
+    document_results(def, page, vars, &document)
+}
+
+fn document_results(
+    def: &Definition,
+    page: &Page,
+    vars: &Vars,
+    document: &Document,
+) -> Result<Vec<CardigannResult>, EngineError> {
     let mut matchers = Matchers::default();
-    refused(&document, &def.search.error, vars, &mut matchers)
+    refused(document, &def.search.error, vars, &mut matchers)
         .map_or(Ok(()), |message| Err(EngineError::Refused(message)))?;
     let rows = &def.search.rows;
     let selector = render(&rows.selector, vars);
@@ -69,7 +86,7 @@ pub fn html_results(
         .get(&selector)
         .ok_or_else(|| EngineError::Definition(format!("unusable row selector '{selector}'")))?;
     let mut results = Vec::new();
-    for row in html::rows(&document, matcher, rows.after.unwrap_or(0)) {
+    for row in html::rows(document, matcher, rows.after.unwrap_or(0)) {
         let Some(mut fields) = fields(def, vars, |block, vars| {
             html::read(row, block, vars, &mut matchers)
         }) else {

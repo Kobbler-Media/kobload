@@ -14,13 +14,19 @@ mod http;
 mod json;
 mod login;
 mod pattern;
+mod session;
+mod solver;
 mod template;
+mod xml;
 
 #[cfg(test)]
 mod tests;
 
 pub use definition::{Definition, SettingDef};
 pub use engine::{CardigannEngine, CardigannResult, EngineError, SearchRequest, SearchType};
+pub use login::LoginError;
+pub use session::SiteSession;
+pub use solver::Solver;
 
 /// Parse a YAML definition string into a `Definition`.
 pub fn load_definition(yaml: &str) -> Result<Definition, yaml_serde::Error> {

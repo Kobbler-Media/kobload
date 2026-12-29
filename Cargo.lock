@@ -633,8 +633,10 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dom_query",
+ "encoding_rs",
  "fancy-regex",
  "indexmap",
+ "quick-xml 0.43.0",
  "reqwest",
  "serde",
  "serde_json",
