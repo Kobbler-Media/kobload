@@ -18,6 +18,7 @@ use crate::common::{TestServer, local_only_http_client};
 use kobload_api::jobs::handlers::{CatalogAddresses, IndexCatalogsHandler};
 use kobload_api::jobs::worker::JobHandler;
 use kobload_api::repositories::hash_index;
+use kobload_api::services::catalog_sync::Covered;
 
 type Params = Query<HashMap<String, String>>;
 
@@ -182,6 +183,7 @@ async fn catalogues_are_read_whole_once_and_then_only_for_what_is_new() {
     read(&server, &url).await;
     assert_eq!(count(&server, "yts").await, 8);
     assert_eq!(sites.take_asked("yts"), ["yts 1", "yts 2", "yts 3"]);
+    assert!(Covered::load(&server.pool).await.yts);
     server.cleanup().await;
 }
 
@@ -200,5 +202,10 @@ async fn every_show_in_the_index_is_looked_up_whole() {
 
     read(&server, &url).await;
     assert_eq!(sites.take_asked("eztv"), ["eztv new 1"]);
+    let all = Covered {
+        yts: false,
+        eztv: true,
+    };
+    assert_eq!(Covered::load(&server.pool).await, all);
     server.cleanup().await;
 }

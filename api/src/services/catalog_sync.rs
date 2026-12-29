@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -12,7 +13,11 @@ use crate::hash_sources::EztvClient;
 use crate::hash_sources::catalog::Catalog;
 use crate::repositories::app_settings;
 use crate::repositories::hash_index::{self, HashIndexEntry};
+use crate::repositories::watch::IndexerSourceRow;
 
+const EZTV_SHOWS: &str = "eztv-shows";
+/// Two missed runs, and a site is asked live again.
+const CURRENT_FOR: time::Duration = time::Duration::hours(3);
 const SHOWS_AT_ONCE: i64 = 200;
 const SHOWS_AGAIN_AFTER: time::Duration = time::Duration::days(90);
 const FAILURES: u32 = 3;
@@ -32,14 +37,54 @@ struct ListProgress {
     /// The next older page to read; zero before the first.
     next: u32,
     done: bool,
+    /// When what is new was last read.
+    #[serde(with = "time::serde::rfc3339::option")]
+    read_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct ShowProgress {
     after: String,
+    /// Every show has been read at least once.
+    complete: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     finished_at: Option<OffsetDateTime>,
+}
+
+/// Sites the index has all of and keeps up with, so asking them live finds nothing more.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Covered {
+    pub yts: bool,
+    pub eztv: bool,
+}
+
+impl Covered {
+    /// A site that can't be told apart from one not covered is asked.
+    pub async fn load(pool: &PgPool) -> Self {
+        let yts = load::<ListProgress>(pool, "yts").await.unwrap_or_default();
+        let eztv = load::<ListProgress>(pool, "eztv").await.unwrap_or_default();
+        let shows = load::<ShowProgress>(pool, EZTV_SHOWS)
+            .await
+            .unwrap_or_default();
+        Self {
+            yts: yts.is_whole_and_current(),
+            eztv: eztv.is_whole_and_current() && shows.complete,
+        }
+    }
+
+    pub fn has(&self, source: &IndexerSourceRow) -> bool {
+        self.yts
+            && source.handler_type == "cardigann"
+            && source.handler_config["definition"] == "yts"
+    }
+}
+
+impl ListProgress {
+    fn is_whole_and_current(&self) -> bool {
+        let current = |read_at| OffsetDateTime::now_utc() - read_at < CURRENT_FOR;
+        self.done && self.read_at.is_some_and(current)
+    }
 }
 
 pub struct CatalogSync<'a> {
@@ -51,6 +96,12 @@ pub struct CatalogSync<'a> {
 
 fn key(name: &str) -> String {
     format!("index_catalog:{name}")
+}
+
+async fn load<T: DeserializeOwned + Default>(pool: &PgPool, name: &str) -> Result<T, String> {
+    app_settings::get_as(pool, &key(name))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 fn hashes(entries: &[HashIndexEntry]) -> Vec<&str> {
@@ -93,7 +144,7 @@ impl CatalogSync<'_> {
 
     /// Reads up to where the last run began. The first run has nothing to catch up on.
     async fn newest(&self, list: &dyn Catalog) -> Result<usize, String> {
-        let progress: ListProgress = self.load(&list.name()).await?;
+        let mut progress: ListProgress = self.load(&list.name()).await?;
         if progress == ListProgress::default() {
             return Ok(0);
         }
@@ -110,7 +161,13 @@ impl CatalogSync<'_> {
                 .await
                 .map_err(|e| e.to_string())?;
             total += entries.len();
+            // Nothing at all is a site that isn't working, not one with nothing new.
+            if entries.is_empty() {
+                break;
+            }
             if known {
+                progress.read_at = Some(OffsetDateTime::now_utc());
+                self.save(&list.name(), &progress).await?;
                 break;
             }
         }
@@ -123,6 +180,9 @@ impl CatalogSync<'_> {
         let mut total = 0;
         while !progress.done && !self.time_is_up() {
             let entries = self.page(list, progress.next + 1).await?;
+            if entries.is_empty() && progress.next == 0 {
+                break;
+            }
             // Past the end some lists give their last page again.
             if entries.is_empty() || hashes(&entries) == hashes(&previous) {
                 progress.done = true;
@@ -138,13 +198,15 @@ impl CatalogSync<'_> {
     }
 
     async fn shows(&self, client: &EztvClient) -> Result<usize, String> {
-        const NAME: &str = "eztv-shows";
-        let mut progress: ShowProgress = self.load(NAME).await?;
+        let mut progress: ShowProgress = self.load(EZTV_SHOWS).await?;
         if let Some(finished_at) = progress.finished_at {
             if OffsetDateTime::now_utc() - finished_at < SHOWS_AGAIN_AFTER {
                 return Ok(0);
             }
-            progress = ShowProgress::default();
+            progress = ShowProgress {
+                complete: true,
+                ..Default::default()
+            };
         }
         let mut total = 0;
         let mut failures = 0;
@@ -153,8 +215,9 @@ impl CatalogSync<'_> {
                 .await
                 .map_err(|e| e.to_string())?;
             if shows.is_empty() {
+                progress.complete = true;
                 progress.finished_at = Some(OffsetDateTime::now_utc());
-                self.save(NAME, &progress).await?;
+                self.save(EZTV_SHOWS, &progress).await?;
                 break;
             }
             for show in shows {
@@ -175,7 +238,7 @@ impl CatalogSync<'_> {
                     }
                 }
                 progress.after = show;
-                self.save(NAME, &progress).await?;
+                self.save(EZTV_SHOWS, &progress).await?;
             }
         }
         Ok(total)
@@ -214,13 +277,8 @@ impl CatalogSync<'_> {
             .map_err(|e| e.to_string())
     }
 
-    async fn load<T: serde::de::DeserializeOwned + Default>(
-        &self,
-        name: &str,
-    ) -> Result<T, String> {
-        app_settings::get_as(self.pool, &key(name))
-            .await
-            .map_err(|e| e.to_string())
+    async fn load<T: DeserializeOwned + Default>(&self, name: &str) -> Result<T, String> {
+        load(self.pool, name).await
     }
 
     async fn save<T: Serialize>(&self, name: &str, progress: &T) -> Result<(), String> {

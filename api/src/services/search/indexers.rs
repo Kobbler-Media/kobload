@@ -14,7 +14,7 @@ use crate::repositories::watch::{self as watch_repo, SearchContext};
 use crate::services::search::search_type_from_media_want;
 use crate::watch::{ExternalId, ExternalIdSource, Release};
 
-pub type SourceFilter = fn(&watch_repo::IndexerSourceRow) -> bool;
+pub type SourceFilter<'a> = &'a (dyn Fn(&watch_repo::IndexerSourceRow) -> bool + Send + Sync);
 pub type SourceAnswered<'a> =
     &'a (dyn Fn(usize, &watch_repo::IndexerSourceRow, &[Release]) + Send + Sync);
 
@@ -34,7 +34,7 @@ pub struct SearchIndexersParams<'a> {
     pub season: Option<String>,
     /// Episode for structured TV search (Newznab/Cardigann `ep` param).
     pub episode: Option<String>,
-    pub source_filter: Option<SourceFilter>,
+    pub source_filter: Option<SourceFilter<'a>>,
     pub on_source_answered: Option<SourceAnswered<'a>>,
     /// Asks the sites kept for streaming too.
     pub for_streaming: bool,

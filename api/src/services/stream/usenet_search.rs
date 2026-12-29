@@ -188,7 +188,7 @@ async fn search(
         http_client,
         indexers,
         request,
-        Some(is_usenet_source),
+        Some(&is_usenet_source),
         scope,
         Some(&on_source_answered),
         INDEXER_TIMEOUT,

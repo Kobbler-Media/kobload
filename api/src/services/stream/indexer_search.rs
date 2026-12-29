@@ -45,10 +45,6 @@ pub fn is_usenet_source(source: &IndexerSourceRow) -> bool {
     source.handler_type == "newznab"
 }
 
-pub fn is_not_usenet_source(source: &IndexerSourceRow) -> bool {
-    !is_usenet_source(source)
-}
-
 pub fn cache_key(request: &StreamSearchRequest, scope: &str) -> String {
     let want = request
         .media_want
@@ -85,7 +81,7 @@ pub async fn search(
     http_client: &reqwest::Client,
     indexers: &dyn IndexerResolver,
     request: &StreamSearchRequest,
-    source_filter: Option<SourceFilter>,
+    source_filter: Option<SourceFilter<'_>>,
     scope: TvScope,
     on_source_answered: Option<SourceAnswered<'_>>,
     per_source_timeout: Duration,

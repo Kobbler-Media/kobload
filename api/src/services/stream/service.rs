@@ -26,8 +26,8 @@ use crate::repositories::quality_profiles;
 use crate::repositories::watch as watch_repo;
 use crate::scene_mappings::SceneMappingCache;
 use crate::scene_titles::TvNaming;
+use crate::services::catalog_sync::Covered;
 use crate::services::search::IndexerSearch;
-use crate::services::search::SourceFilter;
 use crate::services::want::scoring::SearchContext;
 use crate::size_target::SizeTarget;
 use crate::trash_filters::TrashFilterCache;
@@ -621,22 +621,14 @@ pub async fn stream_search(
     if !has_candidate(&scored) {
         timings.cardigann_ran = true;
         info!("No fast source results — falling back to Cardigann live search");
-        let (scope, source_filter) = match usenet_search {
-            Some(_) => (
-                "fallback-no-usenet",
-                Some(indexer_search::is_not_usenet_source as SourceFilter),
-            ),
-            None => ("fallback", None),
+        let beside_usenet = usenet_search.is_some();
+        let scope = if beside_usenet {
+            "fallback-no-usenet"
+        } else {
+            "fallback"
         };
         let cache_key = indexer_search::cache_key(request, scope);
-        let fetch = || async {
-            let patience = if usenet_search.is_some() {
-                site_search::PATIENCE_BESIDE_USENET
-            } else {
-                site_search::PATIENCE
-            };
-            site_search::search(ctx, request, source_filter, patience).await
-        };
+        let fetch = || site_search::search(ctx, request, beside_usenet);
         let keep = |found: &IndexerSearch| found.complete && !found.releases.is_empty();
         let cg_releases = indexer_search::FALLBACK
             .get(&cache_key, keep, fetch)
@@ -1696,7 +1688,7 @@ fn spawn_external_apis(
         let imdb = imdb_id.clone();
         tokio::spawn(async move {
             let results = match imdb.as_deref() {
-                Some(imdb) if is_tv => {
+                Some(imdb) if is_tv && !Covered::load(&pool).await.eztv => {
                     let fetch = || async {
                         let results = EztvClient::new(client).search_show(imdb).await;
                         if !results.is_empty() {

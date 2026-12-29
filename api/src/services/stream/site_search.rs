@@ -10,20 +10,21 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::{info, warn};
 
-use super::indexer_search::{self, TvScope};
+use super::indexer_search::{self, TvScope, is_usenet_source};
 use super::service::StreamSearchContext;
 use crate::indexers::{IndexerContext, IndexerResolver};
 use crate::repositories::watch::IndexerSourceRow;
-use crate::services::search::{IndexerSearch, SourceFilter};
+use crate::services::catalog_sync::Covered;
+use crate::services::search::IndexerSearch;
 use crate::services::site_index::{self, PageReads};
 use crate::watch::Release;
 use nats_jobs::types::StreamSearchRequest;
 
 /// Allows a solver time to get past a browser check (10-30 s).
-pub const PATIENCE: Duration = Duration::from_secs(30);
+const PATIENCE: Duration = Duration::from_secs(30);
 /// With usenet searched as well, which answers in about this long, public sites that hang must
 /// not keep its results from the viewer.
-pub const PATIENCE_BESIDE_USENET: Duration = Duration::from_secs(5);
+const PATIENCE_BESIDE_USENET: Duration = Duration::from_secs(5);
 /// How much longer slower sites get once one has found something to play.
 const STRAGGLERS: Duration = Duration::from_secs(4);
 /// Nobody is waiting any more by then.
@@ -43,8 +44,7 @@ struct Answer {
 pub async fn search(
     ctx: &StreamSearchContext<'_>,
     request: &StreamSearchRequest,
-    source_filter: Option<SourceFilter>,
-    patience: Duration,
+    beside_usenet: bool,
 ) -> IndexerSearch {
     let (to_viewer, mut answers) = mpsc::unbounded_channel();
     let (finished, complete) = oneshot::channel();
@@ -54,10 +54,15 @@ pub async fn search(
         ctx.http_client.clone(),
         ctx.indexers.clone(),
         request.clone(),
-        source_filter,
+        beside_usenet,
         to_viewer,
         finished,
     ));
+    let patience = if beside_usenet {
+        PATIENCE_BESIDE_USENET
+    } else {
+        PATIENCE
+    };
 
     // Kept in the sites' order of priority, whichever answers first.
     let mut found = BTreeMap::new();
@@ -88,11 +93,15 @@ async fn run(
     http_client: reqwest::Client,
     indexers: Arc<dyn IndexerResolver>,
     request: StreamSearchRequest,
-    source_filter: Option<SourceFilter>,
+    beside_usenet: bool,
     to_viewer: mpsc::UnboundedSender<(usize, Vec<Release>)>,
     finished: oneshot::Sender<bool>,
 ) {
     let (answered, mut answers) = mpsc::unbounded_channel();
+    let covered = Covered::load(&pool).await;
+    let is_asked = |source: &IndexerSourceRow| {
+        !covered.has(source) && !(beside_usenet && is_usenet_source(source))
+    };
     let searching = async {
         let on_source_answered = {
             let answered = answered;
@@ -109,7 +118,7 @@ async fn run(
             &http_client,
             indexers.as_ref(),
             &request,
-            source_filter,
+            Some(&is_asked),
             TvScope::AsWanted,
             Some(&on_source_answered),
             SITE_TIMEOUT,

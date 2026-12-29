@@ -11,7 +11,7 @@ use crate::common::stream_fixtures::hash;
 use crate::common::tv_watch::{TvWatch, episode_want, torrent_release};
 use kobload_api::jobs::handlers::IndexSitesHandler;
 use kobload_api::jobs::worker::JobHandler;
-use kobload_api::repositories::watch as watch_repo;
+use kobload_api::repositories::{app_settings, watch as watch_repo};
 use kobload_api::services::site_index::PageReads;
 use kobload_api::watch::{Release, service::process_releases};
 
@@ -123,6 +123,36 @@ async fn a_private_feed_stays_out_of_the_index() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(indexed(&tv).await, [(hash('b'), "rss".to_string())]);
+    tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_site_the_index_has_all_of_is_not_asked_live() {
+    let tv = TvWatch::start().await;
+    site(&tv, "yts", "cardigann", "always").await;
+    let hours_ago = |hours| {
+        let at = time::OffsetDateTime::now_utc() - time::Duration::hours(hours);
+        at.format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    // The rig's own source is asked every time.
+    for (name, progress, searches) in [
+        ("never read", None, 2),
+        ("still reading", Some((false, hours_ago(0))), 2),
+        ("whole", Some((true, hours_ago(1))), 1),
+        ("fallen behind", Some((true, hours_ago(5))), 2),
+    ] {
+        if let Some((done, read_at)) = progress {
+            let progress = json!({ "next": 9, "done": done, "read_at": read_at });
+            app_settings::set(&tv.server.pool, "index_catalog:yts", &progress)
+                .await
+                .unwrap();
+        }
+        let before = tv.indexer.searches();
+        tv.stream_titles(&episode_want(&format!("Covered {name}"), "1", "5", None))
+            .await;
+        assert_eq!(tv.indexer.searches() - before, searches, "{name}");
+    }
     tv.server.cleanup().await;
 }
 
