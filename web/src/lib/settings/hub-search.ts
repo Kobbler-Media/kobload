@@ -89,6 +89,14 @@ export const HUB_INDEX: (HubHit & { aliases?: string[] })[] = [
 		aliases: ['public trackers']
 	},
 	{
+		id: 'solver',
+		section: 'sources',
+		anchor: 'solver',
+		label: 'Browser checks',
+		help: 'Byparr or FlareSolverr, for sites behind Cloudflare',
+		aliases: ['cloudflare', 'flaresolverr', 'byparr', '1337x', 'captcha', 'solver']
+	},
+	{
 		id: 'usenet',
 		section: 'downloaders',
 		anchor: 'usenet',

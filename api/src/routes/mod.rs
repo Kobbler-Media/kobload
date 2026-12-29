@@ -27,6 +27,7 @@ pub mod review;
 pub mod search;
 pub mod search_download;
 pub mod settings_summary;
+pub mod solver;
 pub mod stream;
 pub mod stream_attempts;
 pub mod stream_plays;

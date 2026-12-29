@@ -825,6 +825,7 @@ async fn retry_pending_submissions(state: &AppState) {
             &download,
             &client,
             handler.as_ref(),
+            state.indexers.as_ref(),
         )
         .await;
 

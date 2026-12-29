@@ -107,6 +107,7 @@ pub mod keys {
     pub const KOBLEM_SETTINGS: &str = "koblem_settings";
     pub const MIN_VIDEO_MINUTES: &str = "min_video_minutes";
     pub const VPN: &str = "vpn";
+    pub const SOLVER: &str = "solver";
     pub const TORRENTS: &str = "torrents";
     pub const TRANSMISSION_STREAM_SECRET: &str = "transmission_stream_secret";
 }

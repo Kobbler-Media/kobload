@@ -151,7 +151,7 @@ curl -H "Authorization: Bearer $KOBLOAD_API_KEY" http://localhost:7080/api/v1/do
 
 **Indexers and profiles** — `GET/POST /indexer-sources`, `GET/POST/DELETE /indexer-category-mappings/{source_id}`, `GET /quality-profiles`
 
-**Admin** — `/admin/download-clients`, `/admin/indexer-handlers`, `/admin/test-indexer`, `/admin/webhooks`, `/admin/users`, `/admin/api-keys`, `/admin/definitions`, `/admin/quality-profiles`
+**Admin** — `/admin/download-clients`, `/admin/indexer-handlers`, `/admin/test-indexer`, `/admin/webhooks`, `/admin/users`, `/admin/api-keys`, `/admin/definitions`, `/admin/solver`, `/admin/quality-profiles`
 
 The full Kobbler integration flow is written up in [docs/kobbler-usage.md](docs/kobbler-usage.md).
 

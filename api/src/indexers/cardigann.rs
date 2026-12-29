@@ -13,6 +13,7 @@ use tracing::{info, warn};
 use crate::repositories::watch as watch_repo;
 use crate::watch::{ExternalId, ExternalIdSource, Release};
 
+use super::cardigann_sites;
 use super::types::{
     Access, IndexerCapabilities, IndexerContext, IndexerError, IndexerHandler,
     IndexerSearchRequest, SearchType,
@@ -62,7 +63,7 @@ impl IndexerHandler for CardigannIndexer {
 
         let (def, config) = self.load_definition_for_source(source)?;
 
-        let engine = cardigann::CardigannEngine::new(ctx.http_client.clone());
+        let engine = site_engine(ctx, source).await;
 
         let mut external_ids = HashMap::new();
         for ext_id in &request.external_ids {
@@ -112,10 +113,15 @@ impl IndexerHandler for CardigannIndexer {
         download_url: &str,
     ) -> Result<String, IndexerError> {
         let (def, config) = self.load_definition_for_source(source)?;
-        cardigann::CardigannEngine::new(ctx.http_client.clone())
+        site_engine(ctx, source)
+            .await
             .resolve_download(&def, &config, download_url)
             .await
             .map_err(indexer_error)
+    }
+
+    fn prepares_again(&self) -> bool {
+        true
     }
 
     async fn rss(
@@ -124,7 +130,7 @@ impl IndexerHandler for CardigannIndexer {
         source: &watch_repo::IndexerSourceRow,
     ) -> Result<Vec<Release>, IndexerError> {
         let (def, config) = self.load_definition_for_source(source)?;
-        let engine = cardigann::CardigannEngine::new(ctx.http_client.clone());
+        let engine = site_engine(ctx, source).await;
 
         let results = engine.rss(&def, &config).await.map_err(indexer_error)?;
 
@@ -133,6 +139,15 @@ impl IndexerHandler for CardigannIndexer {
             .map(|r| convert_result(r, source))
             .collect())
     }
+}
+
+async fn site_engine(
+    ctx: &IndexerContext<'_>,
+    source: &watch_repo::IndexerSourceRow,
+) -> cardigann::CardigannEngine {
+    cardigann_sites::engine(ctx.pool)
+        .await
+        .with_session(cardigann_sites::session(source))
 }
 
 impl CardigannIndexer {
@@ -189,6 +204,7 @@ pub fn site_settings(handler_config: &serde_json::Value) -> HashMap<String, Stri
 fn indexer_error(error: cardigann::EngineError) -> IndexerError {
     match error {
         cardigann::EngineError::RateLimited(retry_after) => IndexerError::rate_limited(retry_after),
+        cardigann::EngineError::Login(error) => IndexerError::auth_failed(error.to_string()),
         error => IndexerError::new(StatusCode::BAD_GATEWAY, error.to_string()),
     }
 }

@@ -1,4 +1,5 @@
 pub mod cardigann;
+pub mod cardigann_sites;
 mod feed_access;
 mod mam;
 pub mod newznab;

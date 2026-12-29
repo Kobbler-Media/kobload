@@ -11,6 +11,7 @@ mod batch_selection_test;
 mod book_alternate_title_test;
 mod bulletproof_test;
 mod cardigann_indexer_test;
+mod cardigann_session_test;
 mod catalog_test;
 mod connect_test;
 mod contract_test;

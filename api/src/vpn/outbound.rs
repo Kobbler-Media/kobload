@@ -4,7 +4,8 @@
 
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-use reqwest::{Client, Proxy};
+use reqwest::redirect::Policy;
+use reqwest::{Client, ClientBuilder, Proxy};
 
 use crate::payload_fetch::PayloadClients;
 use crate::redirect_guard::internal;
@@ -31,6 +32,7 @@ struct Routes {
     indexers: Option<Client>,
     debrid: Option<Client>,
     payloads: Option<Arc<PayloadClients>>,
+    sites: Option<Client>,
 }
 
 static ROUTES: LazyLock<RwLock<Routes>> = LazyLock::new(RwLock::default);
@@ -41,16 +43,16 @@ pub fn route(tunnel: Option<Tunnel>, indexers: bool, debrid: bool) {
         proxy_url: NO_ENGINE.to_string(),
         key: String::new(),
     });
-    let client = || {
+    let proxied = || {
         crate::http::builder()
             .user_agent("Kobload/1.0")
             .proxy(proxy(&tunnel, true))
-            .build()
-            .expect("Failed to create HTTP client")
     };
+    let client = || proxied().build().expect("Failed to create HTTP client");
     let routes = Routes {
         indexers: indexers.then(client),
         debrid: debrid.then(client),
+        sites: indexers.then(|| for_sites(proxied())),
         payloads: indexers.then(|| {
             Arc::new(PayloadClients::proxied(
                 &proxy(&tunnel, true),
@@ -77,6 +79,21 @@ pub fn payload_clients() -> Arc<PayloadClients> {
         LazyLock::new(|| Arc::new(PayloadClients::build(|b| b)));
     let routes = ROUTES.read().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(routes.payloads.as_ref().unwrap_or(&DIRECT))
+}
+
+/// For sites read by the Cardigann engine, which follows redirects itself.
+pub fn site_client() -> Client {
+    static DIRECT: LazyLock<Client> =
+        LazyLock::new(|| for_sites(crate::http::builder().user_agent("Kobload/1.0")));
+    let routes = ROUTES.read().unwrap_or_else(PoisonError::into_inner);
+    routes.sites.as_ref().unwrap_or(&DIRECT).clone()
+}
+
+fn for_sites(builder: ClientBuilder) -> Client {
+    builder
+        .redirect(Policy::none())
+        .build()
+        .expect("Failed to create HTTP client")
 }
 
 /// `local_direct`: the tunnel cannot reach the local network, where Prowlarr usually is.

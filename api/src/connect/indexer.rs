@@ -7,12 +7,12 @@ use uuid::Uuid;
 use super::{CheckError, CheckResult, Tick, text};
 use crate::catalog::Kind;
 use crate::indexers::cardigann::site_settings;
+use crate::indexers::cardigann_sites;
 use crate::indexers::newznab::{api_url, fetch_caps_at};
 use crate::indexers::types::{NewznabCaps, SearchTypeCaps};
 use crate::prowlarr::parse_api_limits;
 use crate::repositories::watch::{self as watch_repo, IndexerSourceRow};
 use crate::state::AppState;
-use crate::vpn::{Traffic, via};
 
 static NEWZNAB_ERROR: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"<error[^>]*\bcode="(\d+)"[^>]*?(?:description="([^"]*)")?"#)
@@ -260,7 +260,7 @@ async fn cardigann(
             config.insert(key.clone(), b.to_string());
         }
     }
-    let engine = cardigann::CardigannEngine::new(via(Traffic::Indexers, &state.http_client));
+    let engine = cardigann_sites::engine(&state.pool).await;
     if let Err(e) = engine.test_login(&def, &config).await {
         let title = format!("Couldn't sign in to {}", def.name);
         return Ok(CheckResult::refused(&title, e.to_string()));

@@ -326,6 +326,12 @@ pub trait IndexerHandler: Send + Sync {
         Ok(download_url.to_string())
     }
 
+    /// Whether a grab tried again goes through `prepare_download` once more. Not where that spends
+    /// something.
+    fn prepares_again(&self) -> bool {
+        false
+    }
+
     /// JSON Schema describing handler_config fields for dynamic UI rendering.
     fn config_schema(&self) -> serde_json::Value {
         serde_json::json!({})

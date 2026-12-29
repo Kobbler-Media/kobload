@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::http::StatusCode;
 use sha2::{Digest, Sha256};
 use tracing::info;
@@ -9,7 +11,7 @@ use crate::vpn::payload_clients;
 
 use crate::download_clients::{DownloadClientError, DownloadClientResolver, NewDownload};
 use crate::helpers::{broadcast_download_created, log_event};
-use crate::indexers::{IndexerContext, IndexerResolver};
+use crate::indexers::{IndexerContext, IndexerResolver, cardigann_sites};
 use crate::repositories::{
     clients as clients_repo, downloads as downloads_repo, watch as watch_repo,
 };
@@ -24,6 +26,8 @@ pub struct DownloadUrlContext {
     pub base_url: Option<String>,
     pub auth_header: Option<(String, String)>,
     pub cookie: Option<String>,
+    /// Holds the cookies of a site kobload signs in to itself.
+    pub session: Option<Arc<cardigann::SiteSession>>,
     /// Per-indexer seeding overrides (take precedence over download client defaults).
     pub seed_ratio: Option<f64>,
     pub seed_time_minutes: Option<i32>,
@@ -247,6 +251,9 @@ pub async fn submit_download(
     if let Some(source) = &source {
         url_context.seed_ratio = url_context.seed_ratio.or(source.seed_ratio);
         url_context.seed_time_minutes = url_context.seed_time_minutes.or(source.seed_time_minutes);
+        if source.handler_type == "cardigann" {
+            url_context.session = Some(cardigann_sites::session(source));
+        }
     }
     let owes_seeding = |client| with_indexer_seed_rules(client, &url_context);
     download_client = owes_seeding(download_client);
@@ -264,7 +271,7 @@ pub async fn submit_download(
         ctx.pool,
         &download_url,
         &protocol,
-        &input.url_context,
+        &url_context,
     ))
     .await;
     let mut added = match &payload {
@@ -656,12 +663,16 @@ async fn get_payload(
     url: &str,
     context: &DownloadUrlContext,
 ) -> Result<reqwest::Response, DownloadClientError> {
+    let session = context.session.as_ref().zip(url.parse().ok());
+    let cookie = session.as_ref().and_then(|(s, url)| s.cookies(url));
+    let browser = session.as_ref().and_then(|(s, _)| s.browser());
     payload_clients()
         .get(PayloadGet {
             url,
             origin: context.origin.clone(),
             auth_header: context.auth_header.as_ref(),
-            cookie: context.cookie.as_deref(),
+            cookie: context.cookie.as_deref().or(cookie.as_deref()),
+            user_agent: browser.as_deref(),
         })
         .await
         .map_err(|e| match e {
@@ -753,6 +764,7 @@ pub async fn retry_submission(
     download: &downloads_repo::PendingRetryDownload,
     client: &DownloadClientConfig,
     handler: &dyn crate::download_clients::DownloadClientHandler,
+    indexers: &dyn IndexerResolver,
 ) -> Result<String, DownloadClientError> {
     let source = download
         .release_payload
@@ -766,13 +778,14 @@ pub async fn retry_submission(
         .await
         .map_err(|e| DownloadClientError::Message(e.to_string()))?;
 
-    if is_magnet_url(&download.download_url) {
-        return handler
-            .add_url(http_client, &client, &download.download_url)
-            .await;
+    let download_url = prepared_again(pool, http_client, indexers, source, &download.download_url)
+        .await
+        .map_err(DownloadClientError::Transient)?;
+    if is_magnet_url(&download_url) {
+        return handler.add_url(http_client, &client, &download_url).await;
     }
 
-    let resp = get_payload(&download.download_url, &context).await?;
+    let resp = get_payload(&download_url, &context).await?;
 
     if !resp.status().is_success() {
         return Err(DownloadClientError::Status(resp.status()));
@@ -792,6 +805,34 @@ pub async fn retry_submission(
     handler
         .add_bytes(http_client, &client, &bytes, &new_download)
         .await
+}
+
+async fn prepared_again(
+    pool: &PgPool,
+    http_client: &reqwest::Client,
+    indexers: &dyn IndexerResolver,
+    source: Option<Uuid>,
+    download_url: &str,
+) -> Result<String, String> {
+    let same = || Ok(download_url.to_string());
+    let Some(id) = source else { return same() };
+    let Some(source) = watch_repo::get_indexer_source_by_id(pool, id)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return same();
+    };
+    match indexers.get(&source.handler_type) {
+        Some(handler) if handler.prepares_again() => handler
+            .prepare_download(
+                &IndexerContext::new(pool, http_client),
+                &source,
+                download_url,
+            )
+            .await
+            .map_err(|e| e.to_string()),
+        _ => same(),
+    }
 }
 
 fn release_password(release: Option<&serde_json::Value>) -> Option<&str> {

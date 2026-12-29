@@ -14,7 +14,7 @@ use kobload_api::indexers::newznab::fetch_caps_at;
 use kobload_api::payload_fetch::PayloadGet;
 use kobload_api::redirect_guard::Origin;
 use kobload_api::torrents::TorrentEngine;
-use kobload_api::vpn::payload_clients;
+use kobload_api::vpn::{payload_clients, site_client};
 use serde_json::{Value, json};
 
 use crate::common::{TestClient, TestServer, local_only_http_client};
@@ -83,6 +83,7 @@ async fn reach_out(server: &TestServer) {
         .unwrap_err();
     let indexer = IndexerContext::new(&server.pool, http).http_client;
     let _ = indexer.get("http://feed.example").send().await;
+    let _ = site_client().get("http://tracker.example").send().await;
     let account = json!({ "provider_type": "real_debrid", "api_key": "k", "name": "RD" });
     admin
         .post_json("/api/v1/admin/debrid/providers/test", &account)
@@ -105,6 +106,7 @@ async fn only_switched_on_traffic_goes_through_the_vpn() {
     let ours = [
         "site.example",
         "feed.example",
+        "tracker.example",
         "files.example",
         "api.real-debrid.com",
     ];
@@ -123,7 +125,7 @@ async fn only_switched_on_traffic_goes_through_the_vpn() {
 
     save(&server, json!({ "indexers": true, "debrid": false })).await;
     reach_out(&server).await;
-    assert_eq!(taken(), ["site.example", "feed.example"]);
+    assert_eq!(taken(), ["site.example", "feed.example", "tracker.example"]);
     let release = PayloadGet {
         url: "http://files.example/1.torrent",
         origin: Origin::Indexer(None),

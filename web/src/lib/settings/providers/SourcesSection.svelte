@@ -29,6 +29,7 @@
 	import IndexerSheet from './IndexerSheet.svelte';
 	import type { SourcesData } from './load.js';
 	import MigrateSheet from './MigrateSheet.svelte';
+	import SolverCard from './SolverCard.svelte';
 
 	let { data }: { data: SourcesData } = $props();
 
@@ -213,6 +214,7 @@
 				{/each}
 			</SectionCard>
 		{/each}
+		{#if data.solver}<SolverCard solver={data.solver} />{/if}
 	</div>
 </SettingsPage>
 

@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::indexers::cardigann_sites;
 use crate::redirect_guard::Origin;
 use crate::repositories::{
     handler_type_defaults, indexer_category_mappings as category_repo, watch as watch_repo,
@@ -38,6 +39,7 @@ pub async fn download_url_context_for_indexer_source(
                     cookie: None,
                     seed_ratio: source.seed_ratio,
                     seed_time_minutes: source.seed_time_minutes,
+                    session: None,
                 });
             }
             "prowlarr" | "prowlarr_rss" => {
@@ -68,6 +70,7 @@ pub async fn download_url_context_for_indexer_source(
                     cookie: None,
                     seed_ratio: source.seed_ratio,
                     seed_time_minutes: source.seed_time_minutes,
+                    session: None,
                 });
             }
             "mam" => {
@@ -87,6 +90,7 @@ pub async fn download_url_context_for_indexer_source(
                     },
                     seed_ratio: source.seed_ratio,
                     seed_time_minutes: source.seed_time_minutes,
+                    session: None,
                 });
             }
             "torrentday" => {
@@ -107,6 +111,7 @@ pub async fn download_url_context_for_indexer_source(
                     cookie,
                     seed_ratio: source.seed_ratio,
                     seed_time_minutes: source.seed_time_minutes,
+                    session: None,
                 });
             }
             _ => {
@@ -116,6 +121,8 @@ pub async fn download_url_context_for_indexer_source(
                     .or_else(|| source.handler_config.get("sitelink"))
                     .and_then(|value| value.as_str());
                 return Ok(DownloadUrlContext {
+                    session: (source.handler_type == "cardigann")
+                        .then(|| cardigann_sites::session(&source)),
                     origin: Origin::indexer(base_url),
                     seed_ratio: source.seed_ratio,
                     seed_time_minutes: source.seed_time_minutes,

@@ -396,6 +396,7 @@ impl TestServer {
             .merge(routes::torrents::routes())
             .merge(routes::transmission_stream::routes())
             .merge(routes::usenet::routes())
+            .merge(routes::solver::routes())
             .merge(routes::vpn::routes())
             .merge(routes::want::routes())
             .merge(routes::watch::routes())

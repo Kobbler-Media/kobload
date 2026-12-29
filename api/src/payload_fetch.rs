@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{COOKIE, LOCATION};
+use reqwest::header::{COOKIE, LOCATION, USER_AGENT};
 use reqwest::redirect::Policy;
 use reqwest::{Client, ClientBuilder, Proxy, Response, Url};
 
@@ -24,6 +24,7 @@ pub struct PayloadGet<'a> {
     pub origin: Origin,
     pub auth_header: Option<&'a (String, String)>,
     pub cookie: Option<&'a str>,
+    pub user_agent: Option<&'a str>,
 }
 
 pub struct SystemDns;
@@ -131,6 +132,9 @@ impl PayloadClients {
                 }
                 if let Some(cookie) = request.cookie {
                     builder = builder.header(COOKIE, cookie);
+                }
+                if let Some(user_agent) = request.user_agent {
+                    builder = builder.header(USER_AGENT, user_agent);
                 }
             }
             let response = builder.send().await?;

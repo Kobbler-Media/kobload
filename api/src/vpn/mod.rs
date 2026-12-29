@@ -1,7 +1,7 @@
 mod outbound;
 mod settings;
 
-pub use outbound::{Traffic, Tunnel, payload_clients, route, via};
+pub use outbound::{Traffic, Tunnel, payload_clients, route, site_client, via};
 pub use settings::VpnSettings;
 
 use crate::debrid::DebridProviderResolver;
