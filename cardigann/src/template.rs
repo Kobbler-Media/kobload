@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use encoding_rs::{Encoding, UTF_8};
 
+use crate::encoding::encode;
 use crate::pattern;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,9 +93,10 @@ pub fn render(template: &str, vars: &Vars) -> String {
 pub fn render_url(template: &str, vars: &Vars) -> String {
     render_with(template, vars, &|s| {
         // A setting may hold a host with its port.
-        url::form_urlencoded::byte_serialize(&vars.encoding.encode(&s).0)
+        url::form_urlencoded::byte_serialize(&encode(vars.encoding, &s))
             .collect::<String>()
             .replace("%3A", ":")
+            .replace('+', "%20")
     })
 }
 

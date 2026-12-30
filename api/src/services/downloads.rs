@@ -664,15 +664,17 @@ async fn get_payload(
     context: &DownloadUrlContext,
 ) -> Result<reqwest::Response, DownloadClientError> {
     let session = context.session.as_ref().zip(url.parse().ok());
-    let cookie = session.as_ref().and_then(|(s, url)| s.cookies(url));
-    let browser = session.as_ref().and_then(|(s, _)| s.browser());
+    let cardigann::Fetching { headers, post } = session
+        .map(|(session, url)| session.fetching(&url))
+        .unwrap_or_default();
     payload_clients()
         .get(PayloadGet {
             url,
             origin: context.origin.clone(),
             auth_header: context.auth_header.as_ref(),
-            cookie: context.cookie.as_deref().or(cookie.as_deref()),
-            user_agent: browser.as_deref(),
+            cookie: context.cookie.as_deref(),
+            headers,
+            post,
         })
         .await
         .map_err(|e| match e {

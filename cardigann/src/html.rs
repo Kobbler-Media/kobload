@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use dom_query::{Document, Matcher, NodeRef, Selection};
+use dom_query::{Document, Matcher, NodeId, NodeRef, Selection};
 
 use crate::definition::SelectorBlock;
 use crate::pattern;
@@ -15,7 +15,7 @@ pub struct Matchers(HashMap<String, Option<Matcher>>);
 impl Matchers {
     pub fn get(&mut self, selector: &str) -> Option<&Matcher> {
         if !self.0.contains_key(selector) {
-            let matcher = Matcher::new(&quote_contains(selector))
+            let matcher = Matcher::new(&as_css(selector))
                 .inspect_err(|_| tracing::warn!(selector, "Unusable selector in definition"))
                 .ok();
             self.0.insert(selector.to_string(), matcher);
@@ -24,13 +24,28 @@ impl Matchers {
     }
 }
 
-/// jQuery takes `:contains(any text)`; the CSS parser wants it quoted.
-fn quote_contains(selector: &str) -> String {
-    pattern::replace_all(
-        selector,
-        r#":contains\(\s*([^"'\s)][^)]*)\)"#,
-        ":contains(\"$1\")",
-    )
+/// What jQuery allows and the CSS parser doesn't: `:contains(any text)` and `[border=1]`
+/// without quotes, `[a!="b"]`, and a `:has()` at the end of another.
+fn as_css(selector: &str) -> String {
+    let mut css = selector.to_string();
+    for (jquery, plain) in [
+        (r#":contains\(\s*([^"'\s)][^)]*)\)"#, ":contains(\"$1\")"),
+        (r#"\[([\w-]+)([!~|^$*]?=)([^"'\]\s]+)\]"#, "[$1$2\"$3\"]"),
+        (r#"\[([\w-]+)!=("[^"]*"|'[^']*')\]"#, ":not([$1=$2])"),
+    ] {
+        css = pattern::replace_all(&css, jquery, plain);
+    }
+    loop {
+        let flatter = pattern::replace_all(
+            &css,
+            r":has\(([^(),]*):has\(((?:[^(),]|\([^()]*\))*)\)\)",
+            ":has($1 $2)",
+        );
+        if flatter == css {
+            return css;
+        }
+        css = flatter;
+    }
 }
 
 /// `:root` looks at the whole page rather than inside `node`.
@@ -66,11 +81,6 @@ pub fn read(
         Some(selector) => find(node, &render(selector, vars), matchers)?,
         None => node,
     };
-    if let Some(remove) = &block.remove {
-        Selection::from(found)
-            .select_matcher(matchers.get(remove)?)
-            .remove();
-    }
     if let Some(cases) = &block.case {
         return cases
             .iter()
@@ -78,9 +88,34 @@ pub fn read(
             .map(|(_, value)| render(value, vars));
     }
     match &block.attribute {
-        Some(attribute) => found.attr(attribute).map(|value| value.to_string()),
-        None => Some(found.text().to_string()),
+        Some(attribute) => found
+            .attr(&attribute.to_lowercase())
+            .map(|value| value.to_string()),
+        None => match &block.remove {
+            Some(remove) => Some(text_without(found, matchers.get(remove)?)),
+            None => Some(found.text().to_string()),
+        },
     }
+}
+
+/// Fields read later may be in what this one leaves out, so the page stays whole.
+fn text_without(node: NodeRef<'_>, removed: &Matcher) -> String {
+    fn collect(node: NodeRef<'_>, removed: &[NodeId], out: &mut String) {
+        if removed.contains(&node.id) {
+            return;
+        }
+        if node.is_text() {
+            out.push_str(&node.text());
+        }
+        for child in node.children() {
+            collect(child, removed, out);
+        }
+    }
+    let removed = Selection::from(node).select_matcher(removed);
+    let removed: Vec<_> = removed.nodes().iter().map(|node| node.id).collect();
+    let mut text = String::new();
+    collect(node, &removed, &mut text);
+    text
 }
 
 /// The rows of a page, each with the ones that belong to it folded in.

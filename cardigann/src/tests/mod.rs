@@ -1,6 +1,7 @@
 mod dates_test;
 mod engine_test;
 mod filters_test;
+mod html_test;
 mod parse_test;
 mod session_test;
 mod template_test;

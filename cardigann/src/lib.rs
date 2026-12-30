@@ -6,6 +6,7 @@
 mod categories;
 mod dates;
 mod definition;
+mod encoding;
 mod engine;
 mod extract;
 mod filters;
@@ -25,7 +26,7 @@ mod tests;
 pub use definition::{Definition, SettingDef};
 pub use engine::{CardigannEngine, CardigannResult, EngineError, SearchRequest, SearchType};
 pub use login::LoginError;
-pub use session::SiteSession;
+pub use session::{Fetching, SiteSession};
 pub use solver::Solver;
 
 /// Parse a YAML definition string into a `Definition`.

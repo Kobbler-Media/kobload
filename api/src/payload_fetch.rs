@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use kob_pace::{Pace, Paused, Rate, host};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{COOKIE, LOCATION, USER_AGENT};
+use reqwest::header::{COOKIE, HeaderMap, LOCATION};
 use reqwest::redirect::Policy;
-use reqwest::{Client, ClientBuilder, Proxy, Response, Url};
+use reqwest::{Client, ClientBuilder, Method, Proxy, Response, StatusCode, Url};
 
 use crate::redirect_guard::{Origin, refuse_internal, same_host};
 
@@ -28,7 +28,8 @@ pub struct PayloadGet<'a> {
     pub origin: Origin,
     pub auth_header: Option<&'a (String, String)>,
     pub cookie: Option<&'a str>,
-    pub user_agent: Option<&'a str>,
+    pub headers: HeaderMap,
+    pub post: bool,
 }
 
 pub struct SystemDns;
@@ -122,6 +123,11 @@ impl PayloadClients {
         let first = url.clone();
         let mut credentials = true;
         let mut previous: Option<Url> = None;
+        let mut method = if request.post {
+            Method::POST
+        } else {
+            Method::GET
+        };
         for _ in 0..=MAX_REDIRECTS {
             credentials = credentials && same_host(&first, &url);
             let client = if trust.may_resolve_privately(previous.as_ref(), &url) {
@@ -129,16 +135,14 @@ impl PayloadClients {
             } else {
                 &self.public_only
             };
-            let mut builder = client.get(url.clone());
+            let mut builder = client.request(method.clone(), url.clone());
             if credentials {
+                builder = builder.headers(request.headers.clone());
                 if let Some((name, value)) = request.auth_header {
                     builder = builder.header(name, value);
                 }
                 if let Some(cookie) = request.cookie {
                     builder = builder.header(COOKIE, cookie);
-                }
-                if let Some(user_agent) = request.user_agent {
-                    builder = builder.header(USER_AGENT, user_agent);
                 }
             }
             let pace = Pace::shared();
@@ -164,6 +168,12 @@ impl PayloadClients {
                 return Err(PayloadError::Refused(
                     "a public host redirected to a private address",
                 ));
+            }
+            if !matches!(
+                response.status(),
+                StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT
+            ) {
+                method = Method::GET;
             }
             previous = Some(std::mem::replace(&mut url, next));
         }

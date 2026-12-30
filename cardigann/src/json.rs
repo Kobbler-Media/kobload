@@ -19,7 +19,11 @@ impl Row<'_> {
             Some(rest) => (self.parent.unwrap_or(self.item), rest),
             None => (self.item, selector.as_str()),
         };
-        let value = as_text(select(from, selector)?)?;
+        let value = select(from, selector)?;
+        if !meets(value, &conditions(selector)) {
+            return None;
+        }
+        let value = as_text(value)?;
         match &block.case {
             Some(cases) => cases
                 .iter()

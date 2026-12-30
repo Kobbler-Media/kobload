@@ -6,6 +6,7 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use crate::dates;
 use crate::definition::FilterDef;
+use crate::encoding::encode;
 use crate::pattern::{compiled, replace_all};
 use crate::template::{render, Vars};
 
@@ -35,10 +36,10 @@ fn apply_filter(value: String, filter: &FilterDef, vars: &Vars) -> String {
         "tolower" => value.to_lowercase(),
         "toupper" => value.to_uppercase(),
         "urlencode" => {
-            url::form_urlencoded::byte_serialize(&vars.encoding.encode(&value).0).collect()
+            url::form_urlencoded::byte_serialize(&encode(vars.encoding, &value)).collect()
         }
         "urldecode" => urldecode(&value),
-        "base64encode" => BASE64_STANDARD.encode(vars.encoding.encode(&value).0),
+        "base64encode" => BASE64_STANDARD.encode(encode(vars.encoding, &value)),
         "base64decode" => match BASE64_STANDARD.decode(value.trim()) {
             Ok(bytes) => vars.encoding.decode(&bytes).0.into_owned(),
             Err(_) => value,

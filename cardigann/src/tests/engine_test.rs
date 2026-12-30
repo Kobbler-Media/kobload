@@ -321,7 +321,7 @@ const HTML_PAGE: &str = r#"<table><tr><th>Name</th></tr>
 async fn jquery_selectors_split_rows_and_wrapped_magnets_are_read() {
     let site = Site::new(HTML).await;
     Mock::given(method("GET"))
-        .and(path("/sort-search/night+train/1/"))
+        .and(path("/sort-search/night%20train/1/"))
         .and(header("X-Site", "yes"))
         .respond_with(ResponseTemplate::new(200).set_body_string(HTML_PAGE))
         .mount(&site.server)
@@ -417,6 +417,42 @@ async fn a_public_site_behind_a_browser_check_is_tried_at_its_next_address() {
 }
 
 #[tokio::test]
+async fn part_of_a_word_is_enough_to_match() {
+    let site = Site::new(HTML).await;
+    site.page("/sort-search/nigh%201/1/", HTML_PAGE).await;
+    let found = site.search(request("nigh 1")).await.unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[tokio::test]
+async fn a_word_in_the_description_counts_as_a_match() {
+    let field = "    description: {selector: td.stats}\n    seeders:";
+    let site = Site::new(&HTML.replace("    seeders:", field)).await;
+    site.page(
+        "/sort-search/night%201204/1/",
+        &HTML_PAGE.replace("1,204", "1204"),
+    )
+    .await;
+    let found = site.search(request("night 1204")).await.unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[tokio::test]
+async fn a_release_without_seeders_or_date_is_still_one() {
+    let site = Site::new(HTML).await;
+    let page = HTML_PAGE
+        .replace("class=\"stats\"", "")
+        .replace("UTC", "sometime");
+    site.page("/sort-search/night/1/", &page).await;
+    let found = site.search(request("night")).await.unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(
+        (found[0].seeders, found[0].publish_date.as_str()),
+        (None, "")
+    );
+}
+
+#[tokio::test]
 async fn a_row_without_a_required_field_is_not_a_release() {
     let site = Site::new(HTML).await;
     let heading = r#"<tr><td><a href="/torrent/">All night torrents</a></td></tr><tr></tr>"#;
@@ -424,6 +460,167 @@ async fn a_row_without_a_required_field_is_not_a_release() {
     site.page("/sort-search/night/1/", &page).await;
     let found = site.search(request("night")).await.unwrap();
     assert_eq!(found.len(), 2);
+}
+
+#[tokio::test]
+async fn an_episode_is_part_of_the_keywords() {
+    let site = Site::new(JSON_API).await;
+    for (query, season, episode, asked) in [
+        ("night train", Some("2"), Some("3"), "night.train.s02e03"),
+        ("night train", Some("2"), None, "night.train.s02"),
+        ("", Some("2"), Some("13"), "s02e13"),
+        (
+            "night train",
+            Some("2026"),
+            Some("11/30"),
+            "night.train.2026.11.30",
+        ),
+        ("night train", None, None, "night.train"),
+    ] {
+        site.server.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/q.php"))
+            .and(query_param("q", asked))
+            .respond_with(ResponseTemplate::new(200).set_body_string(JSON_ROWS))
+            .mount(&site.server)
+            .await;
+        let mut req = request(query);
+        req.search_type = SearchType::TvSearch;
+        req.season = season.map(str::to_string);
+        req.episode = episode.map(str::to_string);
+        assert_eq!(site.search(req).await.unwrap().len(), 2, "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn each_page_is_asked_only_for_the_categories_it_serves() {
+    let yaml = r#"
+id: split
+name: Split
+links: [SITE/]
+caps:
+  categorymappings:
+    - {id: 1, cat: TV, default: true}
+    - {id: 2, cat: Movies, default: true}
+    - {id: 3, cat: Audio, default: true}
+search:
+  paths:
+    - {path: video, categories: [1, 2]}
+    - {path: rest, categories: ["!", 1, 2]}
+  inputs: {cats: "{{ join .Categories \"-\" }}"}
+  rows: {selector: tr}
+  fields:
+    title: {selector: a}
+"#;
+    let site = Site::new(yaml).await;
+    for (at, cats, title) in [("/video", "1-2", "Film"), ("/rest", "3", "Song")] {
+        let rows = format!("<table><tr><td><a>{title}</a></td></tr></table>");
+        Mock::given(method("GET"))
+            .and(path(at))
+            .and(query_param("cats", cats))
+            .respond_with(ResponseTemplate::new(200).set_body_string(rows))
+            .mount(&site.server)
+            .await;
+    }
+    assert_eq!(site.search(request("x")).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_json_field_with_a_condition_is_only_there_when_it_holds() {
+    let yaml = JSON_API
+        .replace(
+            "    details: {text:",
+            "    _bob: {selector: \"username:contains(bob)\", optional: true}\n    details: {text:",
+        )
+        .replace(
+            "description.php?id={{ .Result._id }}",
+            "{{ if .Result._bob }}bob{{ else }}other{{ end }}",
+        );
+    let site = Site::new(&yaml).await;
+    site.page("/q.php", JSON_ROWS).await;
+    let found = site.search(request("night")).await.unwrap();
+    let links: Vec<_> = found.iter().filter_map(|r| r.info_url.as_deref()).collect();
+    assert_eq!(links, ["https://site.test/other", "https://site.test/bob"]);
+}
+
+#[tokio::test]
+async fn a_colon_in_the_keywords_is_not_a_scheme() {
+    let yaml = HTML.replace(
+        "sort-{{ else }}{{ end }}search/",
+        "{{ else }}{{ end }}find-",
+    );
+    let site = Site::new(&yaml).await;
+    site.page("/find-night:%20train/1/", HTML_PAGE).await;
+    let found = site.search(request("night: train")).await.unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[tokio::test]
+async fn a_download_can_take_a_thank_you_first() {
+    let yaml = HTML.replace(
+        "download:\n  selectors:",
+        "download:\n  before: {path: \"{{ .DownloadUri.AbsoluteUri }}/thanks\", method: post}\n  selectors:",
+    );
+    let site = Site::new(&yaml).await;
+    let details = format!("{}/torrent/1", site.server.uri());
+    Mock::given(method("POST"))
+        .and(path("/torrent/1/thanks"))
+        .and(header("referer", details.as_str()))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&site.server)
+        .await;
+    site.page(
+        "/torrent/1",
+        r#"<a href="magnet:?xt=urn:btih:ABC">magnet</a>"#,
+    )
+    .await;
+    let found = site.resolve(&details).await.unwrap();
+    assert_eq!(found, "magnet:?xt=urn:btih:ABC");
+}
+
+#[tokio::test]
+async fn categories_can_come_as_a_list_or_in_parts() {
+    let yaml = r#"
+id: parts
+name: Parts
+links: [SITE/]
+caps: {categorymappings: [{id: 5, cat: TV}, {id: 57, cat: TV/Anime}, {id: 2, cat: Movies}]}
+search:
+  paths: [{path: list}]
+  rows: {selector: tr}
+  fields:
+    category: {selector: td.main}
+    category|append: {selector: td.more, attribute: onClick, optional: true}
+    title: {selector: a}
+"#;
+    let site = Site::new(yaml).await;
+    let page = r#"<table><tr><td class="main">5</td><td class="more" onClick="57"><a>A</a></td></tr>
+        <tr><td class="main">2,,57,</td><td><a>B</a></td></tr></table>"#;
+    site.page("/list", page).await;
+    let found = site.search(request("")).await.unwrap();
+    let ids: Vec<_> = found.iter().map(|r| r.category_ids.as_slice()).collect();
+    assert_eq!(ids, [[5000, 5070], [2000, 5070]]);
+}
+
+#[tokio::test]
+async fn an_imdb_id_is_picked_out_of_the_text_around_it() {
+    for (found, id) in [
+        ("tt0000011", Some("tt0000011")),
+        (
+            "https://imdb.test/title/tt1234567&area=4",
+            Some("tt1234567"),
+        ),
+        ("1234567", Some("1234567")),
+        ("none", None),
+    ] {
+        let site = Site::new(JSON_API).await;
+        site.page("/q.php", &JSON_ROWS.replace("tt0000011", found))
+            .await;
+        let results = site.search(request("night")).await.unwrap();
+        let ids = &results[0].external_ids;
+        assert_eq!(ids.get("imdbid").map(String::as_str), id, "{found}");
+    }
 }
 
 #[tokio::test]

@@ -37,11 +37,12 @@ pub fn document(xml: &str) -> Result<Document, String> {
     Ok(document)
 }
 
-/// Lower case throughout, as selectors for web pages are matched.
+/// Lower case throughout, as selectors for web pages are matched, and without the namespace, which
+/// selectors leave out.
 fn element<'a>(document: &'a Document, parent: NodeRef<'a>, tag: &BytesStart) -> NodeRef<'a> {
     let node = document
         .tree
-        .new_element(&tag.name().into_inner().to_lowercase());
+        .new_element(&tag.local_name().into_inner().to_lowercase());
     for attribute in tag.attributes().flatten() {
         let value = attribute
             .normalized_value(XmlVersion::Implicit1_0)

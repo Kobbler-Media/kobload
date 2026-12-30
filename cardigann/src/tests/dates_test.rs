@@ -48,6 +48,8 @@ fn dates_are_read_by_their_dotnet_format() {
         ("2024-13-01", "yyyy-MM-dd"),
         ("2024-03-01 extra", "yyyy-MM-dd"),
         ("é", "htt"),
+        ("2024 드라마", "yyyy MMM"),
+        ("1 mașină", "d MMM"),
     ] {
         assert_eq!(exact(value, format, now()), None, "{value}");
     }
@@ -60,7 +62,7 @@ fn whatever_is_left_becomes_a_date_or_nothing() {
         ("now", "2026-03-10T12:00:00+00:00"),
         ("2 hours ago", "2026-03-10T10:00:00+00:00"),
         ("an hour ago", "2026-03-10T11:00:00+00:00"),
-        ("1 month ago", "2026-02-10T12:00:00+00:00"),
+        ("1 month ago", "2026-02-08T12:00:00+00:00"),
         ("1 week, 2 days", "2026-03-01T12:00:00+00:00"),
         ("5 min. ago", "2026-03-10T11:55:00+00:00"),
         ("Today 08:15", "2026-03-10T08:15:00+00:00"),

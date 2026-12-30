@@ -66,6 +66,6 @@ fn only_what_variables_hold_is_escaped_in_an_address() {
             "https://{{ .Config.host }}/a b/{{ .Keywords }}?x=1&y=2",
             &vars()
         ),
-        "https://api.test:8080/a b/night+train?x=1&y=2"
+        "https://api.test:8080/a b/night%20train?x=1&y=2"
     );
 }

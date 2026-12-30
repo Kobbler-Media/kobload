@@ -54,6 +54,68 @@ fn bulk_parse_definitions() {
 }
 
 #[test]
+fn bulk_selectors_are_usable() {
+    let Ok(dir) = std::env::var("CARDIGANN_TEST_DEFS_DIR") else {
+        return;
+    };
+    let mut unusable = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        // Prowlarr can't read PuntoTorrent's either.
+        let broken = path.file_stem().is_some_and(|name| name == "puntotorrent");
+        if broken || path.extension().is_none_or(|e| e != "yml") {
+            continue;
+        }
+        let def = crate::load_definition(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let json = def.search.paths.iter().any(|p| {
+            let kind = p.response.response_type.as_deref();
+            kind == Some("json")
+        });
+        if json {
+            continue;
+        }
+        let blocks = def.search.fields.values();
+        let selectors = std::iter::once(&def.search.rows.selector)
+            .chain(blocks.clone().filter_map(|b| b.selector.as_ref()))
+            .chain(blocks.filter_map(|b| b.remove.as_ref()));
+        let mut matchers = crate::html::Matchers::default();
+        for selector in selectors {
+            let selector = crate::template::render(selector, &crate::template::Vars::default());
+            let selector = selector.trim().trim_start_matches(":root").trim();
+            if !selector.is_empty() && matchers.get(selector).is_none() {
+                unusable.push(format!("{}: {selector}", path.display()));
+            }
+        }
+    }
+    assert!(unusable.is_empty(), "{}", unusable.join("\n"));
+}
+
+#[test]
+fn bulk_patterns_compile() {
+    let Ok(dir) = std::env::var("CARDIGANN_TEST_DEFS_DIR") else {
+        return;
+    };
+    let mut unusable = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "yml") {
+            continue;
+        }
+        let def = crate::load_definition(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let filters = def.search.fields.values().flat_map(|block| &block.filters);
+        for filter in filters.chain(&def.search.keywordsfilters) {
+            let pattern = filter.args.as_list().first().cloned().unwrap_or_default();
+            let is_pattern = matches!(filter.name.as_str(), "regexp" | "re_replace");
+            if is_pattern && !pattern.contains("{{") && crate::pattern::compiled(pattern).is_none()
+            {
+                unusable.push(format!("{}: {pattern}", path.display()));
+            }
+        }
+    }
+    assert!(unusable.is_empty(), "{}", unusable.join("\n"));
+}
+
+#[test]
 fn plain_scalars_keep_their_source_spelling() {
     let def = crate::load_definition(
         r#"

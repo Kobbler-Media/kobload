@@ -1,8 +1,6 @@
 //! Dates as torrent sites write them, turned into RFC 3339.
 
-use chrono::{
-    DateTime, Datelike, Duration, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, Utc,
-};
+use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 
 use crate::pattern::compiled;
 
@@ -85,7 +83,7 @@ pub fn fuzzy(value: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
 }
 
 fn clock(text: &str) -> Option<NaiveTime> {
-    let re = compiled(r"^\W*(?:at )?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?$")?;
+    let re = compiled(r"^[\s,-]*(?:at )?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]m)?$")?;
     let caps = re.captures(text.trim()).ok()??;
     let number = |i| caps.get(i).and_then(|m| m.as_str().parse::<u32>().ok());
     let hour = twelve_hour(number(1)?, caps.get(4).map(|m| m.as_str() == "pm"));
@@ -108,11 +106,7 @@ fn ago(lower: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let caps = caps.ok()?;
         let amount: f64 = caps[1].parse().unwrap_or(1.0);
         let seconds = match &caps[2] {
-            u if u.starts_with("mo") => {
-                date = date.checked_sub_months(Months::new(amount as u32))?;
-                found = true;
-                continue;
-            }
+            u if u.starts_with("mo") => 2_592_000.0,
             u if u.starts_with('s') => 1.0,
             u if u.starts_with('m') => 60.0,
             u if u.starts_with('h') => 3_600.0,
@@ -160,15 +154,8 @@ pub fn exact(value: &str, format: &str, now: DateTime<Utc>) -> Option<DateTime<U
                     .nth(letters)
                     .map_or(text.len(), |(i, _)| i);
                 let name = text[..end].to_lowercase();
-                let index = MONTHS
-                    .iter()
-                    .position(|m| {
-                        name.len() >= 3 && m.starts_with(&name[..name.len().min(m.len())])
-                    })
-                    .or_else(|| {
-                        let short = name.get(..3)?;
-                        MONTHS.iter().position(|m| m.starts_with(short))
-                    })?;
+                let short = name.get(..3)?;
+                let index = MONTHS.iter().position(|m| m.starts_with(short))?;
                 month = Some(index as u32 + 1);
                 text = &text[end..];
             }

@@ -35,8 +35,10 @@ login:
   method: post
   inputs: {user: "{{ .Config.username }}", pass: "{{ .Config.password }}"}
   error: [{selector: .error}]
+download: {method: post}
 search:
   path: browse
+  headers: {X-Reader: ["{{ .Config.username }}"]}
   rows: {selector: tr}
   fields:
     title: {selector: a}
@@ -82,7 +84,8 @@ async fn members_site() -> String {
     }
     let asked = Arc::new(AtomicUsize::new(0));
     let members = |body: &'static str, status: StatusCode, headers: HeaderMap| {
-        if holds(&headers, header::COOKIE, "uid=7") {
+        let reader = headers.get("x-reader").is_some_and(|v| v == "ann");
+        if reader && holds(&headers, header::COOKIE, "uid=7") {
             (status, body)
         } else {
             (StatusCode::FORBIDDEN, "")
@@ -101,7 +104,7 @@ async fn members_site() -> String {
     let app = Router::new()
         .route("/login", post(login))
         .route("/browse", get(browse))
-        .route("/get/1", get(torrent));
+        .route("/get/1", post(torrent));
     serve(app).await
 }
 

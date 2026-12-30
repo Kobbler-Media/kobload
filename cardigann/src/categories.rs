@@ -2,7 +2,7 @@
 
 use crate::definition::{CategoryMapping, Definition};
 
-const NEWZNAB: [(&str, i32); 66] = [
+const NEWZNAB: [(&str, i32); 73] = [
     ("Console", 1000),
     ("Console/NDS", 1010),
     ("Console/PSP", 1020),
@@ -28,6 +28,7 @@ const NEWZNAB: [(&str, i32); 66] = [
     ("Movies/3D", 2060),
     ("Movies/DVD", 2070),
     ("Movies/WEB-DL", 2080),
+    ("Movies/x265", 2090),
     ("Audio", 3000),
     ("Audio/MP3", 3010),
     ("Audio/Video", 3020),
@@ -53,6 +54,7 @@ const NEWZNAB: [(&str, i32); 66] = [
     ("TV/Sport", 5060),
     ("TV/Anime", 5070),
     ("TV/Documentary", 5080),
+    ("TV/x265", 5090),
     ("XXX", 6000),
     ("XXX/DVD", 6010),
     ("XXX/WMV", 6020),
@@ -62,13 +64,18 @@ const NEWZNAB: [(&str, i32); 66] = [
     ("XXX/Pack", 6050),
     ("XXX/ImageSet", 6060),
     ("XXX/Other", 6070),
+    ("XXX/SD", 6080),
+    ("XXX/WEB-DL", 6090),
     ("Books", 7000),
     ("Books/Mags", 7010),
     ("Books/EBook", 7020),
     ("Books/Comics", 7030),
     ("Books/Technical", 7040),
     ("Books/Other", 7050),
+    ("Books/Foreign", 7060),
     ("Other", 8000),
+    ("Other/Misc", 8010),
+    ("Other/Hashed", 8020),
 ];
 
 fn newznab(name: &str) -> Option<i32> {
@@ -76,7 +83,7 @@ fn newznab(name: &str) -> Option<i32> {
         .iter()
         .find(|(known, _)| known.eq_ignore_ascii_case(name))
         .map(|(_, id)| *id)
-        // The rarer ones count as the group they are in.
+        // One Prowlarr has since added counts as the group it is in.
         .or_else(|| newznab(name.split_once('/')?.0))
 }
 
@@ -112,8 +119,22 @@ pub fn to_site(def: &Definition, wanted: &[i32]) -> Vec<String> {
     ids
 }
 
-/// `value` is the site's id for a category, or its description.
+/// `value` is the site's id for a category or its description, or several with commas between.
 pub fn from_site(def: &Definition, value: &str) -> Vec<i32> {
+    let whole = one_from_site(def, value);
+    if !whole.is_empty() {
+        return whole;
+    }
+    let mut ids: Vec<i32> = Vec::new();
+    for id in value.split(',').flat_map(|part| one_from_site(def, part)) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+fn one_from_site(def: &Definition, value: &str) -> Vec<i32> {
     let value = value.trim();
     let mut ids: Vec<i32> = Vec::new();
     if value.is_empty() {

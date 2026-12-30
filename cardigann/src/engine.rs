@@ -8,11 +8,11 @@ use dom_query::Document;
 use crate::definition::{Definition, IndexInputs, SearchPathDef, SelectorBlock, SettingDef};
 use crate::filters::apply_filters;
 use crate::html::{self, Matchers};
-use crate::http::{address, inputs, Page, Request, Session};
+use crate::http::{address, headers, inputs, Page, Request, Session};
 use crate::login::LoginError;
-use crate::session::SiteSession;
+use crate::session::{Fetching, SiteSession};
 use crate::solver::Solver;
-use crate::template::Vars;
+use crate::template::{render, Vars};
 use crate::{categories, extract, login};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,9 +205,6 @@ impl CardigannEngine {
                 break;
             }
         }
-        if def.search.rows.filters.iter().any(|f| f.name == "andmatch") {
-            results.retain(|r| holds_every_word(&r.title, &vars.text("Keywords")));
-        }
         results.truncate(req.limit.unwrap_or(usize::MAX));
         Ok(results)
     }
@@ -288,6 +285,7 @@ impl CardigannEngine {
             def,
             &vars,
         );
+        self.session.fetch_with(fetching(def, &vars));
         // Even a direct link needs the session's cookies to be fetched.
         let signed_in = login::sign_in(&session, def, &vars, 0).await?;
         let Some(download) = &def.download else {
@@ -295,16 +293,14 @@ impl CardigannEngine {
         };
 
         if let Some(before) = &download.before {
+            // Taken from an address, so escaped where it has to be.
+            let path = render(before.path.as_deref().unwrap_or_default(), &vars);
             let request = Request {
-                url: address(
-                    &vars.text("Config.sitelink"),
-                    before.path.as_deref().unwrap_or_default(),
-                    &vars,
-                )?,
+                url: address(&vars.text("Config.sitelink"), &path, &vars)?,
                 post: is_post(before.method.as_deref()),
                 inputs: inputs(&before.inputs, &vars, false),
             };
-            session.send(&request).await?;
+            session.following(&url).send(&request).await?;
         }
         if download.selectors.is_empty() && download.infohash.is_none() {
             return Ok(link.to_string());
@@ -341,6 +337,29 @@ impl CardigannEngine {
             .await
             .map(|_| ())
     }
+}
+
+fn fetching(def: &Definition, vars: &Vars) -> Fetching {
+    let download = def.download.as_ref();
+    let own = download.and_then(|d| d.headers.as_ref());
+    Fetching {
+        headers: headers(own.unwrap_or(&def.search.headers), vars),
+        post: is_post(download.and_then(|d| d.method.as_deref())),
+    }
+}
+
+/// "S02E03", "S02" for a whole season, or the date of a daily show.
+fn episode_tag(req: &SearchRequest) -> Option<String> {
+    let season = req.season.as_deref()?.trim();
+    let number = season.parse::<u32>().ok().filter(|n| *n > 0)?;
+    let episode = req.episode.as_deref().unwrap_or_default().trim();
+    if episode.contains('/') {
+        return Some(format!("{season}.{}", episode.replace('/', ".")));
+    }
+    Some(match episode.parse::<u32>() {
+        Ok(episode) => format!("S{number:02}E{episode:02}"),
+        Err(_) => format!("S{number:02}{episode}"),
+    })
 }
 
 fn is_post(method: Option<&str>) -> bool {
@@ -432,7 +451,11 @@ fn site_link(def: &Definition, config: &HashMap<String, String>) -> String {
 
 fn add_query(vars: &mut Vars, def: &Definition, req: &SearchRequest, site_categories: &[String]) {
     vars.set("Query.Q", &req.query);
-    vars.set("Query.Keywords", &req.query);
+    let words = match episode_tag(req) {
+        Some(tag) => format!("{} {tag}", req.query).trim().to_string(),
+        None => req.query.clone(),
+    };
+    vars.set("Query.Keywords", &words);
     vars.set("Query.Type", req.search_type.query_type());
     vars.set("Query.Season", req.season.clone().unwrap_or_default());
     vars.set("Query.Ep", req.episode.clone().unwrap_or_default());
@@ -456,7 +479,7 @@ fn add_query(vars: &mut Vars, def: &Definition, req: &SearchRequest, site_catego
             vars.set(name, id);
         }
     }
-    let keywords = apply_filters(&req.query, &def.search.keywordsfilters, vars);
+    let keywords = apply_filters(&words, &def.search.keywordsfilters, vars);
     vars.set("Keywords", keywords);
 }
 
@@ -488,6 +511,9 @@ fn requests(
     };
     let mut requests: Vec<(SearchPathDef, Request)> = Vec::new();
     for path in paths.iter().filter(|p| serves(p, site_categories)) {
+        let mut vars = vars.clone();
+        vars.set_list("Categories", served(path, site_categories));
+        let vars = &vars;
         let mut merged = IndexInputs::default();
         if path.inheritinputs != Some(false) {
             merged.extend(search.inputs.clone());
@@ -515,16 +541,16 @@ fn pages_on(last: &Request, next: &Request) -> bool {
     bare(last) == bare(next)
 }
 
+/// The categories this path is for, out of those asked. One without a list is for all.
+fn served(path: &SearchPathDef, site_categories: &[String]) -> Vec<String> {
+    let all_but = path.categories.first().is_none_or(|c| c.as_str() == "!");
+    let listed = |wanted: &String| path.categories.iter().any(|c| c.as_str() == wanted);
+    let wanted = site_categories.iter();
+    wanted.filter(|id| listed(id) != all_but).cloned().collect()
+}
+
 fn serves(path: &SearchPathDef, site_categories: &[String]) -> bool {
-    if path.categories.is_empty() || site_categories.is_empty() {
-        return true;
-    }
-    let listed = path
-        .categories
-        .iter()
-        .any(|c| site_categories.iter().any(|wanted| wanted == c.as_str()));
-    let all_but = path.categories[0].as_str() == "!";
-    listed != all_but
+    site_categories.is_empty() || !served(path, site_categories).is_empty()
 }
 
 async fn parse(
@@ -550,15 +576,4 @@ async fn parse(
     tokio::task::spawn_blocking(move || read(&def, &page, &vars))
         .await
         .map_err(|e| EngineError::Parse(format!("spawn_blocking: {e}")))?
-}
-
-fn holds_every_word(title: &str, keywords: &str) -> bool {
-    let words = |text: &str| -> HashSet<String> {
-        text.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(str::to_string)
-            .collect()
-    };
-    words(keywords).is_subset(&words(title))
 }

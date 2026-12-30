@@ -7,10 +7,11 @@ use encoding_rs::{Encoding, UTF_8};
 use kob_pace::{host, rate_for, Pace, Paused, Rate};
 use reqwest::cookie::CookieStore;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE, USER_AGENT};
+use reqwest::header::{CONTENT_TYPE, LOCATION, REFERER, SET_COOKIE};
 use reqwest::{Client, StatusCode, Url};
 
 use crate::definition::{Definition, IndexInputs, StringOrVec};
+use crate::encoding::encode;
 use crate::engine::EngineError;
 use crate::session::SiteSession;
 use crate::solver::{is_check, Solver};
@@ -89,10 +90,20 @@ impl<'a> Session<'a> {
 
     pub fn for_login(&self, def: &Definition, vars: &Vars) -> Self {
         let own = def.login.as_ref().and_then(|login| login.headers.as_ref());
-        Self {
-            headers: own.map_or_else(|| self.headers.clone(), |own| headers(own, vars)),
-            ..*self
+        let mut headers = own.map_or_else(|| self.headers.clone(), |own| headers(own, vars));
+        if let Ok(site) = HeaderValue::from_str(&vars.text("Config.sitelink")) {
+            headers.entry(REFERER).or_insert(site);
         }
+        Self { headers, ..*self }
+    }
+
+    /// For what follows from this page.
+    pub fn following(&self, page: &Url) -> Self {
+        let mut headers = self.headers.clone();
+        if let Ok(page) = HeaderValue::from_str(page.as_str()) {
+            headers.insert(REFERER, page);
+        }
+        Self { headers, ..*self }
     }
 
     pub async fn send(&self, request: &Request) -> Result<Page, EngineError> {
@@ -177,29 +188,12 @@ impl<'a> Session<'a> {
         form: Option<&str>,
         trusted: bool,
     ) -> Result<Exchange, EngineError> {
-        let mut headers = if trusted {
+        let headers = if trusted {
             self.headers.clone()
         } else {
             HeaderMap::new()
         };
-        let ours = headers.remove(COOKIE);
-        let cookies: Vec<String> = [ours, self.state.jar.cookies(url)]
-            .into_iter()
-            .flatten()
-            .filter_map(|value| Some(value.to_str().ok()?.to_string()))
-            .collect();
-        if let Ok(value) = HeaderValue::from_str(&cookies.join("; ")) {
-            if !value.is_empty() {
-                headers.insert(COOKIE, value);
-            }
-        }
-        if let Some(browser) = self.state.browser() {
-            headers.extend(
-                HeaderValue::from_str(&browser)
-                    .ok()
-                    .map(|browser| (USER_AGENT, browser)),
-            );
-        }
+        let headers = self.state.dressed(headers, url);
         let request = match form {
             Some(form) => self
                 .client
@@ -239,7 +233,7 @@ impl<'a> Session<'a> {
 
     fn encode(&self, inputs: &[(String, String)]) -> String {
         url::form_urlencoded::Serializer::new(String::new())
-            .encoding_override(Some(&|text| self.encoding.encode(text).0))
+            .encoding_override(Some(&|text| encode(self.encoding, text)))
             .extend_pairs(inputs)
             .finish()
     }
@@ -249,7 +243,7 @@ fn limited(Paused(left): Paused) -> EngineError {
     EngineError::RateLimited(Some(left.as_secs()))
 }
 
-fn headers<'d>(
+pub fn headers<'d>(
     headers: impl IntoIterator<Item = (&'d String, &'d StringOrVec)>,
     vars: &Vars,
 ) -> HeaderMap {
@@ -284,6 +278,9 @@ pub fn address(site: &str, path: &str, vars: &Vars) -> Result<Url, EngineError> 
     let url = if path.contains("://") {
         Url::parse(&path)
     } else {
+        // "find-night: train" would be read as an address with a scheme of its own.
+        let has_colon = path.split('/').next().is_some_and(|p| p.contains(':'));
+        let path = format!("{}{path}", if has_colon { "./" } else { "" });
         Url::parse(site).and_then(|site| site.join(&path))
     };
     url.map_err(|e| EngineError::Definition(format!("bad address '{path}': {e}")))

@@ -124,7 +124,8 @@ fn welcome() -> ResponseTemplate {
 #[tokio::test]
 async fn a_form_login_keeps_the_cookie_its_redirect_set_and_signs_in_once() {
     let site = members(FORM).await;
-    site.mount(sign_in().respond_with(welcome()).expect(1))
+    let from_the_form = sign_in().and(header("referer", format!("{}/login", site.server.uri())));
+    site.mount(from_the_form.respond_with(welcome()).expect(1))
         .await;
     site.mount(
         get("/")
@@ -140,6 +141,81 @@ async fn a_form_login_keeps_the_cookie_its_redirect_set_and_signs_in_once() {
     .await;
     for _ in 0..2 {
         assert_eq!(site.search("").await.unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn what_an_encoding_lacks_is_sent_as_the_nearest_it_has() {
+    let mut vars = crate::template::Vars::default();
+    for (encoding, text, sent) in [
+        ("windows-1251", "Amélie – 1", "Amelie%20%96%201"),
+        ("iso-8859-2", "Amélie – 1", "Am%E9lie%20-%201"),
+        ("windows-1251", "it’s 漢", "it%92s%20%3F"),
+        ("iso-8859-7", "«Łódź» “x”", "%ABLodz%BB%20%22x%22"),
+        ("utf-8", "Amélie", "Am%C3%A9lie"),
+    ] {
+        vars.encoding = encoding_rs::Encoding::for_label(encoding.as_bytes()).unwrap();
+        vars.set("Keywords", text);
+        let path = crate::template::render_url("{{ .Keywords }}", &vars);
+        assert_eq!(path, sent, "{text} in {encoding}");
+    }
+}
+
+#[tokio::test]
+async fn a_posted_login_sends_its_empty_inputs_and_where_it_came_from() {
+    let yaml = MEMBERS
+        .replace("method: form", "method: post")
+        .replace("  inputs:\n", "  inputs:\n    logout: \"\"\n");
+    let site = Site::new(&yaml).await;
+    site.mount(
+        Mock::given(method("POST"))
+            .and(path("/login"))
+            .and(header("referer", format!("{}/", site.server.uri())))
+            .and(body_string_contains("logout=&"))
+            .respond_with(welcome())
+            .expect(1),
+    )
+    .await;
+    for at in ["/", "/browse"] {
+        let member = get(at).and(CookieHolds("uid=7"));
+        site.mount(member.respond_with(page(SIGNED_IN))).await;
+    }
+    assert_eq!(site.search("night").await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_torrent_is_fetched_as_the_definition_says() {
+    const PLAIN: &str = r#"
+id: plain
+name: Plain
+links: [SITE/]
+settings:
+  - {name: username, type: text}
+search:
+  paths: [{path: browse}]
+  headers: {Authorization: ["Bearer {{ .Config.username }}"]}
+  rows: {selector: tr}
+  fields:
+    title: {selector: a}
+"#;
+    let own = "download:\n  method: post\n  headers: {Referer: [\"{{ .Config.sitelink }}torrents.php\"]}\n";
+    for (extra, post, name, value) in [
+        ("", false, "authorization", "Bearer ann"),
+        (own, true, "referer", "SITE/torrents.php"),
+    ] {
+        let site = Site::new(&format!("{PLAIN}{extra}")).await;
+        let session = Arc::new(SiteSession::default());
+        let def = load_definition(&site.yaml).unwrap();
+        let config = HashMap::from([("username".to_string(), "ann".to_string())]);
+        let link = format!("{}/get/1", site.server.uri());
+        let engine =
+            CardigannEngine::new(reqwest::Client::new()).with_session(Arc::clone(&session));
+        engine.resolve_download(&def, &config, &link).await.unwrap();
+        let fetching = session.fetching(&link.parse().unwrap());
+        assert_eq!(fetching.post, post);
+        assert_eq!(fetching.headers.len(), 1);
+        let value = value.replace("SITE", &site.server.uri());
+        assert_eq!(fetching.headers[name], value.as_str());
     }
 }
 
@@ -218,7 +294,7 @@ search:
   paths: [{path: api, response: {type: xml}}]
   rows: {selector: "rss > channel > item"}
   fields:
-    title: {selector: title}
+    title: {selector: raw_title}
     details: {selector: link}
     category: {selector: "[name=category] ~ [name=category]", attribute: value}
     download: {selector: enclosure, attribute: url}
@@ -229,7 +305,7 @@ search:
     let site = Site::new(yaml).await;
     let feed = r#"<?xml version="1.0"?><rss xmlns:torznab="t"><channel><title>Feed</title>
 <image><url>x</url></image><link>https://x.test/</link>
-<item><title><![CDATA[Night & Train]]></title><link>https://x.test/1</link>
+<item><title>Night</title><tv:raw_title><![CDATA[Night & Train]]></tv:raw_title><link>https://x.test/1</link>
 <pubDate>Fri, 01 Mar 2024 10:20:30 +0000</pubDate><enclosure url="/dl/1?a=1&amp;b=2" length="5"/>
 <torznab:attr name="category" value="5000"/><torznab:attr name="category" value="5070"/>
 <size>700</size><torznab:attr name="seeders" value="9"/></item></channel></rss>"#;

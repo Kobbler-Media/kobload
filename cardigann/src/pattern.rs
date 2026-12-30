@@ -25,7 +25,7 @@ pub fn compiled(pattern: &str) -> Option<Arc<Regex>> {
         .get(pattern)
         .cloned();
     held.unwrap_or_else(|| {
-        let mut source = pattern.to_string();
+        let mut source = with_plain_classes(pattern);
         for (block, range) in DOTNET_BLOCKS {
             source = source.replace(block, range);
         }
@@ -39,6 +39,35 @@ pub fn compiled(pattern: &str) -> Option<Arc<Regex>> {
             .insert(pattern.to_string(), re.clone());
         re
     })
+}
+
+/// In a .NET character class `[`, `&&` and `~~` are plain characters, as is a `-` after `\s`.
+fn with_plain_classes(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let (mut in_class, mut first, mut after_set) = (false, false, false);
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        let was_after_set = std::mem::take(&mut after_set);
+        let was_first = std::mem::take(&mut first);
+        match c {
+            '\\' => {
+                out.push(c);
+                if let Some(next) = chars.next() {
+                    out.push(next);
+                    after_set = "sSwWdD".contains(next);
+                }
+                continue;
+            }
+            '[' if !in_class => (in_class, first) = (true, true),
+            '^' if was_first => first = true,
+            ']' if in_class && !was_first => in_class = false,
+            '[' | ']' | '&' | '~' if in_class => out.push('\\'),
+            '-' if in_class && was_after_set => out.push('\\'),
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// A pattern that does not compile leaves the text as it was.
@@ -114,6 +143,9 @@ mod tests {
             ("ab", "a", "$9", "$9b"),
             ("S1 x", r"S(\d)(?! y)", "S0$1", "S01 x"),
             ("漢字abc", r"[\p{IsCJKUnifiedIdeographs}]+", ".", ".abc"),
+            ("a[b]&c", r"[\[&&[\]]", ".", "a.b..c"),
+            ("a]b", r"[^]a]", ".", "a]."),
+            ("[x]", r"\[(\w)\]", "$1", "x"),
         ] {
             assert_eq!(replace_all(text, pattern, replacement), expected);
         }

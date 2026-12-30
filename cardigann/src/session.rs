@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use reqwest::cookie::{CookieStore, Jar};
+use reqwest::header::{HeaderMap, HeaderValue, COOKIE, USER_AGENT};
 use reqwest::Url;
 
 use crate::engine::EngineError;
@@ -16,8 +17,16 @@ use crate::solver::Solver;
 const REFUSED_LOGIN_STANDS: Duration = Duration::from_secs(15 * 60);
 const FAILED_SOLVE_STANDS: Duration = Duration::from_secs(60);
 
+/// What the site expects of the request for a torrent.
+#[derive(Debug, Clone, Default)]
+pub struct Fetching {
+    pub headers: HeaderMap,
+    pub post: bool,
+}
+
 #[derive(Default)]
 pub struct SiteSession {
+    fetching: RwLock<Fetching>,
     pub(crate) jar: Jar,
     /// A passed browser check only holds for the browser that passed it.
     browser: RwLock<Option<String>>,
@@ -55,9 +64,40 @@ impl std::fmt::Debug for SiteSession {
 }
 
 impl SiteSession {
-    /// The Cookie header the site expects at this address.
-    pub fn cookies(&self, url: &Url) -> Option<String> {
-        Some(self.jar.cookies(url)?.to_str().ok()?.to_string())
+    /// These headers, and the cookies and browser the site knows us by.
+    pub(crate) fn dressed(&self, mut headers: HeaderMap, url: &Url) -> HeaderMap {
+        let cookies: Vec<String> = [headers.remove(COOKIE), self.jar.cookies(url)]
+            .into_iter()
+            .flatten()
+            .filter_map(|value| Some(value.to_str().ok()?.to_string()))
+            .collect();
+        if let Ok(value) = HeaderValue::from_str(&cookies.join("; ")) {
+            if !value.is_empty() {
+                headers.insert(COOKIE, value);
+            }
+        }
+        let browser = self.browser.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some(Ok(browser)) = browser.as_deref().map(HeaderValue::from_str) {
+            headers.insert(USER_AGENT, browser);
+        }
+        headers
+    }
+
+    /// How to ask for the torrent at this address, once the engine has resolved it.
+    pub fn fetching(&self, url: &Url) -> Fetching {
+        let known = self.fetching.read();
+        let Fetching { headers, post } = known.unwrap_or_else(PoisonError::into_inner).clone();
+        Fetching {
+            headers: self.dressed(headers, url),
+            post,
+        }
+    }
+
+    pub(crate) fn fetch_with(&self, fetching: Fetching) {
+        *self
+            .fetching
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = fetching;
     }
 
     pub fn browser(&self) -> Option<String> {

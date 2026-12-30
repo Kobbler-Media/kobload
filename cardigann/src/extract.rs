@@ -16,6 +16,10 @@ use crate::pattern::compiled;
 use crate::template::{render, Vars};
 use crate::{categories, dates, json, xml};
 
+/// A row without one of these is a heading, an advert or the like. Any other field that isn't
+/// found is left empty.
+const REQUIRED: [&str; 3] = ["title", "category", "size"];
+
 const ALWAYS_OPTIONAL: [&str; 11] = [
     "imdb",
     "imdbid",
@@ -145,8 +149,7 @@ pub fn value(
     Some(apply_filters(&raw, &block.filters, vars))
 }
 
-/// Every field in order, later ones seeing the ones before. `None` for a row that lacks one it
-/// must have: headings, adverts and the like.
+/// Every field in order, later ones seeing the ones before. `None` for a row that is no release.
 fn fields(
     def: &Definition,
     vars: &Vars,
@@ -160,8 +163,10 @@ fn fields(
             block.optional || modifiers.contains("optional") || ALWAYS_OPTIONAL.contains(&name);
         let found = value(block, &vars, |b| read(b, &vars));
         if found.is_none() && !optional {
-            tracing::debug!(site = %def.name, field = name, "Skipped a row without a required field");
-            return None;
+            tracing::debug!(site = %def.name, field = name, "A row lacks a field");
+            if REQUIRED.contains(&name) {
+                return None;
+            }
         }
         let mut found = found.unwrap_or_default();
         if optional && found.trim().is_empty() {
@@ -173,15 +178,30 @@ fn fields(
         }
         if modifiers.contains("append") {
             let before = fields.get(name).cloned().unwrap_or_default();
-            found = before + &found;
+            let between = if name == "category" { "," } else { "" };
+            found = before + between + &found;
         }
         vars.set(format!("Result.{name}"), found.clone());
         fields.insert(name.to_string(), found);
     }
-    fields
-        .get("title")
-        .is_some_and(|title| !title.trim().is_empty())
-        .then_some(fields)
+    let title = fields.get("title").filter(|t| !t.trim().is_empty())?;
+    let filters = &def.search.rows.filters;
+    if filters.iter().any(|f| f.name == "andmatch") {
+        let text = format!("{title} {}", fields.get("description").map_or("", |d| d));
+        if !holds_every_word(&text, &vars.text("Keywords")) {
+            return None;
+        }
+    }
+    Some(fields)
+}
+
+/// Some sites answer with whatever comes close.
+fn holds_every_word(text: &str, keywords: &str) -> bool {
+    let text = text.to_lowercase();
+    keywords
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .all(|word| text.contains(word))
 }
 
 fn result(
@@ -222,9 +242,10 @@ fn result(
         .map(|category| categories::from_site(def, category))
         .find(|ids| !ids.is_empty())
         .unwrap_or_default();
-    let mut external_ids = kept(&["imdbid", "tmdbid", "tvdbid", "tvmazeid", "isbn"]);
-    if let Some(imdb) = field("imdb").filter(|_| !external_ids.contains_key("imdbid")) {
-        external_ids.insert("imdbid".to_string(), imdb.to_string());
+    let mut external_ids = kept(&["tmdbid", "tvdbid", "tvmazeid", "isbn"]);
+    let imdb = field("imdbid").or_else(|| field("imdb"));
+    if let Some(id) = imdb.and_then(imdb_id) {
+        external_ids.insert("imdbid".to_string(), id);
     }
     let guid = field("guid")
         .map(str::to_string)
@@ -264,7 +285,8 @@ pub fn absolute(page: &Url, link: &str) -> String {
         .map_or_else(|_| link.to_string(), |url| url.to_string())
 }
 
-/// A size such as "1.5 GB", "1,024.5 MiB" or a plain number of bytes.
+/// A size such as "1.5 GB", "1,024.5 MiB" or a plain number of bytes. A GB is 1024 MB, as
+/// torrent sites count and Prowlarr reads them.
 fn parse_size(s: &str) -> Option<i64> {
     let s = s.replace(',', "");
     if let Ok(bytes) = s.trim().parse::<i64>() {
@@ -274,7 +296,6 @@ fn parse_size(s: &str) -> Option<i64> {
     let caps = re.captures(s.as_str()).ok()??;
     let number: f64 = caps[1].parse().ok()?;
     let unit = caps.get(2).map_or("", |m| m.as_str()).to_lowercase();
-    let step: f64 = if unit.ends_with('i') { 1024.0 } else { 1000.0 };
     let power = match unit.chars().next() {
         Some('k') => 1,
         Some('m') => 2,
@@ -282,11 +303,21 @@ fn parse_size(s: &str) -> Option<i64> {
         Some('t') => 4,
         _ => 0,
     };
-    Some((number * step.powi(power)) as i64)
+    Some((number * 1024f64.powi(power)) as i64)
 }
 
 fn parse_int(s: &str) -> Option<i32> {
-    s.replace(',', "").trim().parse().ok()
+    let plain = s.replace(',', "");
+    plain.trim().parse().ok().or_else(|| {
+        let digits: String = plain.chars().filter(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    })
+}
+
+fn imdb_id(s: &str) -> Option<String> {
+    let re = compiled(r"tt\d{7,8}|\d+")?;
+    let found = re.find(s).ok()??;
+    Some(found.as_str().to_string())
 }
 
 #[cfg(test)]
@@ -296,17 +327,18 @@ mod tests {
     #[test]
     fn sizes_and_counts_are_read_as_sites_write_them() {
         for (text, bytes) in [
-            ("1.5 GB", Some(1_500_000_000)),
-            ("1,024.5 KB", Some(1_024_500)),
+            ("1.5 GB", Some(1_610_612_736)),
+            ("1,024.5 KB", Some(1_049_088)),
             ("1024", Some(1024)),
             ("1.2 GiB", Some(1_288_490_188)),
-            ("700\u{a0}Mo", Some(700_000_000)),
+            ("700\u{a0}Mo", Some(734_003_200)),
             ("12 bytes", Some(12)),
             ("large", None),
         ] {
             assert_eq!(parse_size(text), bytes, "{text}");
         }
         assert_eq!(parse_int(" 1,234 "), Some(1234));
+        assert_eq!(parse_int("1 234 times"), Some(1234));
         assert_eq!(parse_int("abc"), None);
     }
 }

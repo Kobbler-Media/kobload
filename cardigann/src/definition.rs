@@ -351,6 +351,10 @@ impl SettingDef {
 /// How to get from a result's link to its torrent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct DownloadDef {
+    /// How to ask for the torrent itself.
+    pub method: Option<String>,
+    /// In place of the search's.
+    pub headers: Option<HashMap<String, StringOrVec>>,
     #[serde(default)]
     pub selectors: Vec<SelectorBlock>,
     pub before: Option<DownloadBeforeDef>,

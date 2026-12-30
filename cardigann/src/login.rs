@@ -78,13 +78,14 @@ async fn perform(session: &Session<'_>, login: &Login, vars: &Vars) -> Result<()
             let request = Request {
                 url,
                 post: method == "post",
-                inputs: inputs(&login.inputs, vars, false),
+                inputs: inputs(&login.inputs, vars, true),
             };
             submit(session, &request, login, vars).await
         }
         "form" => {
             let page = session.send(&Request::get(url)).await?;
-            submit(session, &filled_form(&page, login, vars)?, login, vars).await
+            let form = filled_form(&page, login, vars)?;
+            submit(&session.following(&page.url), &form, login, vars).await
         }
         method => Err(LoginError::UnsupportedMethod(method.to_string()).into()),
     }
