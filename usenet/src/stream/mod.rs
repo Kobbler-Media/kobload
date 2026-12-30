@@ -72,7 +72,7 @@ pub async fn stream(
         at: start,
         remaining: count,
         gap: state.byte_gap,
-        label: format!("{key}/{}", claims.output),
+        label: format!("{key}/{} {:?}", claims.output, claims.purpose),
         damage: state.damage.clone(),
         sought: false,
         ranged,
