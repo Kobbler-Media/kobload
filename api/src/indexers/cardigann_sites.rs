@@ -31,6 +31,16 @@ impl SolverSettings {
         app_settings::set_as(pool, app_settings::keys::SOLVER, self).await
     }
 
+    /// Takes the address the environment gives, unless settings already say, if only "none".
+    pub async fn start_with(pool: &PgPool, address: &str) -> Result<()> {
+        let address = address.trim();
+        if address.is_empty() {
+            return Ok(());
+        }
+        let setting = serde_json::json!({ "address": address });
+        app_settings::set_if_absent(pool, app_settings::keys::SOLVER, &setting).await
+    }
+
     pub fn solver(&self) -> Option<Solver> {
         let address = self.address.as_deref()?;
         Some(Solver::new(crate::http::new_client(), address))

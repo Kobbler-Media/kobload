@@ -11,6 +11,7 @@ use tracing::{info, warn};
 
 use kobload_api::debrid::DefaultDebridProviderResolver;
 use kobload_api::engine_settings::{EngineSettings, TORRENT, USENET};
+use kobload_api::indexers::cardigann_sites::SolverSettings;
 use kobload_api::torrents::TorrentEngine;
 use kobload_api::usenet::UsenetEngine;
 use kobload_api::vpn::VpnSettings;
@@ -138,6 +139,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = startup::bootstrap_admin(&pool, &admin_email, admin_password).await?;
     startup::ensure_default_media_types(&pool).await?;
     startup::ensure_default_quality_profiles(&pool).await?;
+    let solver = std::env::var("SOLVER_URL").unwrap_or_default();
+    SolverSettings::start_with(&pool, &solver).await?;
 
     let (download_events, _) = broadcast::channel::<DownloadStreamEvent>(256);
     let (watch_events, _) = broadcast::channel::<WatchStreamEvent>(64);

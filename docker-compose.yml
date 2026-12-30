@@ -74,6 +74,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PROWLARR_BASE_URL: ${PROWLARR_BASE_URL:-}
       PROWLARR_API_KEY: ${PROWLARR_API_KEY:-}
+      SOLVER_URL: ${SOLVER_URL:-}
       RUST_LOG: ${RUST_LOG:-info,html5ever=error}
       NATS_URL: ${NATS_URL:-nats://${NATS_TOKEN:?set NATS_TOKEN}@nats:4222}
       # Each engine is on when all four of its variables are set. The stream base URL is where
@@ -203,6 +204,24 @@ services:
       timeout: 3s
       retries: 3
       start_period: 20s
+
+  # Optional: gets kobload past Cloudflare browser checks, which 1337x and others have. Enable it
+  # with COMPOSE_PROFILES=solver. Not published: only this stack reaches it.
+  byparr:
+    # Checks change often, so this follows Byparr's newest: `docker compose pull` updates it.
+    image: ghcr.io/thephaseless/byparr:latest
+    profiles: [solver]
+    logging: *default-logging
+    restart: unless-stopped
+    shm_size: 1g
+    mem_limit: 3g
+    # The image's own check opens a web page in a browser every time.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8191/docs"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
 # Optional: bitmagnet provides a local DHT torrent index that Kobload can sync
 # from (see api/src/jobs/handlers/bitmagnet_sync.rs). Not required to run

@@ -101,6 +101,8 @@ The optional usenet engine (compose profile `usenet`) adds usenet streaming for 
 
 The optional torrent engine (compose profile `torrent`) plays and downloads public torrents without a debrid service, and needs a WireGuard VPN. Setup and what happens to private torrents are in [docs/torrent-engine.md](docs/torrent-engine.md).
 
+Some torrent sites are behind a Cloudflare check that only a real browser passes. The optional solver (compose profile `solver`) runs [Byparr](https://github.com/ThePhaseless/Byparr) for them: set `COMPOSE_PROFILES=solver` (added to any others, with commas) and `SOLVER_URL=http://byparr:8191` in `.env`. `docker compose pull` keeps it current. An existing FlareSolverr works too: put its address under Settings, Where we look, Browser checks.
+
 ## Configuration
 
 Copy `.env.example` to `.env`. It documents every variable the compose files consume; the ones you will actually care about:
@@ -117,6 +119,7 @@ Copy `.env.example` to `.env`. It documents every variable the compose files con
 | `PROWLARR_BASE_URL` / `PROWLARR_API_KEY` | *(none)* | Optional Prowlarr aggregator |
 | `KOBLOAD_PORT` / `KOBLOAD_WEB_PORT` | `7080` / `5174` | Host ports |
 | `USENET_*` | *(off)* | Optional built-in usenet engine; see [docs/usenet-engine.md](docs/usenet-engine.md) |
+| `SOLVER_URL` | *(none)* | Byparr or FlareSolverr, for sites behind a Cloudflare check; read until one is saved in Settings |
 | `TORRENT_*` | *(off)* | Optional built-in torrent engine; see [docs/torrent-engine.md](docs/torrent-engine.md) |
 
 Indexers, download clients and quality profiles are configured in the web UI under Settings, not through environment variables.

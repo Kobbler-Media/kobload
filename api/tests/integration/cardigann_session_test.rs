@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use kobload_api::indexers::DefaultIndexerResolver;
+use kobload_api::indexers::cardigann_sites::SolverSettings;
 use kobload_api::repositories::clients as clients_repo;
 use kobload_api::services::downloads::{
     DownloadServiceContext, DownloadSubmission, DownloadUrlContext, submit_download,
@@ -242,6 +243,27 @@ async fn a_refused_login_is_marked_as_one() {
     let result = check(&server, source).await;
     assert_eq!(result["ok"], false);
     assert!(result.to_string().contains("Wrong password"), "{result}");
+    server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_solver_from_the_environment_holds_until_settings_say_otherwise() {
+    let server = TestServer::start().await;
+    let admin = server.admin_client();
+    let start = |address: &'static str| SolverSettings::start_with(&server.pool, address);
+
+    start(" ").await.unwrap();
+    let shown: Value = admin.get(SOLVER).await.json();
+    assert_eq!(shown["address"], Value::Null);
+    start("http://byparr:8191").await.unwrap();
+    let shown: Value = admin.get(SOLVER).await.json();
+    assert_eq!(shown["address"], "http://byparr:8191");
+
+    let removed = admin.put_json(SOLVER, &json!({ "address": null })).await;
+    removed.assert_ok();
+    start("http://byparr:8191").await.unwrap();
+    let shown: Value = admin.get(SOLVER).await.json();
+    assert_eq!(shown["address"], Value::Null, "removed stays removed");
     server.cleanup().await;
 }
 
