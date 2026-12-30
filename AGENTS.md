@@ -24,6 +24,7 @@ koblibs must be checked out as a sibling directory; `api/Cargo.toml` depends on 
 
 - Tests in `api/tests/integration/`, one test binary: add a module and its `mod` line in `main.rs`, never a new top-level `api/tests/*.rs`. Filter with `cargo test --test integration <module>::`. Anything needing the process to itself (a custom global allocator) is a bench in `api/benches/`.
 - Bug fixes are test-first — reproduce, then fix.
+- Cardigann definitions mean what Prowlarr makes of them. Settle a doubt with `cardigann/parity/run.py <site>`, not by reading the YAML; then pin it with a test in `cardigann/src/tests/`.
 - INSERT/UPDATE/DELETE via `api/src/repositories/`.
 - Background work via `api/src/jobs/handlers/`, not `tokio::spawn`. Exceptions: `polling.rs` and `watch/service.rs` are continuous pollers.
 - HTTP via `crate::http::new_client()`.

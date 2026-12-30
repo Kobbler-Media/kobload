@@ -2,6 +2,9 @@
 target/
 api/target/
 
+# Python
+__pycache__/
+
 # Node / SvelteKit
 node_modules/
 .svelte-kit/

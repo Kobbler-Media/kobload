@@ -1,0 +1,28 @@
+# Throwaway: run.py starts this and removes it, volumes included.
+name: cardigann-parity
+services:
+  prowlarr:
+    image: ${PROWLARR_IMAGE:-ghcr.io/hotio/prowlarr:latest}
+    environment:
+      PROWLARR__AUTH__APIKEY: 0123456789abcdef0123456789abcdef
+      PROWLARR__AUTH__METHOD: External
+      PROWLARR__LOG__ANALYTICSENABLED: "false"
+    volumes: [config:/config]
+    ports: ["127.0.0.1:9700:9696"]
+  replay:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.24
+        RUN apk add --no-cache python3 py3-yaml
+    init: true
+    command: [python3, -u, /parity/replay.py]
+    environment:
+      LIVE: ${LIVE:-}
+    volumes:
+      - .:/parity:ro
+      - config:/config:ro
+      - ${OUT:-.}:/out
+    user: "${OWNER:-0:0}"
+    ports: ["127.0.0.1:9701:9701", "127.0.0.1:9703:9703"]
+volumes:
+  config:

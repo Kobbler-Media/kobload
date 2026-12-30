@@ -5,7 +5,7 @@ TEST_DATABASE_URL ?= postgres://kobload:kobload@localhost:$(KOBLOAD_TEST_DB_PORT
 # Exported so docker-compose.test.yml sees the same port.
 export KOBLOAD_TEST_DB_PORT
 
-.PHONY: all quick web install up fmt fmt-api fmt-usenet fmt-torrent fmt-web lint lint-api lint-usenet lint-torrent lint-web check check-web sqlx-check sqlx-prepare sqlx-migrate build build-api build-usenet build-torrent build-web test test-api test-usenet test-torrent test-web test-db-up test-db-down docker-push tools
+.PHONY: all quick web install up fmt fmt-api fmt-usenet fmt-torrent fmt-web lint lint-api lint-usenet lint-torrent lint-web check check-web sqlx-check sqlx-prepare sqlx-migrate build build-api build-usenet build-torrent build-web test test-api test-usenet test-torrent test-web test-db-up test-db-down cardigann-parity cardigann-parity-down docker-push tools
 
 # sqlx-cli is needed only by the sqlx-* targets. Fail with instructions rather
 # than cargo's opaque "no such subcommand".
@@ -119,6 +119,13 @@ test-db-up:
 
 test-db-down:
 	docker compose -f docker-compose.test.yml down
+
+# Our Cardigann engine beside a real Prowlarr, on every site; see cardigann/parity/README.md.
+cardigann-parity:
+	cardigann/parity/run.py
+
+cardigann-parity-down:
+	OUT=/tmp docker compose -f cardigann/parity/compose.yml down --volumes --rmi local --remove-orphans
 
 test-api: test-db-up
 	@DATABASE_URL=$(TEST_DATABASE_URL) \
