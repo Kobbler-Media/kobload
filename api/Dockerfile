@@ -121,9 +121,10 @@ CMD ["/app/kobload-torrent"]
 FROM debian:trixie-slim AS definitions
 RUN apt-get update && apt-get install -y ca-certificates curl && rm -rf /var/lib/apt/lists/*
 RUN curl -sL https://github.com/Prowlarr/Indexers/archive/refs/heads/master.tar.gz \
-    | tar xz --strip-components=3 -C /tmp 'Indexers-master/definitions/v11/' \
+    | tar xz --strip-components=2 -C /tmp 'Indexers-master/definitions/v11/' 'Indexers-master/definitions/v12/' \
     && mkdir -p /definitions \
-    && find /tmp -name '*.yml' -exec cp {} /definitions/ \;
+    && cp /tmp/v11/*.yml /definitions/ \
+    && cp /tmp/v12/*.yml /definitions/
 
 FROM kobload-tools:latest AS prod
 LABEL org.opencontainers.image.source="https://github.com/Kobbler-Media/kobload"

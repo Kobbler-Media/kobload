@@ -18,6 +18,10 @@ fn filters_apply_in_order() {
             "https://x.test/path",
         ),
         ("/tv/", "[{name: trim, args: /}]", "tv"),
+        ("aGk/", "[{name: base64decode}]", "hi?"),
+        ("aGk=", "[{name: base64decode}]", "hi"),
+        ("not base64", "[{name: base64decode}]", "not base64"),
+        ("hi", "[{name: base64encode}]", "aGk="),
         (
             "hello world",
             "[{name: replace, args: [' ', '+']}]",

@@ -7,6 +7,7 @@ description = "Cardigann YAML indexer definition engine"
 license = "AGPL-3.0-only"
 
 [dependencies]
+base64 = "0.23.1"
 chrono = { version = "0.4.46", features = ["serde"] }
 reqwest = { version = "0.13.5", features = ["cookies", "json", "query", "form"] }
 serde = { version = "1.0.230", features = ["derive"] }

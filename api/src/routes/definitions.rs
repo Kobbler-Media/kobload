@@ -12,12 +12,11 @@ use tracing::{error, info};
 
 use crate::auth::require_auth;
 use crate::indexers::cardigann::reload_definitions;
-use crate::indexers::cardigann_sites;
+use crate::indexers::{cardigann_sites, definition_archive};
 use crate::state::AppState;
 
 const PROWLARR_INDEXERS_TARBALL: &str =
     "https://github.com/Prowlarr/Indexers/archive/refs/heads/master.tar.gz";
-const TARBALL_PREFIX: &str = "Indexers-master/definitions/v11/";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -192,6 +191,7 @@ pub fn download_definitions(dest_dir: &str, http: &reqwest::Client) -> Result<us
             http.get(PROWLARR_INDEXERS_TARBALL)
                 .send()
                 .await
+                .and_then(reqwest::Response::error_for_status)
                 .map_err(|e| format!("download failed: {e}"))?
                 .bytes()
                 .await
@@ -199,35 +199,5 @@ pub fn download_definitions(dest_dir: &str, http: &reqwest::Client) -> Result<us
         })
     })?;
 
-    let decoder = flate2::read::GzDecoder::new(&bytes[..]);
-    let mut archive = tar::Archive::new(decoder);
-
-    std::fs::create_dir_all(dest_dir).map_err(|e| format!("mkdir failed: {e}"))?;
-
-    let mut count = 0;
-    for entry in archive.entries().map_err(|e| format!("tar error: {e}"))? {
-        let mut entry = entry.map_err(|e| format!("entry error: {e}"))?;
-        let path = entry.path().map_err(|e| format!("path error: {e}"))?;
-        let path_str = path.to_string_lossy();
-
-        if !path_str.starts_with(TARBALL_PREFIX) {
-            continue;
-        }
-        let filename = &path_str[TARBALL_PREFIX.len()..];
-        if filename.is_empty() || !filename.ends_with(".yml") {
-            continue;
-        }
-
-        let dest = std::path::PathBuf::from(dest_dir).join(filename);
-        // Flatten nested dirs — only take the filename
-        if let Some(name) = dest.file_name() {
-            let flat_dest = std::path::PathBuf::from(dest_dir).join(name);
-            let mut file =
-                std::fs::File::create(&flat_dest).map_err(|e| format!("write failed: {e}"))?;
-            std::io::copy(&mut entry, &mut file).map_err(|e| format!("copy failed: {e}"))?;
-            count += 1;
-        }
-    }
-
-    Ok(count)
+    definition_archive::unpack(&bytes, StdPath::new(dest_dir))
 }

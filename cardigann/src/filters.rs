@@ -1,5 +1,6 @@
 //! The filters a definition runs an extracted value through, in order.
 
+use base64::{prelude::BASE64_STANDARD, Engine};
 use chrono::Utc;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
@@ -37,6 +38,11 @@ fn apply_filter(value: String, filter: &FilterDef, vars: &Vars) -> String {
             url::form_urlencoded::byte_serialize(&vars.encoding.encode(&value).0).collect()
         }
         "urldecode" => urldecode(&value),
+        "base64encode" => BASE64_STANDARD.encode(vars.encoding.encode(&value).0),
+        "base64decode" => match BASE64_STANDARD.decode(value.trim()) {
+            Ok(bytes) => vars.encoding.decode(&bytes).0.into_owned(),
+            Err(_) => value,
+        },
         "htmldecode" => html_decode(&value),
         "htmlencode" => value
             .replace('&', "&amp;")

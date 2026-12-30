@@ -631,6 +631,7 @@ dependencies = [
 name = "cardigann"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "dom_query",
  "encoding_rs",
