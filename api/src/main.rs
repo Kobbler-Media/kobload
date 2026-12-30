@@ -376,6 +376,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(routes::torrents::routes())
         .merge(routes::transmission_stream::routes())
         .merge(routes::usenet::routes())
+        .merge(routes::hash_index::routes())
         .merge(routes::solver::routes())
         .merge(routes::vpn::routes())
         .merge(routes::webhooks::routes())

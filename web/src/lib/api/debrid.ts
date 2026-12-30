@@ -59,6 +59,13 @@ export const setupPublicTrackers = () =>
 		'/api/v1/admin/debrid/setup-public-trackers'
 	);
 
+/** Whether the lists of YTS, EZTV and The Pirate Bay are read, added as sites or not. */
+export type HashIndexSettings = { public_lists: boolean };
+
+export const hashIndexSettings = () =>
+	get<HashIndexSettings>('/api/v1/admin/debrid/hash-index/settings');
+export const saveHashIndexSettings = (body: HashIndexSettings) =>
+	put<HashIndexSettings>('/api/v1/admin/debrid/hash-index/settings', body);
 export const hashIndexStats = () => get<HashIndexStats>('/api/v1/admin/debrid/hash-index/stats');
 export const importHashIndex = (source: HashImportSource) =>
 	post<{ job_id: string }>('/api/v1/admin/debrid/hash-index/import', { source });

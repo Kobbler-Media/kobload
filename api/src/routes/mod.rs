@@ -13,6 +13,7 @@ pub mod download_clients;
 pub mod downloads;
 pub mod file_serving;
 pub mod filesystem;
+pub mod hash_index;
 pub mod health;
 pub mod indexer_category_mappings;
 pub mod indexer_rss_cache;

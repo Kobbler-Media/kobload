@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { SectionCard, toasts } from '@koblibs/ui';
+	import { SectionCard, SettingRow, Switch, toasts } from '@koblibs/ui';
 	import {
 		bootstrapHashIndex,
+		hashIndexSettings,
 		hashIndexStats,
 		importHashIndex,
+		saveHashIndexSettings,
 		type HashImportSource,
 		type HashIndexStats
 	} from '#lib/api/debrid.js';
 	import { maybe } from '#lib/api/load.js';
 
 	let stats = $state<HashIndexStats | null>(null);
+	let lists = $state<boolean | null>(null);
 	let busy = $state<string | null>(null);
 	let file = $state<FileList | null>(null);
 	let note = $state('');
@@ -26,7 +29,22 @@
 	async function refresh() {
 		stats = (await maybe(hashIndexStats()).catch(() => undefined)) ?? null;
 	}
-	onMount(refresh);
+	onMount(async () => {
+		void refresh();
+		lists = (await maybe(hashIndexSettings()).catch(() => undefined))?.public_lists ?? null;
+	});
+
+	async function readLists(on: boolean) {
+		const before = lists;
+		lists = on;
+		try {
+			await saveHashIndexSettings({ public_lists: on });
+			toasts.show(on ? 'Reading the public lists' : 'Stopped reading the public lists');
+		} catch (e) {
+			lists = before;
+			toasts.error("Couldn't save that", e);
+		}
+	}
 
 	async function run(key: string, fn: () => Promise<unknown>, done: string) {
 		busy = key;
@@ -78,6 +96,15 @@
 		{/if}
 		<button type="button" class="btn btn-quiet btn-sm" onclick={refresh}>Refresh</button>
 	</p>
+
+	{#if lists !== null}
+		<SettingRow
+			label="Read public lists"
+			help="Adds what YTS, EZTV and The Pirate Bay list, whether you added those sites or not. New releases from the sites you did add go in either way."
+		>
+			<Switch checked={lists} label="Read public lists" onchange={readLists} />
+		</SettingRow>
+	{/if}
 
 	<div class="row">
 		<span class="label">Load from a file</span>

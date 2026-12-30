@@ -197,6 +197,29 @@ async fn catalogues_are_read_whole_once_and_then_only_for_what_is_new() {
 }
 
 #[tokio::test]
+async fn lists_are_read_until_that_is_switched_off() {
+    const SETTINGS: &str = "/api/v1/admin/debrid/hash-index/settings";
+    let server = TestServer::start().await;
+    let admin = server.admin_client();
+    let sites = Sites::default();
+    let url = sites.serve().await;
+    create_provider(&server.pool, "real_debrid").await;
+
+    let settings: Value = admin.get(SETTINGS).await.json();
+    assert_eq!(settings, json!({ "public_lists": true }));
+    for on in [false, true] {
+        let body = json!({ "public_lists": on });
+        let saved = admin.put_json(SETTINGS, &body).await;
+        saved.assert_ok();
+        let shown: Value = admin.get(SETTINGS).await.json();
+        assert_eq!(shown, body);
+        read(&server, &url).await;
+        assert_eq!(!sites.take_asked("").is_empty(), on, "on: {on}");
+    }
+    server.cleanup().await;
+}
+
+#[tokio::test]
 async fn every_show_in_the_index_is_looked_up_whole() {
     let server = TestServer::start().await;
     let sites = Sites::default();

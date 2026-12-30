@@ -170,8 +170,8 @@ export const HUB_INDEX: (HubHit & { aliases?: string[] })[] = [
 		section: 'downloaders',
 		anchor: 'hash-index',
 		label: 'Streaming hash index',
-		help: 'Import dumps or load a file',
-		aliases: ['rarbg', 'tpb', 'dmm', 'magnetdb', 'bootstrap'],
+		help: 'Read public lists, import dumps or load a file',
+		aliases: ['rarbg', 'tpb', 'yts', 'eztv', 'public lists', 'dmm', 'magnetdb', 'bootstrap'],
 		advanced: true
 	},
 	{

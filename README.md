@@ -10,6 +10,9 @@ Kobload is a general-purpose indexer/download orchestrator, the same category as
 Sonarr, Radarr or Prowlarr. It ships with no indexer credentials, no bundled
 content, and no index of copyrighted material. What you point it at, and what you
 do with what it retrieves, is your responsibility under the laws that apply to you.
+Once you set up a debrid service or the torrent engine, it also reads the names and
+hashes that YTS, EZTV and The Pirate Bay list, until you turn that off
+(see [docs/torrent-engine.md](docs/torrent-engine.md#downloads)).
 
 ## What it does
 

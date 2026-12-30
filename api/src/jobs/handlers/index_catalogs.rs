@@ -14,6 +14,7 @@ use crate::jobs::JobError;
 use crate::jobs::worker::JobHandler;
 use crate::repositories::hash_index;
 use crate::services::catalog_sync::{CatalogSync, Site};
+use crate::services::index_settings::IndexSettings;
 use crate::vpn::{Traffic, via};
 
 const PAUSE: Duration = Duration::from_secs(1);
@@ -119,6 +120,12 @@ impl JobHandler for IndexCatalogsHandler {
             .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
         if !used {
             return Ok(json!({ "skipped": "nothing plays torrents" }));
+        }
+        let settings = IndexSettings::load(&self.pool)
+            .await
+            .map_err(|e| JobError::ExecutionFailed(e.to_string()))?;
+        if !settings.public_lists {
+            return Ok(json!({ "skipped": "switched off" }));
         }
         let sync = CatalogSync {
             pool: &self.pool,

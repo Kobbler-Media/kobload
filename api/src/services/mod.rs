@@ -4,6 +4,7 @@ pub mod downloads;
 pub mod engine_traffic;
 pub mod import_outcome;
 pub mod index_downloads;
+pub mod index_settings;
 pub mod pause;
 pub mod protocol;
 pub mod search;
