@@ -208,9 +208,10 @@ services:
   # Optional: gets kobload past Cloudflare browser checks, which 1337x and others have. Enable it
   # with COMPOSE_PROFILES=solver. Not published: only this stack reaches it.
   byparr:
-    # Checks change often, so this follows Byparr's newest: `docker compose pull` updates it.
+    # Checks change often, so byparr-updater keeps this on Byparr's newest.
     image: ghcr.io/thephaseless/byparr:latest
     profiles: [solver]
+    labels: { com.centurylinklabs.watchtower.scope: kobload-byparr }
     logging: *default-logging
     restart: unless-stopped
     shm_size: 1g
@@ -222,6 +223,22 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  # Looks for a newer Byparr every night, and for a newer self. The scope keeps it off every
+  # other container; the Docker socket is how it replaces one, and gives it control of Docker.
+  byparr-updater:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    profiles: [solver]
+    labels: { com.centurylinklabs.watchtower.scope: kobload-byparr }
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_SCOPE: kobload-byparr
+      WATCHTOWER_SCHEDULE: "0 0 4 * * *"
+      WATCHTOWER_CLEANUP: "true"
+      TZ: ${TZ:-UTC}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
 
 # Optional: bitmagnet provides a local DHT torrent index that Kobload can sync
 # from (see api/src/jobs/handlers/bitmagnet_sync.rs). Not required to run

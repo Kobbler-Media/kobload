@@ -104,7 +104,7 @@ The optional usenet engine (compose profile `usenet`) adds usenet streaming for 
 
 The optional torrent engine (compose profile `torrent`) plays and downloads public torrents without a debrid service, and needs a WireGuard VPN. Setup and what happens to private torrents are in [docs/torrent-engine.md](docs/torrent-engine.md).
 
-Some torrent sites are behind a Cloudflare check that only a real browser passes. The optional solver (compose profile `solver`) runs [Byparr](https://github.com/ThePhaseless/Byparr) for them: set `COMPOSE_PROFILES=solver` (added to any others, with commas) and `SOLVER_URL=http://byparr:8191` in `.env`. `docker compose pull` keeps it current. An existing FlareSolverr works too: put its address under Settings, Where we look, Browser checks.
+Some torrent sites are behind a Cloudflare check that only a real browser passes. The optional solver (compose profile `solver`) runs [Byparr](https://github.com/ThePhaseless/Byparr) for them: set `COMPOSE_PROFILES=solver` (added to any others, with commas) and `SOLVER_URL=http://byparr:8191` in `.env`. It updates itself every night at 4: a small [Watchtower](https://github.com/nicholas-fedor/watchtower) beside it watches only Byparr and itself, and needs the Docker socket to do so. To update it yourself instead, start the stack with `--scale byparr-updater=0`. An existing FlareSolverr works too: put its address under Settings, Where we look, Browser checks.
 
 ## Configuration
 
