@@ -153,7 +153,11 @@ impl Pump {
     fn silent(&self) -> io::Error {
         io::Error::new(
             io::ErrorKind::TimedOut,
-            format!("no bytes within {:?}", self.gap),
+            format!(
+                "no bytes within {:?}: {}",
+                self.gap,
+                self.reader.waiting_for()
+            ),
         )
     }
 }
