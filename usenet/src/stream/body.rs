@@ -13,6 +13,7 @@ use super::live::LiveStream;
 use crate::damage::{Damage, ReadFailure};
 
 const CHUNK: usize = 256 * 1024;
+const SLOW_READ: Duration = Duration::from_secs(1);
 
 pub struct First {
     pub bytes: Bytes,
@@ -134,9 +135,20 @@ impl Pump {
         }
         let want = usize::try_from(self.remaining).map_or(CHUNK, |r| r.min(CHUNK));
         let mut buf = BytesMut::zeroed(want);
+        let asked = Instant::now();
         let read = timeout(self.gap, self.reader.read(&mut buf))
             .await
             .map_err(|_| self.silent())??;
+        let took = asked.elapsed();
+        if took >= SLOW_READ {
+            tracing::debug!(
+                stream = self.label,
+                at = self.at,
+                ?took,
+                waited_for = self.reader.waiting_for(),
+                "slow read"
+            );
+        }
         if read == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
