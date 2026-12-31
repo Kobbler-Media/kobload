@@ -311,6 +311,30 @@ async fn test_season_query_answers_at_the_deadline_with_the_episode_query_slow()
     .await;
 }
 
+#[tokio::test]
+async fn test_another_show_is_not_offered_even_when_nothing_else_is_found() {
+    let rig = UsenetRig::start().await;
+    rig.tv.indexer.set_search_results(vec![
+        rig.nzb(
+            "g-before",
+            "The.Rise.Of.Old.Lonely.S01E05.1080p.HDTV.H264-A",
+        ),
+        rig.nzb("g-after", "Lonely.New.Blood.S01E05.1080p.WEB.H264-A"),
+    ]);
+    let mut want = episode_want("Lonely", "1", "5", None);
+    if let nats_jobs::MediaWant::TvEpisode {
+        alternate_titles, ..
+    } = &mut want
+    {
+        *alternate_titles = Some(vec!["The Lonely".to_string()]);
+    }
+
+    let options = rig.tv.stream_options(&want).await;
+
+    assert!(options.is_empty(), "{options:?}");
+    rig.tv.server.cleanup().await;
+}
+
 /// NZBgeek finds nothing at all when a TV search carries an id it doesn't know.
 #[tokio::test]
 async fn test_an_indexer_is_sent_only_the_ids_it_says_it_takes() {

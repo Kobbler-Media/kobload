@@ -195,28 +195,12 @@ fn any_title_similar(
     false
 }
 
-/// Check `wanted` against `parsed`, accounting for AKA-joined release titles.
+/// Check `wanted` against `parsed`, accounting for releases that carry two titles.
 fn title_candidate_matches(wanted: &str, parsed: &str, exact: bool) -> bool {
-    let matches = |candidate: &str| {
+    names::named_titles(parsed).iter().any(|candidate| {
         titles_similar(wanted, candidate)
             && !(exact && (extends_title(wanted, candidate) || reorders_title(wanted, candidate)))
-    };
-    if matches(parsed) {
-        return true;
-    }
-    // Split on " aka " (case-insensitive) and try each half.
-    let normalized = parsed.to_lowercase();
-    if !normalized.contains(" aka ") {
-        return false;
-    }
-    parsed
-        .split(|c: char| c.is_whitespace() || c == '.' || c == '_' || c == '-')
-        .collect::<Vec<_>>()
-        .split(|s| s.eq_ignore_ascii_case("aka"))
-        .any(|segment| {
-            let joined = segment.join(" ");
-            !joined.trim().is_empty() && matches(&joined)
-        })
+    })
 }
 
 /// Words an edition tag can leave at the end of a pre-year movie title
@@ -1569,7 +1553,7 @@ fn structural_reject_judged(
         && !std::iter::once(wanted_name)
             .chain(alternate_titles_of(media_want).iter().map(String::as_str))
             .chain(naming.show_aliases.iter().map(String::as_str))
-            .any(|name| titles_similar(name, &tv.show_name))
+            .any(|name| names::is_show(name, tv))
     {
         return Some(StructuralRejectReason::TitleMismatch);
     }
@@ -2258,6 +2242,7 @@ mod book;
 mod early_episode;
 #[cfg(test)]
 mod low_quality_group_tests;
+mod names;
 #[cfg(test)]
 mod reference;
 mod sport;
@@ -3129,6 +3114,116 @@ mod tests {
                 quality_overrides: None,
             },
         ]
+    }
+
+    #[test]
+    fn a_show_whose_name_only_holds_the_wanted_one_is_another_show() {
+        for (wanted, release, same_show) in [
+            (
+                "Cross",
+                "The.Rise.And.Fall.Of.Kings.Cross.S01E01.1080p.HDTV.H264-CBFM",
+                false,
+            ),
+            (
+                "Cross",
+                "The.African.Americans.Many.Rivers.to.Cross.S01E01.480p.WEB-DL.x264-A",
+                false,
+            ),
+            ("Cross", "Cross.of.Fire.S01E01.480p.WEB-DL.x264-A", false),
+            ("Dexter", "Dexter.New.Blood.S01E01.1080p.WEB.h264-A", false),
+            (
+                "Spidey and His Amazing Friends",
+                "Meet.Spidey.and.His.Amazing.Friends.S01E01.1080p.WEB-DL.x264-A",
+                false,
+            ),
+            ("X", "Frisco.King.S01E01.1080p.WEB.H264-A", false),
+            ("Cross", "Cross.S01E01.1080p.WEB.h264-A", true),
+            ("Cross", "The.Cross.S01E01.1080p.WEB.h264-A", true),
+            ("Cross", "Cross.2024.S01E01.1080p.WEB.h264-A", true),
+            ("Cross", "Cross [ ][Cap S01E01 1080p.hdtv", true),
+            (
+                "Cross",
+                "S01/Cross_S01E01 [1080p.WEB-DL.H265-FT] [ENG-Lektor PL]",
+                true,
+            ),
+            ("The Office", "The.Office.US.S01E01.1080p.WEB.h264-A", true),
+            ("The Bear", "Bear.S01E01.1080p.WEB.h264-A", true),
+            (
+                "Cape Fear",
+                "Przylądek strachu / Cape Fear (2024) S01E01 [1080p.H265]",
+                true,
+            ),
+            (
+                "Frisco King",
+                "www.UIndex.org    -    Frisco.King.S01E01.720p.WEB.H264-AFO",
+                true,
+            ),
+            (
+                "Cape Fear",
+                "Cape Fear (2024) - S01E01 - A Title (1080p WEB-DL x265 A)",
+                true,
+            ),
+            (
+                "Crystal Lake",
+                "水晶湖.Crystal.Lake.S01E01.1080p.CHS&ENG.www.xingfan.cc",
+                true,
+            ),
+            ("Spider-Man", "SpiderMan.S01E01.1080p.WEB.h264-A", true),
+            ("9-1-1", "9-1-1.S01E01.1080p.WEB.h264-A", true),
+        ] {
+            for mut want in tv_wants(wanted, 2024) {
+                if let MediaWant::TvEpisode {
+                    alternate_titles, ..
+                }
+                | MediaWant::TvSeason {
+                    alternate_titles, ..
+                } = &mut want
+                {
+                    *alternate_titles = Some(vec![match wanted.strip_prefix("The ") {
+                        Some(bare) => bare.to_string(),
+                        None => format!("The {wanted}"),
+                    }]);
+                }
+                let reason = structural_reject(
+                    &make_release(release),
+                    Some(&want),
+                    SearchContext::default(),
+                );
+                assert_eq!(
+                    reason != Some(StructuralRejectReason::TitleMismatch),
+                    same_show,
+                    "{wanted} / {release}: {reason:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_film_is_told_from_one_whose_title_ends_in_its_name() {
+        let want = movie_want("Cross", Some(2024), Some(vec!["The Cross".to_string()]));
+        for (release, same_film) in [
+            (
+                "The.Rise.and.Fall.of.Kings.Cross.2024.1080p.WEB.h264-A",
+                false,
+            ),
+            ("The.Cross.2024.1080p.WEB.h264-A", true),
+            ("Krzyż / Cross (2024) [1080p.H265]", true),
+            (
+                "[DEVIL-TORRENTS.PL] Cross.2024.PLSUB.1080p.WEB-DL.H264-K83",
+                true,
+            ),
+        ] {
+            let reason = structural_reject(
+                &make_release(release),
+                Some(&want),
+                SearchContext::default(),
+            );
+            assert_eq!(
+                reason != Some(StructuralRejectReason::TitleMismatch),
+                same_film,
+                "{release}: {reason:?}"
+            );
+        }
     }
 
     #[test]
