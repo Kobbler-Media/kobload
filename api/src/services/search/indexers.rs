@@ -174,7 +174,8 @@ async fn search_source(
             categories: search_categories,
             limit: None, // Don't send limit — let indexer use its default (matches Sonarr)
             offset: None,
-            external_ids: params.external_ids.to_vec(),
+            // Some find nothing when sent an id they don't know, rather than ignore it.
+            external_ids: filter_ids_by_caps(source, search_type, params.external_ids),
             search_type,
             season: params.season.clone(),
             episode: params.episode.clone(),

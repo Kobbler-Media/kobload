@@ -310,3 +310,42 @@ async fn test_season_query_answers_at_the_deadline_with_the_episode_query_slow()
     )
     .await;
 }
+
+/// NZBgeek finds nothing at all when a TV search carries an id it doesn't know.
+#[tokio::test]
+async fn test_an_indexer_is_sent_only_the_ids_it_says_it_takes() {
+    let rig = UsenetRig::start().await;
+    let picky = rig.add_indexer("Picky", 90).await;
+    sqlx::query("UPDATE indexer_sources SET capabilities = $2 WHERE id = $1")
+        .bind(picky)
+        .bind(serde_json::json!({
+            "search": { "available": true, "params": ["q"] },
+            "tv_search": { "available": true, "params": ["q", "tvdbid", "season", "ep"] },
+            "movie_search": { "available": true, "params": ["q", "imdbid"] },
+            "audio_search": { "available": false, "params": [] },
+            "book_search": { "available": false, "params": [] },
+        }))
+        .execute(&rig.tv.server.pool)
+        .await
+        .unwrap();
+    let mut want = episode_want("Picky Indexer Show", "1", "5", Some(426501));
+    if let nats_jobs::MediaWant::TvEpisode {
+        identifiers: Some(ids),
+        ..
+    } = &mut want
+    {
+        ids.imdb_id = Some("tt11794812".to_string());
+        ids.tmdb_id = Some("213306".to_string());
+    }
+
+    rig.tv.stream_options(&want).await;
+
+    let asked = |source| Vec::from_iter(rig.tv.indexer.searched_ids(source));
+    assert_eq!(asked(picky), ["426501"]);
+    assert_eq!(
+        asked(rig.tv.source.id),
+        ["213306", "426501", "tt11794812"],
+        "one that doesn't say is sent them all"
+    );
+    rig.tv.server.cleanup().await;
+}

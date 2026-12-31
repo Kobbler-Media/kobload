@@ -143,6 +143,7 @@ pub struct MockIndexer {
     page_reads: AtomicUsize,
     searches: AtomicUsize,
     searched_episodes: Mutex<BTreeSet<String>>,
+    searched_ids: Mutex<HashMap<Uuid, BTreeSet<String>>>,
 }
 
 impl MockIndexer {
@@ -161,7 +162,14 @@ impl MockIndexer {
             page_reads: AtomicUsize::new(0),
             searches: AtomicUsize::new(0),
             searched_episodes: Mutex::new(BTreeSet::new()),
+            searched_ids: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The ids `source` was last asked for.
+    pub fn searched_ids(&self, source: Uuid) -> BTreeSet<String> {
+        let searched = self.searched_ids.lock().unwrap();
+        searched.get(&source).cloned().unwrap_or_default()
     }
 
     pub fn set_search_delay(&self, delay: Duration) {
@@ -285,6 +293,10 @@ impl IndexerHandler for MockIndexer {
                 .insert(token.to_string());
         }
         let source_id = source.map(|s| s.id);
+        if let Some(id) = source_id {
+            let ids = request.external_ids.iter().map(|e| e.id.clone()).collect();
+            self.searched_ids.lock().unwrap().insert(id, ids);
+        }
         let delay = self.delay_for(source_id, &request);
         tokio::time::sleep(delay).await;
         if let Some(status) =
