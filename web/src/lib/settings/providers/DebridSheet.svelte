@@ -273,7 +273,11 @@
 			{/if}
 
 			<AdvancedBlock>
-				<Field label="Order" forId="{id}-prio" help="With more than one service, lower goes first.">
+				<Field
+					label="Order"
+					forId="{id}-prio"
+					help="With more than one service, higher goes first."
+				>
 					<input id="{id}-prio" class="input" type="number" bind:value={d.priority} />
 				</Field>
 			</AdvancedBlock>

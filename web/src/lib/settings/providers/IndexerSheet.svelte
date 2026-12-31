@@ -422,7 +422,11 @@
 
 			<AdvancedBlock>
 				<FieldGrid>
-					<Field label="Order" forId="{id}-prio" help="Lower goes first.">
+					<Field
+						label="Order"
+						forId="{id}-prio"
+						help="Higher goes first, and gets the grab when several list the same release."
+					>
 						<input id="{id}-prio" class="input" type="number" bind:value={d.priority} />
 					</Field>
 					<Field
