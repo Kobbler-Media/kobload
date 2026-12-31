@@ -40,6 +40,10 @@ async fn test_usenet_options_are_listed_beside_fast_torrent_candidates() {
         1,
         "{options:?}"
     );
+    assert!(
+        options.iter().all(|o| o.seeders.is_none()),
+        "the index only knows how many there once were: {options:?}"
+    );
     let usenet = of_type(&options, StreamSourceType::Usenet);
     assert_eq!(usenet.len(), 1, "{options:?}");
     assert_eq!(usenet[0].debrid_provider_id, rig.provider);

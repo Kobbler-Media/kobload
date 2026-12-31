@@ -66,6 +66,8 @@ pub fn options(
                 availability: None,
                 group: None,
                 audio_languages: Vec::new(),
+                seeders: None,
+                copy_of: None,
             },
             availability: KnownAvailability::Unknown,
         })

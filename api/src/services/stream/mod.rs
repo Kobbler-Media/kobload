@@ -4,6 +4,7 @@ mod availability;
 mod bad_copies;
 mod binge;
 mod continuity;
+mod copies;
 pub(crate) mod flight;
 mod index_want;
 mod indexer_search;

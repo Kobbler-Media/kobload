@@ -634,7 +634,14 @@ pub async fn stream_search(
             .get(&cache_key, keep, fetch)
             .await
             .releases;
-        let cg_scored = indexer_search::score(ctx.pool, request, &cg_releases, &naming).await;
+        let cg_scored = indexer_search::score(
+            ctx.pool,
+            request,
+            &cg_releases,
+            &naming,
+            trash_filter_set.as_deref(),
+        )
+        .await;
         if let Some(ref log) = collector {
             log.record_provider_call(LogProviderCall {
                 id: Uuid::new_v4(),
@@ -691,7 +698,14 @@ pub async fn stream_search(
             });
         }
         scored.extend(
-            indexer_search::score_usenet(ctx.pool, request, &collected.releases, &naming).await,
+            indexer_search::score_usenet(
+                ctx.pool,
+                request,
+                &collected.releases,
+                &naming,
+                trash_filter_set.as_deref(),
+            )
+            .await,
         );
         releases.extend(collected.releases);
     }
@@ -962,6 +976,8 @@ pub async fn stream_search(
                     availability: None,
                     group: None,
                     audio_languages: Vec::new(),
+                    seeders: super::swarm_listing::seeders_now(&result.release),
+                    copy_of: None,
                 };
                 if let Some(swarm) = &mut swarm {
                     swarm.offer(&result.release, &option);
@@ -983,7 +999,7 @@ pub async fn stream_search(
         }
     }
     if let Some(swarm) = swarm {
-        let offers = swarm.finish(ctx.pool, &ranked).await;
+        let offers = swarm.finish(ctx.pool, &mut ranked).await;
         ranked.extend(offers);
     }
     if !usenet_listings.is_empty() {
@@ -1020,6 +1036,7 @@ pub async fn stream_search(
         options.push(r.option);
     }
     usenet_pack_slot::truncate(&mut options, limit as usize, request.media_want.as_ref());
+    super::copies::mark(&mut options);
     super::usenet_warm::remember_auto_play(&options);
     timings.options_build_ms = options_build_start.elapsed().as_millis() as u64;
 

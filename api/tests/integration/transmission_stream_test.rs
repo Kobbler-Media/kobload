@@ -179,6 +179,7 @@ async fn a_slow_start_is_waited_for_and_then_plays() {
         *start.start()
     );
     let option = &rig.options().await[0];
+    assert_eq!(option.seeders, Some(12), "as the site just said");
     assert!(!option.cached, "it cannot play yet");
     assert_eq!(option.availability, Some(StreamAvailability::Uncached));
 

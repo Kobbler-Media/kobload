@@ -109,6 +109,8 @@ async fn only_torrents_known_to_be_public_are_offered_best_seeded_first() {
     assert!(options.iter().all(|o| o.debrid_provider == "torrent"));
     assert_eq!(options[0].availability, Some(StreamAvailability::Likely));
     assert_eq!(options[1].availability, Some(StreamAvailability::Uncached));
+    let seeders: Vec<_> = options.iter().map(|o| o.seeders).collect();
+    assert_eq!(seeders, [Some(80), Some(1)]);
 
     tokio::time::sleep(Duration::from_millis(500)).await;
     let added = rig.engine.added.lock().unwrap().clone();

@@ -16,8 +16,10 @@ use crate::scene_titles::TvNaming;
 use crate::services::search::{
     IndexerSearch, SearchIndexersParams, SourceAnswered, SourceFilter, search_indexers,
 };
+use crate::trash_filters::TrashFilterSet;
 use crate::watch::{ExternalId, ExternalIdSource, ProcessedRelease, Release};
 use nats_jobs::types::StreamSearchRequest;
+use nats_jobs::{RejectReason, ScoringDecision};
 
 const CACHE_TTL: Duration = Duration::from_secs(900);
 const CACHE_SWEEP_ABOVE: usize = 100;
@@ -135,15 +137,14 @@ pub async fn search(
     .await
 }
 
-/// Indexer results score without TRaSH filters: public trackers commonly carry unnamed
-/// groups and HD x265, which TRaSH rejects.
 pub async fn score(
     pool: &PgPool,
     request: &StreamSearchRequest,
     releases: &[Release],
     naming: &TvNaming,
+    trash_filters: Option<&TrashFilterSet>,
 ) -> Vec<ProcessedRelease> {
-    score_with(pool, request, releases, naming, false).await
+    score_with(pool, request, releases, naming, trash_filters, false).await
 }
 
 /// A usenet season pack is offered for one of its episodes: the engine imports its layout
@@ -153,8 +154,22 @@ pub async fn score_usenet(
     request: &StreamSearchRequest,
     releases: &[Release],
     naming: &TvNaming,
+    trash_filters: Option<&TrashFilterSet>,
 ) -> Vec<ProcessedRelease> {
-    score_with(pool, request, releases, naming, true).await
+    score_with(pool, request, releases, naming, trash_filters, true).await
+}
+
+/// What only a TRaSH list refuses stays on offer at its lowered score: such a copy still
+/// plays, and may be the only one there is.
+fn keep_playable(release: &mut ProcessedRelease) {
+    let only_listed = !release.reject_reasons.is_empty()
+        && release
+            .reject_reasons
+            .iter()
+            .all(|r| matches!(r, RejectReason::Quality(q) if q.is_trash_filter()));
+    if only_listed && release.match_score.is_some() {
+        release.decision = ScoringDecision::Candidate;
+    }
 }
 
 async fn score_with(
@@ -162,6 +177,7 @@ async fn score_with(
     request: &StreamSearchRequest,
     releases: &[Release],
     naming: &TvNaming,
+    trash_filters: Option<&TrashFilterSet>,
     usenet_episode_packs: bool,
 ) -> Vec<ProcessedRelease> {
     if releases.is_empty() {
@@ -169,9 +185,16 @@ async fn score_with(
     }
     let patterns = build_patterns(request, naming);
     let quality_profile = load_quality_profile(pool, request).await;
-    let mut config = scoring_config(request, &patterns, quality_profile.as_ref(), None, naming);
+    let mut config = scoring_config(
+        request,
+        &patterns,
+        quality_profile.as_ref(),
+        trash_filters,
+        naming,
+    );
     config.usenet_episode_packs = usenet_episode_packs;
-    let scored = crate::services::want::scoring::score_batch(releases, &config);
+    let mut scored = crate::services::want::scoring::score_batch(releases, &config);
+    scored.iter_mut().for_each(keep_playable);
     let candidate_count = scored.iter().filter(|pr| pr.is_candidate()).count();
     info!(
         release_count = releases.len(),

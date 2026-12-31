@@ -44,6 +44,15 @@ pub struct SwarmListing {
     on_transmission: Vec<(StreamOption, Listing)>,
 }
 
+/// The count a site gave with this release, unless it comes from the index, where it is as
+/// old as the entry.
+pub fn seeders_now(release: &Release) -> Option<u32> {
+    release
+        .seeders
+        .filter(|_| !release.indexer.starts_with("hash_index:"))
+        .and_then(|seeders| u32::try_from(seeders).ok())
+}
+
 pub fn is_swarm(option: &StreamOption) -> bool {
     DebridProviderType::parse(&option.debrid_provider) == Some(DebridProviderType::Torrent)
 }
@@ -155,6 +164,8 @@ impl SwarmListing {
             availability: None,
             group: None,
             audio_languages: Vec::new(),
+            seeders: seeders_now(release),
+            copy_of: None,
         };
         let listing = Listing {
             indexer_source_id: release.indexer_source_id,
@@ -233,8 +244,18 @@ impl SwarmListing {
     }
 
     /// The offers worth listing beside `others`: not what an account has cached already, nor
-    /// what nobody seeds.
-    pub async fn finish(self, pool: &PgPool, others: &[RankCandidate]) -> Vec<RankCandidate> {
+    /// what nobody seeds. Puts the trackers' counts on both.
+    pub async fn finish(self, pool: &PgPool, others: &mut [RankCandidate]) -> Vec<RankCandidate> {
+        let counts = match self.counts {
+            Some(counts) => counts.await.unwrap_or_default(),
+            None => HashMap::new(),
+        };
+        for other in others.iter_mut() {
+            let key = other.option.release_key.as_deref();
+            if let Some(count) = key.and_then(|key| counts.get(key)) {
+                other.option.seeders = Some(count.seeders);
+            }
+        }
         let cached: HashSet<&str> = others
             .iter()
             .filter(|c| {
@@ -253,12 +274,8 @@ impl SwarmListing {
             .filter_map(|o| o.release_key.clone())
             .collect();
         let known = known_availability(pool, self.provider_id, &keys).await;
-        let counts = match self.counts {
-            Some(counts) => counts.await.unwrap_or_default(),
-            None => HashMap::new(),
-        };
         let mut offers = Self::finish_on_transmission(pool, &self.http, self.on_transmission).await;
-        offers.extend(self.listed.into_iter().filter_map(|option| {
+        offers.extend(self.listed.into_iter().filter_map(|mut option| {
             let key = option.release_key.as_deref()?;
             if cached.contains(key) {
                 return None;
@@ -271,6 +288,9 @@ impl SwarmListing {
                 (None, Some(_)) => KnownAvailability::LikelyDead,
                 (None, None) => KnownAvailability::Unknown,
             };
+            if let Some(count) = counts.get(key) {
+                option.seeders = Some(count.seeders);
+            }
             Some(RankCandidate {
                 option,
                 availability,

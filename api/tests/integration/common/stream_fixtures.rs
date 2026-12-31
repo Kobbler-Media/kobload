@@ -48,6 +48,8 @@ pub fn option(provider: &RankProvider, release_key: &str, title: &str, score: f6
         availability: None,
         group: None,
         audio_languages: Vec::new(),
+        seeders: None,
+        copy_of: None,
     }
 }
 
