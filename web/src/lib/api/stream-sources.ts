@@ -1,21 +1,19 @@
 import { get, put } from './client.js';
 
-export type When = 'always' | 'if_nothing' | 'with_above';
-
-export type StreamSourceRow = {
+export type StreamSource = {
 	/** index, torrentio, zilean, eztv, usenet, or site:<indexer id> */
 	source: string;
-	on: boolean;
-	when: When;
-};
-
-export type StreamSource = StreamSourceRow & {
 	name: string;
-	/** False for a site that is turned off as an indexer. */
-	available: boolean;
+	/** Why it isn't asked: turned off as an indexer, or its Streaming setting is Never. */
+	idle: 'disabled' | 'not_for_streams' | null;
 };
 
-export const streamSources = () => get<StreamSource[]>('/api/v1/admin/stream-sources');
-/** An empty list goes back to the default. */
-export const saveStreamSources = (rows: StreamSourceRow[]) =>
-	put<StreamSource[]>('/api/v1/admin/stream-sources', rows);
+/** The first group is always asked, each later one only if those before it found nothing. */
+export type StreamSources = { groups: StreamSource[][]; off: StreamSource[] };
+
+export type StreamGroups = { groups: string[][]; off: string[] };
+
+export const streamSources = () => get<StreamSources>('/api/v1/admin/stream-sources');
+/** No groups and nothing off goes back to the default. */
+export const saveStreamSources = (body: StreamGroups) =>
+	put<StreamSources>('/api/v1/admin/stream-sources', body);

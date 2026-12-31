@@ -1,210 +1,269 @@
 <script lang="ts">
-	import { SectionCard, Switch, toasts } from '@koblibs/ui';
+	import { Menu, SectionCard, toasts } from '@koblibs/ui';
 	import {
 		saveStreamSources,
+		type StreamGroups,
 		type StreamSource,
-		type StreamSourceRow,
-		type When
+		type StreamSources
 	} from '#lib/api/stream-sources.js';
-	import { choices, moveRow, sourceHelp, toSave } from './stream-sources.js';
+	import {
+		groupTitle,
+		moveTo,
+		placeOf,
+		places,
+		toSave,
+		usenetNote,
+		type Place
+	} from './stream-sources.js';
 
-	let { sources }: { sources: StreamSource[] } = $props();
+	let {
+		sources,
+		onEdit
+	}: {
+		sources: StreamSources;
+		/** Opens the indexer whose own setting keeps it out of streams. */
+		onEdit: (indexerId: string) => void;
+	} = $props();
 
-	let rows = $derived(sources);
+	/** Further than a click wobbles. */
+	const DRAG_FROM = 6;
+
+	let shown = $derived(sources);
 	let saved = $derived(sources);
-	let dragging = $state<string | null>(null);
-	/** Moves count from where the row was taken, so the rows it only passes stay as they were. */
-	let taken: { rows: StreamSource[]; from: number } | null = null;
-	let keepFocus = false;
-	let moved = $state('');
-	let list = $state<HTMLElement>();
+	let menu = $state<string | null>(null);
+	let held = $state<{ source: string; x: number; y: number } | null>(null);
+	let over = $state<Place | null>(null);
+	let pressed: { source: string; x: number; y: number } | null = null;
+	let dragged = false;
+	let zones = $state<HTMLElement>();
 
-	async function store(body: StreamSourceRow[]) {
+	async function store(body: StreamGroups) {
 		try {
-			rows = saved = await saveStreamSources(body);
+			shown = saved = await saveStreamSources(body);
 		} catch (e) {
-			rows = saved;
+			shown = saved;
 			toasts.error("Couldn't save the stream sources", e);
 		}
 	}
 
-	function change(at: number, to: Partial<StreamSourceRow>) {
-		rows = rows.map((r, i) => (i === at ? { ...r, ...to } : r));
-		void store(toSave(rows));
+	function move(source: string, to: Place) {
+		const next = moveTo(shown, source, to);
+		if (next === shown) return;
+		shown = next;
+		void store(toSave(next));
 	}
 
-	const at = (source: string) => rows.findIndex((r) => r.source === source);
+	function press(e: PointerEvent, s: StreamSource) {
+		dragged = false;
+		// A finger scrolls the page; it moves a source from the menu.
+		if (e.button || e.pointerType === 'touch' || s.idle === 'not_for_streams') return;
+		pressed = { source: s.source, x: e.clientX, y: e.clientY };
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	}
 
 	function drag(e: PointerEvent) {
-		if (!dragging || !taken || !list) return;
-		const from = at(dragging);
-		const over = [...list.children].findIndex((li) => {
-			const box = li.getBoundingClientRect();
+		if (!pressed) return;
+		const [x, y] = [e.clientX - pressed.x, e.clientY - pressed.y];
+		if (!held && Math.hypot(x, y) < DRAG_FROM) return;
+		dragged = true;
+		menu = null;
+		held = { source: pressed.source, x, y };
+		const zone = [...(zones?.querySelectorAll<HTMLElement>('[data-place]') ?? [])].find((el) => {
+			const box = el.getBoundingClientRect();
 			return e.clientY >= box.top && e.clientY < box.bottom;
 		});
-		if (over < 0 || over === from) return;
-		const box = list.children[over].getBoundingClientRect();
-		const middle = box.top + box.height / 2;
-		if (over > from ? e.clientY > middle : e.clientY < middle)
-			rows = moveRow(taken.rows, taken.from, over);
+		const place = zone?.dataset.place;
+		over = place === undefined ? null : place === 'off' ? 'off' : Number(place);
 	}
 
-	function drop() {
-		if (!dragging) return;
-		dragging = taken = null;
-		if (rows !== saved) void store(toSave(rows));
+	function release() {
+		if (held && over !== null) move(held.source, over);
+		cancel();
 	}
 
 	function cancel() {
-		dragging = taken = null;
-		rows = saved;
+		pressed = held = over = null;
 	}
 
-	async function onkeydown(e: KeyboardEvent, source: string) {
-		const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-		if (!step) return;
-		e.preventDefault();
-		const handle = e.currentTarget as HTMLElement;
-		const from = at(source);
-		if (!rows[from + step]) return;
-		taken ??= { rows, from };
-		rows = moveRow(taken.rows, taken.from, from + step);
-		moved = `${rows[from + step].name}: ${from + step + 1} of ${rows.length}`;
-		// Moving the row takes the focus off its handle, which is not the end of the move.
-		keepFocus = true;
-		await store(toSave(rows));
-		handle.focus();
-		keepFocus = false;
+	function click(e: MouseEvent, s: StreamSource) {
+		// The click that ends a drag. One from the keyboard counts no presses.
+		if (dragged && e.detail) return;
+		if (s.idle === 'not_for_streams') onEdit(s.source.slice('site:'.length));
+		else menu = menu === s.source ? null : s.source;
 	}
 </script>
+
+{#snippet chip(s: StreamSource)}
+	{const lifted = $derived(held?.source === s.source ? held : null)}
+	<li>
+		<button
+			type="button"
+			class={['source', { idle: s.idle, lifted }]}
+			style:translate={lifted ? `${lifted.x}px ${lifted.y}px` : undefined}
+			aria-haspopup={s.idle === 'not_for_streams' ? undefined : 'menu'}
+			aria-expanded={s.idle === 'not_for_streams' ? undefined : menu === s.source}
+			onpointerdown={(e) => press(e, s)}
+			onpointermove={drag}
+			onpointerup={release}
+			onpointercancel={cancel}
+			onclick={(e) => click(e, s)}
+		>
+			{s.name}
+			{#if s.idle}
+				<span class="why">{s.idle === 'disabled' ? 'indexer is off' : 'not for streams'}</span>
+			{/if}
+		</button>
+		<Menu
+			open={menu === s.source}
+			onClose={() => (menu = null)}
+			align="start"
+			label="Move {s.name}"
+			width="300px"
+		>
+			<div class="menu-label">Move {s.name} to</div>
+			{#each places(shown).filter((p) => p.place !== placeOf(shown, s.source)) as p (p.place)}
+				<button type="button" role="menuitem" onclick={() => move(s.source, p.place)}>
+					{p.label}
+				</button>
+			{/each}
+		</Menu>
+	</li>
+{/snippet}
 
 <SectionCard
 	id="stream-sources"
 	title="Stream sources"
-	help="Where kobload looks when you press play, from the top down. The order decides who is asked. The best release is still listed first, wherever it came from."
+	help="Where kobload looks when you press play. Everything in a group is asked at the same time. Drag a source to another group, or press it to choose one."
 >
-	<ol bind:this={list}>
-		{#each rows as row, i (row.source)}
-			{const off = $derived(!row.on || !row.available)}
-			<li
-				class={{ off, held: dragging === row.source, joined: i > 0 && row.when === 'with_above' }}
-			>
-				<button
-					type="button"
-					class="grip"
-					aria-label="Move {row.name}"
-					title="Drag, or use the up and down keys"
-					onpointerdown={(e) => {
-						e.currentTarget.setPointerCapture(e.pointerId);
-						dragging = row.source;
-						taken = { rows, from: i };
-					}}
-					onpointermove={drag}
-					onpointerup={drop}
-					onpointercancel={cancel}
-					onkeydown={(e) => onkeydown(e, row.source)}
-					onblur={() => {
-						if (!keepFocus) taken = null;
-					}}
-				>
-					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-						{#each [6, 12, 18] as y (y)}
-							<circle cx="9" cy={y} r="1.6" /><circle cx="15" cy={y} r="1.6" />
-						{/each}
-					</svg>
-				</button>
-				<div class="text">
-					<span class="name">{row.name}</span>
-					<span class="sub">{sourceHelp(row)}</span>
-				</div>
-				<select
-					class="select"
-					aria-label="When to ask {row.name}"
-					disabled={off}
-					value={row.when}
-					onchange={(e) => change(i, { when: e.currentTarget.value as When })}
-				>
-					{#each choices(i) as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
-				</select>
-				<Switch
-					checked={row.on && row.available}
-					disabled={!row.available}
-					label="Ask {row.name}"
-					onchange={(on) => change(i, { on })}
-				/>
-			</li>
+	<div class="zones" bind:this={zones}>
+		{#each shown.groups as group, at (at)}
+			<section class={['zone', { over: over === at }]} data-place={at}>
+				<h3 id="stream-group-{at}">{groupTitle(at)}</h3>
+				<ul aria-labelledby="stream-group-{at}">
+					{#each group as s (s.source)}{@render chip(s)}{/each}
+				</ul>
+				{#if usenetNote(shown, at)}
+					<p>
+						Usenet results don't count as found: the next group is asked unless a torrent turned up.
+					</p>
+				{/if}
+			</section>
 		{/each}
-	</ol>
-	<p class="foot">
-		“If nothing found yet” asks only when the sources above it had nothing to play.
-		<button type="button" class="btn btn-ghost btn-sm" onclick={() => store([])}>
+		{#if held}
+			<section
+				class={['zone', 'new', { over: over === shown.groups.length }]}
+				data-place={shown.groups.length}
+			>
+				Drop here for a new group
+			</section>
+		{/if}
+		<section class={['zone', 'off', { over: over === 'off' }]} data-place="off">
+			<h3 id="stream-group-off">Off</h3>
+			<ul aria-labelledby="stream-group-off">
+				{#each shown.off as s (s.source)}{@render chip(s)}{:else}<li class="none">
+						Nothing
+					</li>{/each}
+			</ul>
+			{#if shown.off.some((s) => s.idle === 'not_for_streams')}
+				<p>
+					“Not for streams” means the site's own Streaming setting is Never. Press it to change
+					that.
+				</p>
+			{/if}
+		</section>
+	</div>
+	<div class="foot">
+		<span>The best release is listed first, whichever group it came from.</span>
+		<button
+			type="button"
+			class="btn btn-ghost btn-sm"
+			onclick={() => store({ groups: [], off: [] })}
+		>
 			Back to the default
 		</button>
-	</p>
-	<p class="sr-only" role="status">{moved}</p>
+	</div>
 </SectionCard>
 
 <style>
-	ol {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-	}
-	li {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		min-height: 60px;
-		padding: 8px 0;
-		border-top: 1px solid var(--line-soft);
-	}
-	li:first-child,
-	li.joined {
-		border-top-color: transparent;
-	}
-	li.held {
-		background: var(--elev2);
-		border-radius: var(--r2);
-	}
-	.grip {
-		flex: none;
-		display: grid;
-		place-items: center;
-		width: 32px;
-		height: var(--hit);
-		color: var(--text-lo);
-		cursor: grab;
-		touch-action: none;
-	}
-	.held .grip {
-		cursor: grabbing;
-	}
-	.grip circle {
-		fill: currentColor;
-	}
-	.text {
-		flex: 1;
-		min-width: 0;
+	.zones {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 8px;
 	}
-	.name {
+	.zone {
+		padding: 12px 14px;
+		border: 1px solid var(--line-soft);
+		border-radius: var(--r2);
+	}
+	.zone.over {
+		border-color: var(--accent);
+		background: var(--elev2);
+	}
+	.new {
+		border-style: dashed;
+		border-color: var(--line);
+		text-align: center;
+	}
+	.off {
+		border-style: dashed;
+	}
+	h3 {
+		margin: 0 0 8px;
+		font-size: var(--fs-sm);
 		font-weight: 600;
-		color: var(--text-hi);
-		overflow-wrap: anywhere;
+		color: var(--text-md);
 	}
-	.off .name {
+	ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		position: relative;
+	}
+	.source {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 36px;
+		padding: 0 14px;
+		border-radius: var(--pill);
+		background: var(--elev3);
+		color: var(--text-hi);
+		font-weight: 600;
+		cursor: grab;
+		user-select: none;
+	}
+	.off .source,
+	.source.idle {
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--line);
+		color: var(--text-md);
+	}
+	.source.lifted {
+		position: relative;
+		z-index: 1;
+		cursor: grabbing;
+		box-shadow: var(--shadow-lift);
+		background: var(--elev3);
+	}
+	.why {
+		font-weight: 400;
+		font-size: var(--fs-xs);
 		color: var(--text-lo);
 	}
-	.sub,
+	.zone p,
+	.none,
+	.new,
 	.foot {
 		color: var(--text-lo);
 		font-size: var(--fs-sm);
 	}
-	.select {
-		flex: none;
-		width: 190px;
+	.zone p {
+		margin: 8px 0 0;
 	}
 	.foot {
 		display: flex;
@@ -212,19 +271,11 @@
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 8px;
-		margin: 12px 0 0;
+		margin-top: 12px;
 	}
-	@media (max-width: 720px) {
-		li {
-			flex-wrap: wrap;
-		}
-		.text {
-			flex-basis: calc(100% - 120px);
-		}
-		.select {
-			order: 1;
-			width: calc(100% - 44px);
-			margin-left: 44px;
+	@media (pointer: coarse) {
+		.source {
+			min-height: var(--hit);
 		}
 	}
 </style>

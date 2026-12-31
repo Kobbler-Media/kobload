@@ -215,7 +215,10 @@
 				{/each}
 			</SectionCard>
 		{/each}
-		{#if data.streams}<StreamSources sources={data.streams} />{/if}
+		{#if data.streams}<StreamSources
+				sources={data.streams}
+				onEdit={(id) => (editing = data.indexers.find((x) => x.id === id))}
+			/>{/if}
 		{#if data.solver}<SolverCard solver={data.solver} />{/if}
 	</div>
 </SettingsPage>

@@ -1,45 +1,45 @@
-import type { StreamSource, StreamSourceRow, When } from '#lib/api/stream-sources.js';
+import type { StreamGroups, StreamSource, StreamSources } from '#lib/api/stream-sources.js';
 
-const HELP: Record<string, string> = {
-	index: 'Public torrents kobload already knows about.',
-	torrentio: 'Public torrents, and which ones Real-Debrid has ready.',
-	zilean: 'Public torrents that debrid users share.',
-	eztv: 'Public torrents of TV shows.',
-	usenet: "All asked at once. Each one's own Order decides which gets the grab."
+/** Where a source can go: a group by its place, one of its own after the last, or off. */
+export type Place = number | 'off';
+
+export const groupTitle = (at: number) =>
+	at === 0 ? 'Ask first' : at === 1 ? 'If nothing found' : 'If still nothing';
+
+/** The places as a menu lists them: the same title twice would not say which is which. */
+export function places(sources: StreamSources): { place: Place; label: string }[] {
+	const groups = [...sources.groups, null].map((group, at) => {
+		const names = group?.map((s) => s.name) ?? [];
+		const which = names.length > 2 ? `${names[0]} + ${names.length - 1}` : names.join(', ');
+		return { place: at, label: group ? `${groupTitle(at)}: ${which}` : 'A new group after these' };
+	});
+	return [...groups, { place: 'off', label: 'Off' }];
+}
+
+export const placeOf = (sources: StreamSources, source: string): Place => {
+	const at = sources.groups.findIndex((g) => g.some((s) => s.source === source));
+	return at < 0 ? 'off' : at;
 };
 
-export const sourceHelp = (s: StreamSource) =>
-	s.available ? (HELP[s.source] ?? 'Torrent site') : 'Turned off as an indexer, so not asked.';
-
-export const WHEN: { value: When; label: string }[] = [
-	{ value: 'always', label: 'Always' },
-	{ value: 'if_nothing', label: 'If nothing found yet' },
-	{ value: 'with_above', label: 'With the one above' }
-];
-
-/** The first row has nothing above it to go with. */
-export const choices = (at: number) => (at === 0 ? WHEN.slice(0, 2) : WHEN);
-
-function effective(rows: StreamSourceRow[], at: number): When {
-	for (let i = at; i >= 0; i--) if (rows[i].when !== 'with_above') return rows[i].when;
-	return 'if_nothing';
-}
-
-/** Moves a row without changing when any other is asked: one that went with the row above
- *  would otherwise follow whichever row ends up there. */
-export function moveRow<T extends StreamSourceRow>(rows: T[], from: number, to: number): T[] {
-	if (from === to || !rows[from] || !rows[to]) return rows;
-	const next = [...rows];
-	const settle = (at: number, when: When) => {
-		if (next[at]?.when === 'with_above') next[at] = { ...next[at], when };
+export function moveTo(sources: StreamSources, source: string, to: Place): StreamSources {
+	const from = placeOf(sources, source);
+	const moved = [...sources.groups.flat(), ...sources.off].find((s) => s.source === source);
+	if (!moved || moved.idle === 'not_for_streams' || from === to) return sources;
+	const without = (list: StreamSource[]) => list.filter((s) => s !== moved);
+	const groups = [...sources.groups.map(without), []].map((group, at) =>
+		at === to ? [...group, moved] : group
+	);
+	return {
+		groups: groups.filter((group) => group.length),
+		off: to === 'off' ? [...without(sources.off), moved] : without(sources.off)
 	};
-	if (next[from].when !== 'with_above') settle(from + 1, next[from].when);
-	const [moved] = next.splice(from, 1);
-	if (moved.when !== 'with_above' && next[to]) settle(to, effective(next, to));
-	next.splice(to, 0, moved);
-	settle(0, 'if_nothing');
-	return next;
 }
 
-export const toSave = (rows: StreamSource[]): StreamSourceRow[] =>
-	rows.map(({ source, on, when }) => ({ source, on, when }));
+export const toSave = ({ groups, off }: StreamSources): StreamGroups => ({
+	groups: groups.map((group) => group.map((s) => s.source)),
+	off: off.filter((s) => s.idle !== 'not_for_streams').map((s) => s.source)
+});
+
+/** What usenet finds keeps nobody from being asked, which its group's place would suggest. */
+export const usenetNote = (sources: StreamSources, at: number) =>
+	at < sources.groups.length - 1 && sources.groups[at].some((s) => s.source === 'usenet');

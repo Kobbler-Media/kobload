@@ -462,7 +462,7 @@
 				</Field>
 				<Field
 					label="Streaming"
-					help="Streaming only: used to find something to play, and never for downloads."
+					help="Never: only for downloads. Streaming only: used to find something to play, and never for downloads."
 				>
 					<Segmented options={DEBRID_MODES} bind:value={d.debrid_mode} label="Streaming" />
 				</Field>

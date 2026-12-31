@@ -1,79 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import type { StreamSourceRow, When } from '#lib/api/stream-sources.js';
-import { choices, moveRow } from './stream-sources.js';
+import type { StreamSource, StreamSources } from '#lib/api/stream-sources.js';
+import { moveTo, places, placeOf, toSave, usenetNote, type Place } from './stream-sources.js';
 
-const rows = (...list: [string, When][]): StreamSourceRow[] =>
-	list.map(([source, when]) => ({ source, on: true, when }));
+const s = (source: string, idle: StreamSource['idle'] = null): StreamSource => ({
+	source,
+	name: source,
+	idle
+});
 
-describe('moveRow', () => {
-	const list = rows(
-		['index', 'always'],
-		['zilean', 'if_nothing'],
-		['eztv', 'with_above'],
-		['a', 'if_nothing'],
-		['b', 'with_above']
-	);
+const sources: StreamSources = {
+	groups: [[s('index'), s('usenet')], [s('zilean')], [s('a'), s('b'), s('c', 'disabled')]],
+	off: [s('eztv'), s('never', 'not_for_streams')]
+};
 
-	it.each([
+describe('moveTo', () => {
+	it.each<[string, string, Place, string[][], string[]]>([
+		['into another group', 'a', 0, [['index', 'usenet', 'a'], ['zilean'], ['b', 'c']], ['eztv']],
 		[
-			'a row that others went with leaves its place to the next',
-			1,
-			4,
-			rows(
-				['index', 'always'],
-				['eztv', 'if_nothing'],
-				['a', 'if_nothing'],
-				['b', 'with_above'],
-				['zilean', 'if_nothing']
-			)
+			'out of a group, which goes when empty',
+			'zilean',
+			'off',
+			[
+				['index', 'usenet'],
+				['a', 'b', 'c']
+			],
+			['eztv', 'zilean']
 		],
 		[
-			'a row dropped between two that go together does not take the second along',
-			0,
+			'into a group of its own',
+			'b',
 			3,
-			rows(
-				['zilean', 'if_nothing'],
-				['eztv', 'with_above'],
-				['a', 'if_nothing'],
-				['index', 'always'],
-				['b', 'if_nothing']
-			)
+			[['index', 'usenet'], ['zilean'], ['a', 'c'], ['b']],
+			['eztv']
 		],
 		[
-			'a row that went with another goes with its new neighbour',
-			4,
+			'back on',
+			'eztv',
 			1,
-			rows(
-				['index', 'always'],
-				['b', 'with_above'],
-				['zilean', 'if_nothing'],
-				['eztv', 'with_above'],
-				['a', 'if_nothing']
-			)
-		],
-		[
-			'at the top there is nothing to go with',
-			4,
-			0,
-			rows(
-				['b', 'if_nothing'],
-				['index', 'always'],
-				['zilean', 'if_nothing'],
-				['eztv', 'with_above'],
-				['a', 'if_nothing']
-			)
+			[
+				['index', 'usenet'],
+				['zilean', 'eztv'],
+				['a', 'b', 'c']
+			],
+			[]
 		]
-	])('%s', (_, from, to, expected) => {
-		expect(moveRow(list, from, to)).toEqual(expected);
+	])('moves a source %s', (_, source, to, groups, off) => {
+		expect(toSave(moveTo(sources, source, to))).toEqual({ groups, off });
 	});
 
-	it('stays put past either end', () => {
-		expect(moveRow(list, 0, -1)).toBe(list);
-		expect(moveRow(list, 4, 5)).toBe(list);
+	it('leaves alone what is there already, unknown, or never used for streams', () => {
+		expect(moveTo(sources, 'a', 2)).toBe(sources);
+		expect(moveTo(sources, 'x', 0)).toBe(sources);
+		expect(moveTo(sources, 'never', 0)).toBe(sources);
 	});
 });
 
-it('offers the first row nothing to go with', () => {
-	expect(choices(0).map((c) => c.value)).toEqual(['always', 'if_nothing']);
-	expect(choices(1)).toHaveLength(3);
+it('knows where a source is', () => {
+	expect(placeOf(sources, 'b')).toBe(2);
+	expect(placeOf(sources, 'eztv')).toBe('off');
+});
+
+it('tells the places apart', () => {
+	expect(places(sources).map((p) => p.label)).toEqual([
+		'Ask first: index, usenet',
+		'If nothing found: zilean',
+		'If still nothing: a + 2',
+		'A new group after these',
+		'Off'
+	]);
+});
+
+it('explains usenet only where a group comes after it', () => {
+	expect(usenetNote(sources, 0)).toBe(true);
+	expect(usenetNote({ ...sources, groups: [sources.groups[0]] }, 0)).toBe(false);
+	expect(usenetNote(sources, 1)).toBe(false);
 });
