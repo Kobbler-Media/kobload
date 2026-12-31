@@ -6,14 +6,14 @@ use axum::{Json, Router};
 
 use crate::auth::require_auth;
 use crate::repositories::Result;
-use crate::services::stream::source_list::{self, Listed, Row};
+use crate::services::stream::source_list::{self, Groups, ListedGroups};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/v1/admin/stream-sources", get(list).put(update))
 }
 
-fn answer(listed: Result<Vec<Listed>>) -> Response {
+fn answer(listed: Result<ListedGroups>) -> Response {
     match listed {
         Ok(listed) => Json(listed).into_response(),
         Err(error) => {
@@ -30,14 +30,14 @@ async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     answer(source_list::load(&state.pool, state.indexers.as_ref()).await)
 }
 
-/// An empty list goes back to the default.
+/// No groups and nothing off goes back to the default.
 async fn update(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(rows): Json<Vec<Row>>,
+    Json(groups): Json<Groups>,
 ) -> Response {
     if let Err(code) = require_auth(&state, &headers).await {
         return code.into_response();
     }
-    answer(source_list::save(&state.pool, state.indexers.as_ref(), rows).await)
+    answer(source_list::save(&state.pool, state.indexers.as_ref(), groups).await)
 }

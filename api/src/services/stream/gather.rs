@@ -1,4 +1,4 @@
-//! Asks the stream sources, step by step down the list, and scores what they find.
+//! Asks the stream sources, group by group, and scores what they find.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use super::service::{
     collect_torrent_hashes, media_want_external_ids, scoring_config,
 };
 use super::site_search::{self, Asked};
-use super::source_list::{self, Row, Source, Step};
+use super::source_list::{self, Source};
 use super::swarm_listing::SwarmListing;
 use super::usenet_search::{self, UsenetSearch, Wait};
 use crate::decision_log::DecisionCollector;
@@ -67,6 +67,18 @@ pub struct Gathered {
     pub known: Option<Known>,
 }
 
+struct Step {
+    /// Every group but the first waits to see whether those before it found something.
+    only_if_nothing: bool,
+    sources: Vec<Source>,
+}
+
+impl Step {
+    fn has_sites(&self) -> bool {
+        self.sources.iter().any(Source::is_site)
+    }
+}
+
 struct Plan {
     steps: Vec<Step>,
     asked: HashSet<Source>,
@@ -75,36 +87,39 @@ struct Plan {
 impl Plan {
     async fn load(params: &Params<'_>) -> Self {
         let ctx = params.ctx;
-        let rows: Vec<Row> = match source_list::load(ctx.pool, ctx.indexers.as_ref()).await {
-            Ok(listed) => listed
-                .into_iter()
-                .map(|l| Row {
-                    on: l.row.on && l.available,
-                    ..l.row
-                })
-                .collect(),
+        let mut groups = match source_list::load(ctx.pool, ctx.indexers.as_ref()).await {
+            Ok(listed) => listed.asked(),
             Err(error) => {
-                warn!(%error, "Could not read the list of stream sources");
+                warn!(%error, "Could not read the stream sources");
                 Vec::new()
             }
         };
-        let is_asked = |row: &Row| row.on && (params.usenet || row.source != Source::Usenet);
-        let mut steps = source_list::steps(&rows, is_asked);
-        if !params.usenet && rows.iter().any(|r| r.on && r.source == Source::Usenet) {
-            add_newznab_sites(ctx, &mut steps).await;
+        if !params.usenet && groups.iter().any(|g| g.contains(&Source::Usenet)) {
+            for group in &mut groups {
+                group.retain(|source| *source != Source::Usenet);
+            }
+            add_newznab_sites(ctx, &mut groups).await;
         }
-        let asked = steps.iter().flat_map(|s| s.sources.clone()).collect();
+        let asked = groups.iter().flatten().copied().collect();
+        let steps = groups
+            .into_iter()
+            .enumerate()
+            .map(|(nth, sources)| Step {
+                only_if_nothing: nth > 0,
+                sources,
+            })
+            .collect();
         Self { steps, asked }
     }
 
     fn only_sites(&self) -> bool {
-        self.asked.iter().all(|s| matches!(s, Source::Site(_)))
+        self.asked.iter().all(Source::is_site)
     }
 }
 
 /// With nothing here to play usenet, a newznab indexer can still list torrents. It is asked
 /// with the last sites, so that one that lists none costs a search only then.
-async fn add_newznab_sites(ctx: &StreamSearchContext<'_>, steps: &mut Vec<Step>) {
+async fn add_newznab_sites(ctx: &StreamSearchContext<'_>, groups: &mut Vec<Vec<Source>>) {
     let newznab: Vec<Source> = watch_repo::list_streaming_sources(ctx.pool)
         .await
         .inspect_err(|error| warn!(%error, "Could not read indexer sources"))
@@ -116,15 +131,13 @@ async fn add_newznab_sites(ctx: &StreamSearchContext<'_>, steps: &mut Vec<Step>)
     if newznab.is_empty() {
         return;
     }
-    let sites = steps.iter_mut().rfind(|step| {
-        step.only_if_nothing && step.sources.iter().any(|s| matches!(s, Source::Site(_)))
-    });
+    let sites = groups
+        .iter_mut()
+        .skip(1)
+        .rfind(|group| group.iter().any(Source::is_site));
     match sites {
-        Some(step) => step.sources.extend(newznab),
-        None => steps.push(Step {
-            only_if_nothing: true,
-            sources: newznab,
-        }),
+        Some(group) => group.extend(newznab),
+        None => groups.push(newznab),
     }
 }
 
@@ -159,14 +172,9 @@ pub async fn gather(
         &plan.asked,
         plan.asked.contains(&Source::Index),
     );
-    let mut always: Vec<Running> = plan
-        .steps
-        .iter()
-        .map(|step| match step.only_if_nothing {
-            true => Running::default(),
-            false => params.start(step, &plan),
-        })
-        .collect();
+    // The first group starts at once, usenet included, which is only waited for at the end.
+    let mut first = plan.steps.first().map(|step| params.start(step, &plan));
+    let mut usenet = None;
     let mut gathering = Gathering {
         params,
         patterns: build_patterns(params.request, params.naming),
@@ -175,16 +183,13 @@ pub async fn gather(
         out: Gathered::default(),
     };
 
-    for (step, started) in plan.steps.iter().zip(&mut always) {
+    for step in &plan.steps {
         if step.only_if_nothing && gathering.has_playable(swarm.as_ref()) {
             continue;
         }
         info!(sources = ?step.sources, only_if_nothing = step.only_if_nothing, "Asking stream sources");
-        let running = if step.only_if_nothing {
-            params.start(step, &plan)
-        } else {
-            std::mem::take(started)
-        };
+        let running = first.take().unwrap_or_else(|| params.start(step, &plan));
+        usenet = usenet.or(running.usenet);
         let began = Instant::now();
         gathering
             .collect_lookups(step, &mut lookups, swarm.as_ref())
@@ -203,18 +208,18 @@ pub async fn gather(
                 swarm.read_sources(ctx.pool).await;
             }
         }
-        if let Some((search, began)) = running.usenet {
-            // With torrents to offer, usenet must not hold the search up; without them it is
-            // all there is, so past the deadline it waits only until one indexer has answered.
-            let remaining = usenet_search::DEADLINE.saturating_sub(began.elapsed());
-            let wait = if timings.sites_fell_back || !gathering.has_playable(swarm.as_ref()) {
-                Wait::UntilAnswered(remaining)
-            } else {
-                Wait::CutAt(remaining)
-            };
-            gathering.collect_usenet(search, wait, timings).await;
-        }
         timings.sites_fell_back |= step.only_if_nothing && step.has_sites();
+    }
+    if let Some((search, began)) = usenet {
+        // With torrents to offer, usenet must not hold the search up; without them it is
+        // all there is, so past the deadline it waits only until one indexer has answered.
+        let remaining = usenet_search::DEADLINE.saturating_sub(began.elapsed());
+        let wait = if timings.sites_fell_back || !gathering.has_playable(swarm.as_ref()) {
+            Wait::UntilAnswered(remaining)
+        } else {
+            Wait::CutAt(remaining)
+        };
+        gathering.collect_usenet(search, wait, timings).await;
     }
     gathering.log_unused(&lookups, &plan);
     gathering.out

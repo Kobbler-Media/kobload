@@ -1,4 +1,4 @@
-//! The list of stream sources: who is asked, when, and what the rows above have to do with it.
+//! The groups of stream sources: who is asked, and what the groups before have to do with it.
 
 use kobload_api::repositories::watch as watch_repo;
 use kobload_api::watch::Release;
@@ -125,131 +125,100 @@ async fn by_default_sites_are_asked_only_when_no_torrent_turned_up() {
 }
 
 impl Rig {
-    async fn listed(&self) -> Vec<Value> {
-        let admin = self.usenet.tv.server.admin_client();
-        let resp = admin.get(PATH).await;
+    async fn listed(&self) -> Value {
+        let resp = self.usenet.tv.server.admin_client().get(PATH).await;
         assert_eq!(resp.status, 200, "{}", resp.text());
         resp.json()
     }
 
-    async fn configure(&self, rows: &[(&str, bool, &str)]) -> Vec<Value> {
-        let rows: Vec<Value> = rows
-            .iter()
-            .map(|(source, on, when)| json!({ "source": source, "on": on, "when": when }))
-            .collect();
+    async fn configure(&self, groups: Value) -> Value {
         let admin = self.usenet.tv.server.admin_client();
-        let resp = admin.put_json(PATH, &json!(rows)).await;
+        let resp = admin.put_json(PATH, &groups).await;
         assert_eq!(resp.status, 200, "{}", resp.text());
         resp.json()
+    }
+
+    async fn set(&self, column: &str, value: &str) {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE indexer_sources SET {column} = {value} WHERE id = $1"
+        )))
+        .bind(self.site)
+        .execute(&self.usenet.tv.server.pool)
+        .await
+        .unwrap();
     }
 }
 
-fn sources(listed: &[Value]) -> Vec<&str> {
-    listed
+/// Only what is listed where, as it would be sent back.
+fn placed(listed: &Value) -> Value {
+    let sources = |group: &Value| -> Vec<Value> {
+        let group = group.as_array().unwrap();
+        group.iter().map(|s| s["source"].clone()).collect()
+    };
+    let groups: Vec<_> = listed["groups"]
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|row| row["source"].as_str().unwrap())
-        .collect()
+        .map(sources)
+        .collect();
+    json!({ "groups": groups, "off": sources(&listed["off"]) })
 }
 
 #[tokio::test]
-async fn the_list_decides_who_is_asked() {
+async fn the_groups_decide_who_is_asked() {
+    let mut rig = Rig::start().await;
+    let other = add_site(&rig.usenet, "Other", "torrentday").await;
+    let site_key = format!("site:{}", rig.site);
+    let other_key = format!("site:{other}");
+    let (site, other_site) = (site_key.as_str(), other_key.as_str());
     let all = ["INDEX", "SITE", "OTHER", "USENET"];
-    let torrents = ["INDEX", "SITE", "OTHER"];
-    type Case<'a> = (
-        &'a str,
-        Vec<(&'a str, bool, &'a str)>,
-        &'a [&'a str],
-        &'a [&'a str],
-    );
+    type Case<'a> = (&'a str, Vec<Vec<&'a str>>, &'a [&'a str], &'a [&'a str]);
     let cases: Vec<Case> = vec![
         (
-            "a site always asked is listed beside the index",
-            vec![
-                ("index", true, "always"),
-                ("site", true, "always"),
-                ("other", true, "if_nothing"),
-            ],
-            &torrents,
+            "one group asks everything at once",
+            vec![vec!["index", site, other_site, "usenet"]],
+            &all,
+            &["INDEX", "OTHER", "SITE", "USENET"],
+        ),
+        (
+            "a later group waits for a torrent",
+            vec![vec!["index", site], vec![other_site]],
+            &all,
             &["INDEX", "SITE"],
         ),
         (
-            "with the public sources off only the site is left",
-            vec![
-                ("index", false, "always"),
-                ("site", true, "if_nothing"),
-                ("other", false, "always"),
-            ],
-            &torrents,
-            &["SITE"],
-        ),
-        (
-            "each site can wait for the one above",
-            vec![
-                ("index", false, "always"),
-                ("other", true, "if_nothing"),
-                ("site", true, "if_nothing"),
-            ],
-            &torrents,
+            "and is asked when there is none",
+            vec![vec!["index", site], vec![other_site]],
+            &["OTHER"],
             &["OTHER"],
         ),
         (
-            "or be asked with it",
-            vec![
-                ("index", false, "always"),
-                ("other", true, "if_nothing"),
-                ("site", true, "with_above"),
-            ],
-            &torrents,
-            &["OTHER", "SITE"],
+            "with the public sources off only the site is left",
+            vec![vec![site]],
+            &all,
+            &["SITE"],
         ),
         (
-            "usenet above a site has a say in whether it is asked",
-            vec![
-                ("index", false, "always"),
-                ("usenet", true, "always"),
-                ("site", true, "if_nothing"),
-                ("other", false, "always"),
-            ],
+            "what usenet finds keeps no site from being asked",
+            vec![vec!["usenet"], vec![site], vec![other_site]],
             &all,
-            &["USENET"],
+            &["SITE", "USENET"],
         ),
         (
             "usenet can wait for the torrents",
-            vec![
-                ("index", true, "always"),
-                ("site", false, "always"),
-                ("other", false, "always"),
-                ("usenet", true, "if_nothing"),
-            ],
+            vec![vec!["index"], vec!["usenet"]],
             &all,
             &["INDEX"],
         ),
         (
             "and is asked when there are none",
-            vec![
-                ("index", true, "always"),
-                ("site", true, "always"),
-                ("other", false, "always"),
-                ("usenet", true, "if_nothing"),
-            ],
+            vec![vec!["index"], vec!["usenet"]],
             &["USENET"],
             &["USENET"],
         ),
-        (
-            "off is off",
-            vec![
-                ("index", false, "always"),
-                ("site", false, "always"),
-                ("other", false, "always"),
-                ("usenet", false, "always"),
-            ],
-            &all,
-            &[],
-        ),
+        ("off is off", vec![], &all, &[]),
     ];
-    let mut rig = Rig::start().await;
-    let other = add_site(&rig.usenet, "Other", "torrentday").await;
-    for ((name, rows, listing, expected), hash) in cases.into_iter().zip('0'..) {
+    for ((name, groups, listing, expected), hash) in cases.into_iter().zip('0'..) {
         rig.show = unique_show();
         for source in [rig.site, other, rig.usenet.tv.source.id] {
             rig.usenet.tv.indexer.set_source_results(source, vec![]);
@@ -262,73 +231,82 @@ async fn the_list_decides_who_is_asked() {
                 _ => rig.usenet_lists(),
             }
         }
-        let keys = [format!("site:{}", rig.site), format!("site:{other}")];
-        let rows: Vec<(&str, bool, &str)> = rows
+        let off: Vec<&str> = [site, other_site, "index", "usenet"]
             .into_iter()
-            .map(|(source, on, when)| match source {
-                "site" => (keys[0].as_str(), on, when),
-                "other" => (keys[1].as_str(), on, when),
-                _ => (source, on, when),
-            })
+            .filter(|source| !groups.iter().flatten().any(|s| s == source))
             .collect();
-        rig.configure(&rows).await;
+        rig.configure(json!({ "groups": groups, "off": off })).await;
         assert_eq!(rig.found().await, expected, "{name}");
     }
     rig.usenet.tv.server.cleanup().await;
 }
 
 #[tokio::test]
-async fn the_list_is_kept_and_follows_the_indexers() {
+async fn a_site_never_used_for_streams_is_not_asked() {
     let rig = Rig::start().await;
     let site = format!("site:{}", rig.site);
-    let listed = rig.listed().await;
-    assert_eq!(
-        sources(&listed),
-        ["index", "torrentio", "zilean", "eztv", &site, "usenet"]
-    );
-    assert_eq!(listed[4]["name"], "Site");
-    assert_eq!(listed[4]["when"], "if_nothing");
-
-    let gone = format!("site:{}", Uuid::new_v4());
-    let saved = rig
-        .configure(&[
-            (&site, true, "always"),
-            (&gone, true, "always"),
-            ("usenet", true, "always"),
-            ("index", false, "always"),
-        ])
-        .await;
-    assert_eq!(
-        sources(&saved),
-        [&site, "usenet", "index", "torrentio", "zilean", "eztv"]
-    );
-    assert_eq!(rig.listed().await, saved);
-
-    let pool = &rig.usenet.tv.server.pool;
-    sqlx::query("UPDATE indexer_sources SET enabled = false WHERE id = $1")
-        .bind(rig.site)
-        .execute(pool)
-        .await
-        .unwrap();
-    let listed = rig.listed().await;
-    assert_eq!(sources(&listed)[0], site, "it keeps its place");
-    assert_eq!(listed[0]["available"], false);
     rig.site_lists(rig.site, "SITE", 'b');
-    assert!(rig.found().await.is_empty(), "it is not asked");
+    rig.set("debrid_mode", "'never'").await;
 
-    assert_eq!(
-        sources(&rig.configure(&[]).await)[0],
-        "index",
-        "the default"
-    );
+    assert!(rig.found().await.is_empty());
+    let listed = rig.listed().await;
+    assert_eq!(listed["off"][0]["source"], site);
+    assert_eq!(listed["off"][0]["idle"], "not_for_streams");
+    let forced = rig
+        .configure(json!({ "groups": [[site]], "off": [] }))
+        .await;
+    assert_eq!(forced["groups"], json!([]), "its own setting decides");
+
+    rig.set("debrid_mode", "'both'").await;
+    assert_eq!(rig.found().await, ["SITE"]);
     rig.usenet.tv.server.cleanup().await;
 }
 
 #[tokio::test]
-async fn only_an_admin_changes_the_list_and_only_to_sources_there_are() {
+async fn the_groups_are_kept_and_follow_the_indexers() {
+    let rig = Rig::start().await;
+    let site = format!("site:{}", rig.site);
+    let standard = json!({
+        "groups": [["index", "torrentio", "usenet"], ["zilean", "eztv"], [site]],
+        "off": [],
+    });
+    let listed = rig.listed().await;
+    assert_eq!(placed(&listed), standard);
+    assert_eq!(listed["groups"][2][0]["name"], "Site");
+
+    let gone = format!("site:{}", Uuid::new_v4());
+    let saved = rig
+        .configure(json!({
+            "groups": [[site, "usenet"], [gone], ["torrentio"]],
+            "off": ["index", "zilean", "eztv"],
+        }))
+        .await;
+    assert_eq!(
+        placed(&saved),
+        json!({
+            "groups": [[site, "usenet"], ["torrentio"]],
+            "off": ["index", "zilean", "eztv"],
+        })
+    );
+    assert_eq!(rig.listed().await, saved);
+
+    rig.set("enabled", "false").await;
+    let listed = rig.listed().await;
+    assert_eq!(placed(&listed), placed(&saved), "it keeps its place");
+    assert_eq!(listed["groups"][0][0]["idle"], "disabled");
+    rig.site_lists(rig.site, "SITE", 'b');
+    assert!(rig.found().await.is_empty(), "it is not asked");
+
+    let reset = rig.configure(json!({ "groups": [], "off": [] })).await;
+    assert_eq!(placed(&reset), standard);
+    rig.usenet.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn only_an_admin_changes_the_groups_and_only_to_sources_there_are() {
     let rig = Rig::start().await;
     let server = rig.usenet.tv.server;
-    let wrong = json!([{ "source": "nowhere", "on": true, "when": "always" }]);
+    let wrong = json!({ "groups": [["nowhere"]], "off": [] });
     let refused = server.admin_client().put_json(PATH, &wrong).await;
     assert_eq!(refused.status, 422, "{}", refused.text());
     assert_eq!(server.anon_client().get(PATH).await.status, 401);
