@@ -441,7 +441,16 @@ pub async fn stream_search(
     let has_candidate = |scored: &[crate::watch::ProcessedRelease]| -> bool {
         scored.iter().any(|pr| pr.is_candidate())
     };
-    let mut tier = if has_candidate(&scored) {
+    // A torrent we have no way to play must not keep the live sites from being asked.
+    let fast_playable = |release: &Release| {
+        torrent_provider.is_some() || swarm.as_ref().is_none_or(|s| s.plays(release))
+    };
+    let has_playable = |scored: &[crate::watch::ProcessedRelease]| -> bool {
+        scored
+            .iter()
+            .any(|pr| pr.is_candidate() && fast_playable(&pr.release))
+    };
+    let mut tier = if has_playable(&scored) {
         if torrentio_used {
             "hash_index+torrentio"
         } else {
@@ -474,7 +483,7 @@ pub async fn stream_search(
 
     // Tier 2: If no candidates yet, wait up to 3s for secondary sources
     let tier2_start = Instant::now();
-    if !has_candidate(&scored) {
+    if !has_playable(&scored) {
         timings.tier2_ran = true;
         info!(
             elapsed_ms = search_start.elapsed().as_millis(),
@@ -507,7 +516,7 @@ pub async fn stream_search(
                     zilean_rx = None;
                     // Score only the new releases added by this arrival
                     score_new(&mut fast_releases, &mut scored, &mut scored_guids);
-                    if has_candidate(&scored) {
+                    if has_playable(&scored) {
                         tier = "hash_index+all_apis";
                         break;
                     }
@@ -526,7 +535,7 @@ pub async fn stream_search(
                     eztv_rx = None;
                     // Score only the new releases added by this arrival
                     score_new(&mut fast_releases, &mut scored, &mut scored_guids);
-                    if has_candidate(&scored) {
+                    if has_playable(&scored) {
                         tier = "hash_index+all_apis";
                         break;
                     }
@@ -618,7 +627,7 @@ pub async fn stream_search(
 
     // 4. If fast sources returned no candidates, fall back to Cardigann live search
     let cardigann_start = Instant::now();
-    if !has_candidate(&scored) {
+    if !has_playable(&scored) {
         timings.cardigann_ran = true;
         info!("No fast source results — falling back to Cardigann live search");
         let beside_usenet = usenet_search.is_some();
@@ -1034,6 +1043,21 @@ pub async fn stream_search(
             why.insert(r.option.id.clone(), r.why);
         }
         options.push(r.option);
+    }
+    if options
+        .iter()
+        .any(|o| o.source_type == StreamSourceType::Usenet)
+    {
+        match watch_repo::list_indexer_sources(ctx.pool).await {
+            Ok(sources) => {
+                let priorities = sources
+                    .into_iter()
+                    .map(|s| (s.id.to_string(), s.priority))
+                    .collect();
+                super::copies::order_by_indexer(&mut options, &priorities);
+            }
+            Err(error) => warn!(%error, "Could not read the order of the indexers"),
+        }
     }
     usenet_pack_slot::truncate(&mut options, limit as usize, request.media_want.as_ref());
     super::copies::mark(&mut options);

@@ -315,6 +315,36 @@ async fn the_setting_and_the_tracker_decide_what_plays_a_torrent() {
 }
 
 #[tokio::test]
+async fn an_indexed_torrent_nothing_can_play_does_not_keep_the_sites_from_being_asked() {
+    let rig = Rig::start("torrentday", "transmission_for_private").await;
+    let entry = hash_index::HashIndexEntry {
+        info_hash: hash('e'),
+        imdb_id: None,
+        tmdb_id: None,
+        original_title: format!("{} S01E05 1080p WEB-DL x264-FEED", rig.show),
+        parsed_title: None,
+        year: None,
+        quality: None,
+        size: Some(2_000_000_000),
+        magnet_url: None,
+        source: "rss".to_string(),
+        seeders: None,
+        season: None,
+        episodes: None,
+    };
+    hash_index::upsert_batch(&rig.tv.server.pool, &[entry])
+        .await
+        .unwrap();
+    rig.list(vec![rig.private_episode()]);
+
+    let options = rig.options().await;
+
+    assert_eq!(options.len(), 1, "{options:#?}");
+    assert_eq!(options[0].seeders, Some(12));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
 async fn streaming_only_sites_play_from_our_engine() {
     for mode in ["both", "always"] {
         let rig = Rig::start("torznab", "transmission_for_private").await;

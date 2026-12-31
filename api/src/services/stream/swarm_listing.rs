@@ -117,15 +117,30 @@ impl SwarmListing {
         access(self.indexers.as_ref(), &release.indexer, source)
     }
 
-    /// Lists `result` from Transmission, if that is what plays torrents of its kind.
-    pub fn offer_on_transmission(&mut self, result: &ProcessedRelease) {
-        let release = &result.release;
-        let plays = match self.stream_with {
+    fn plays_on_transmission(&self, release: &Release) -> bool {
+        match self.stream_with {
             StreamWith::Engine => false,
             StreamWith::TransmissionForPrivate => self.access_of(release) == Some(Access::Private),
             StreamWith::Transmission => self.access_of(release).is_some(),
-        };
-        if !plays || release.seeders == Some(0) || self.on_transmission.len() >= LISTED {
+        }
+    }
+
+    fn plays_on_engine(&self, release: &Release) -> bool {
+        self.engine.is_some() && self.access_of(release) == Some(Access::Public)
+    }
+
+    /// Before `read_sources` this only knows what came from the index.
+    pub fn plays(&self, release: &Release) -> bool {
+        self.plays_on_transmission(release) || self.plays_on_engine(release)
+    }
+
+    /// Lists `result` from Transmission, if that is what plays torrents of its kind.
+    pub fn offer_on_transmission(&mut self, result: &ProcessedRelease) {
+        let release = &result.release;
+        if !self.plays_on_transmission(release)
+            || release.seeders == Some(0)
+            || self.on_transmission.len() >= LISTED
+        {
             return;
         }
         // The indexer's own link carries the login its tracker needs; a magnet may not.
@@ -224,10 +239,7 @@ impl SwarmListing {
 
     /// Lists `option`, a torrent, from our engine too, if it is certain to be public.
     pub fn offer(&mut self, release: &Release, option: &StreamOption) {
-        if self.engine.is_none()
-            || self.listed.len() >= LISTED
-            || self.access_of(release) != Some(Access::Public)
-        {
+        if self.listed.len() >= LISTED || !self.plays_on_engine(release) {
             return;
         }
         let mut option = option.clone();

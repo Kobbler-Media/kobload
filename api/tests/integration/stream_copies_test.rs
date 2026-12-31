@@ -61,3 +61,63 @@ async fn copies_of_a_release_name_the_one_ranked_above_them() {
     assert!(others.iter().all(|o| o.copy_of.is_none()), "{others:#?}");
     rig.tv.server.cleanup().await;
 }
+
+#[tokio::test]
+async fn the_copy_that_costs_the_least_leads() {
+    let rig = UsenetRig::start().await;
+    let last = rig.add_indexer("A Last", 10).await;
+    let first = rig.add_indexer("Z First", 90).await;
+    let title = "Costly.Show.S01E05.1080p.WEB-DL.x264-GRP";
+    let other = "Costly.Show.S01E05.720p.WEB-DL.x264-OTHER";
+    rig.tv.indexer.set_search_results(vec![
+        rig.nzb_from(last, "from-last", title),
+        rig.nzb("unranked", title),
+        rig.nzb_from(first, "from-first", title),
+        rig.nzb_from(first, "other-release", other),
+    ]);
+    let order = |options: &[nats_jobs::types::StreamOption]| -> Vec<String> {
+        // The mock lists everything again for each indexer asked.
+        let mut seen = std::collections::HashSet::new();
+        options
+            .iter()
+            .filter(|o| seen.insert(o.id.clone()))
+            .map(|o| {
+                format!(
+                    "{} {}",
+                    o.release_title,
+                    o.nzb_ref.as_ref().unwrap().indexer_id
+                )
+            })
+            .collect()
+    };
+    let line = |title: &str, indexer: uuid::Uuid| format!("{title} {indexer}");
+
+    let options = rig.options("Costly Show", "5").await;
+    assert_eq!(
+        order(&options),
+        [
+            line(title, first),
+            line(title, last),
+            line(title, rig.tv.source.id),
+            line(other, first),
+        ]
+    );
+
+    let held = options
+        .iter()
+        .find(|o| o.nzb_ref.as_ref().unwrap().indexer_id == last.to_string())
+        .unwrap();
+    rig.resolve_option(held).await;
+    let options = rig.options("Costly Show", "5").await;
+    assert_eq!(
+        order(&options)[..2],
+        [line(title, last), line(title, first)],
+        "an NZB we hold costs no grab"
+    );
+    let first_ranked = options
+        .iter()
+        .find(|o| o.nzb_ref.as_ref().unwrap().indexer_id == first.to_string())
+        .unwrap();
+    assert_eq!(first_ranked.copy_of.as_ref(), Some(&options[0].id));
+    rig.tv.server.cleanup().await;
+}

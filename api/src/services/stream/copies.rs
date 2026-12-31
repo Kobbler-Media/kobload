@@ -1,5 +1,8 @@
 //! Which listings are one release: indexers list the same post under keys of their own.
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
 use nats_jobs::types::{StreamGroup, StreamOption, StreamSourceType};
 
 /// Indexers count a post's repair data differently, so one release is listed at sizes this
@@ -23,35 +26,67 @@ pub fn similar(a: i64, b: i64) -> bool {
     small > 0.0 && small >= large * (1.0 - SIZE_TOLERANCE)
 }
 
-struct Lead {
+struct Release {
     name: String,
     group: Option<StreamGroup>,
     size: i64,
-    id: String,
+    listings: Vec<usize>,
 }
 
-/// Points each usenet option at the best-ranked listing of the same release in its section.
-/// One a viewer reported stands alone, so the report can be seen and withdrawn.
-pub fn mark(options: &mut [StreamOption]) {
-    let mut leads: Vec<Lead> = Vec::new();
-    for option in options
-        .iter_mut()
-        .filter(|o| o.source_type == StreamSourceType::Usenet && !o.reported_bad)
+/// The usenet options by release and section, each in rank order. One a viewer reported
+/// stands alone, so the report can be seen and withdrawn.
+fn releases(options: &[StreamOption]) -> Vec<Vec<usize>> {
+    let mut found: Vec<Release> = Vec::new();
+    for (at, option) in options
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.source_type == StreamSourceType::Usenet && !o.reported_bad)
     {
         let Some(name) = release_name(&option.release_title) else {
             continue;
         };
-        let lead = leads.iter().find(|lead| {
-            lead.name == name && lead.group == option.group && similar(lead.size, option.size)
-        });
-        match lead {
-            Some(lead) => option.copy_of = Some(lead.id.clone()),
-            None => leads.push(Lead {
+        let known = found
+            .iter_mut()
+            .find(|r| r.name == name && r.group == option.group && similar(r.size, option.size));
+        match known {
+            Some(release) => release.listings.push(at),
+            None => found.push(Release {
                 name,
                 group: option.group,
                 size: option.size,
-                id: option.id.clone(),
+                listings: vec![at],
             }),
+        }
+    }
+    found.into_iter().map(|r| r.listings).collect()
+}
+
+/// Playing a listing costs its indexer a grab, unless we hold the NZB already. So copies of a
+/// release trade places among themselves: held ones first, then by their indexer's priority.
+pub fn order_by_indexer(options: &mut [StreamOption], priorities: &HashMap<String, i32>) {
+    for places in releases(options) {
+        let mut copies: Vec<StreamOption> = places.iter().map(|&at| options[at].clone()).collect();
+        copies.sort_by_key(|copy| {
+            let priority = copy
+                .nzb_ref
+                .as_ref()
+                .and_then(|r| priorities.get(&r.indexer_id))
+                .copied()
+                .unwrap_or_default();
+            (!copy.cached, copy.release_key.is_none(), Reverse(priority))
+        });
+        for (at, copy) in places.into_iter().zip(copies) {
+            options[at] = copy;
+        }
+    }
+}
+
+/// Points each copy at the first listing of its release.
+pub fn mark(options: &mut [StreamOption]) {
+    for places in releases(options) {
+        let first = options[places[0]].id.clone();
+        for &at in &places[1..] {
+            options[at].copy_of = Some(first.clone());
         }
     }
 }
