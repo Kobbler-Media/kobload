@@ -30,6 +30,7 @@
 	import type { SourcesData } from './load.js';
 	import MigrateSheet from './MigrateSheet.svelte';
 	import SolverCard from './SolverCard.svelte';
+	import StreamSources from './StreamSources.svelte';
 
 	let { data }: { data: SourcesData } = $props();
 
@@ -214,6 +215,7 @@
 				{/each}
 			</SectionCard>
 		{/each}
+		{#if data.streams}<StreamSources sources={data.streams} />{/if}
 		{#if data.solver}<SolverCard solver={data.solver} />{/if}
 	</div>
 </SettingsPage>

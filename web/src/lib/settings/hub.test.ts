@@ -25,7 +25,8 @@ describe('settings search', () => {
 		['real-debrid', 'debrid'],
 		['backbone', 'backbone'],
 		['delete after import', 'delete-after-import'],
-		['hash', 'hash-index']
+		['hash', 'hash-index'],
+		['torrentio', 'stream-sources']
 	])('"%s" finds %s first', (q, id) => expect(searchHub(q, 5)[0]?.id).toBe(id));
 
 	it('links to the card on its section page', () => {

@@ -89,6 +89,14 @@ export const HUB_INDEX: (HubHit & { aliases?: string[] })[] = [
 		aliases: ['public trackers']
 	},
 	{
+		id: 'stream-sources',
+		section: 'sources',
+		anchor: 'stream-sources',
+		label: 'Stream sources',
+		help: 'Where kobload looks when you press play, and in what order',
+		aliases: ['torrentio', 'zilean', 'eztv', 'stream order', 'fallback', 'public torrents']
+	},
+	{
 		id: 'solver',
 		section: 'sources',
 		anchor: 'solver',

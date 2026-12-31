@@ -4,17 +4,25 @@ import { listIndexerHandlers, listIndexers } from '#lib/api/indexers.js';
 import { maybe, must } from '#lib/api/load.js';
 import { listMediaTypes } from '#lib/api/media-types.js';
 import { solver } from '#lib/api/solver.js';
+import { streamSources } from '#lib/api/stream-sources.js';
 import { torrentSettings, vpn } from '#lib/api/torrents.js';
 import { listUsenetServers, usenetStatus, usenetTraffic } from '#lib/api/usenet.js';
 
 export async function loadSources() {
-	const [indexers, handlers, mediaTypes, checks] = await Promise.all([
+	const [indexers, handlers, mediaTypes, checks, streams] = await Promise.all([
 		must(listIndexers()),
 		maybe(listIndexerHandlers()),
 		maybe(listMediaTypes()),
-		maybe(solver())
+		maybe(solver()),
+		maybe(streamSources())
 	]);
-	return { indexers, handlers: handlers ?? [], mediaTypes: mediaTypes ?? [], solver: checks };
+	return {
+		indexers,
+		handlers: handlers ?? [],
+		mediaTypes: mediaTypes ?? [],
+		solver: checks,
+		streams
+	};
 }
 
 export async function loadDownloaders() {
