@@ -25,6 +25,11 @@ async fn copies_of_a_release_name_the_one_ranked_above_them() {
             2_100_000_000,
         ),
         (
+            "counted-differently",
+            "Copied.Show.S01E05.1080p.WEB-DL.x264-GRP",
+            1_400_000_000,
+        ),
+        (
             "much-smaller",
             "Copied.Show.S01E05.1080p.WEB-DL.x264-GRP",
             900_000_000,
@@ -53,7 +58,7 @@ async fn copies_of_a_release_name_the_one_ranked_above_them() {
     let same = |size: i64, title: &str| size > 1_000_000_000 && title.ends_with("-GRP");
     let (copies, others): (Vec<_>, Vec<_>) =
         options.iter().partition(|o| same(o.size, &o.release_title));
-    assert_eq!(copies.len(), 3);
+    assert_eq!(copies.len(), 4);
     assert_eq!(copies[0].copy_of, None);
     for copy in &copies[1..] {
         assert_eq!(copy.copy_of.as_ref(), Some(&copies[0].id));

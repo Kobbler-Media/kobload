@@ -5,9 +5,12 @@ use std::collections::HashMap;
 
 use nats_jobs::types::{StreamGroup, StreamOption, StreamSourceType};
 
-/// Indexers count a post's repair data differently, so one release is listed at sizes this
-/// far apart.
-const SIZE_TOLERANCE: f64 = 0.25;
+/// Indexers count a post's repair data differently, so one post is listed at sizes this far
+/// apart.
+const SAME_POST: f64 = 0.25;
+/// Another post of a release, or one an indexer saw only part of, can differ by more. Fakes
+/// under its name are smaller still.
+const SAME_RELEASE: f64 = 0.5;
 
 /// A name without a group may be anyone's encode, so it identifies nothing.
 pub fn release_name(title: &str) -> Option<String> {
@@ -21,9 +24,13 @@ pub fn release_name(title: &str) -> Option<String> {
     Some(words.join(" "))
 }
 
-pub fn similar(a: i64, b: i64) -> bool {
+fn within(tolerance: f64, a: i64, b: i64) -> bool {
     let (small, large) = (a.min(b) as f64, a.max(b) as f64);
-    small > 0.0 && small >= large * (1.0 - SIZE_TOLERANCE)
+    small > 0.0 && small >= large * (1.0 - tolerance)
+}
+
+pub fn same_post(a: i64, b: i64) -> bool {
+    within(SAME_POST, a, b)
 }
 
 struct Release {
@@ -45,9 +52,9 @@ fn releases(options: &[StreamOption]) -> Vec<Vec<usize>> {
         let Some(name) = release_name(&option.release_title) else {
             continue;
         };
-        let known = found
-            .iter_mut()
-            .find(|r| r.name == name && r.group == option.group && similar(r.size, option.size));
+        let known = found.iter_mut().find(|r| {
+            r.name == name && r.group == option.group && within(SAME_RELEASE, r.size, option.size)
+        });
         match known {
             Some(release) => release.listings.push(at),
             None => found.push(Release {
