@@ -394,6 +394,7 @@ impl TestServer {
             .merge(routes::stream_attempts::routes())
             .merge(routes::stream_plays::routes())
             .merge(routes::torrents::routes())
+            .merge(routes::stream_sources::routes())
             .merge(routes::transmission_stream::routes())
             .merge(routes::usenet::routes())
             .merge(routes::hash_index::routes())

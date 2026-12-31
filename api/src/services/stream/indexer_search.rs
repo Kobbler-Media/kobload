@@ -27,7 +27,7 @@ const CACHE_SWEEP_ABOVE: usize = 100;
 static RESULT_CACHE: LazyLock<DashMap<String, (Vec<Release>, Instant)>> =
     LazyLock::new(DashMap::new);
 
-pub static FALLBACK: LazyLock<SharedLookups<IndexerSearch>> =
+pub static SITES: LazyLock<SharedLookups<IndexerSearch>> =
     LazyLock::new(|| SharedLookups::new(CACHE_TTL));
 
 #[derive(Clone, Copy)]

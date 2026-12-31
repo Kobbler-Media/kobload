@@ -110,6 +110,7 @@ pub mod keys {
     pub const HASH_INDEX: &str = "hash_index";
     pub const SOLVER: &str = "solver";
     pub const TORRENTS: &str = "torrents";
+    pub const STREAM_SOURCES: &str = "stream_sources";
     pub const TRANSMISSION_STREAM_SECRET: &str = "transmission_stream_secret";
 }
 

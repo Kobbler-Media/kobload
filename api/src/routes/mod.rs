@@ -32,6 +32,7 @@ pub mod solver;
 pub mod stream;
 pub mod stream_attempts;
 pub mod stream_plays;
+pub mod stream_sources;
 pub mod system_health;
 pub mod torrents;
 pub mod transmission_stream;
