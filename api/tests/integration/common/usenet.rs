@@ -516,6 +516,7 @@ impl UsenetRig {
                 search_mode: None,
                 auto_throttle: None,
                 api_limit_daily: None,
+                download_client_id: None,
             },
         )
         .await

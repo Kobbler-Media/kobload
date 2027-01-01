@@ -636,6 +636,7 @@ mod tests {
             auto_throttle: true,
             debrid_mode: "never".to_string(),
             tracker_access: None,
+            download_client_id: None,
         }
     }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access\n        FROM indexer_sources WHERE enabled = true AND debrid_mode != 'always' ORDER BY priority DESC, name",
+  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id\n        FROM indexer_sources WHERE enabled = true AND debrid_mode != 'always' ORDER BY priority DESC, name",
   "describe": {
     "columns": [
       {
@@ -310,6 +310,17 @@
             "name": "tracker_access"
           }
         }
+      },
+      {
+        "ordinal": 28,
+        "name": "download_client_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "indexer_sources",
+            "name": "download_client_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -343,8 +354,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "6d8f6d37903e4c2617960818589347d480714b971971639f0edeffb8ba7594f2"
+  "hash": "89c3f618ea0c2cf6fb78103cc9d659c37c72fdc799c0dd3748d5b1c09e2da97d"
 }

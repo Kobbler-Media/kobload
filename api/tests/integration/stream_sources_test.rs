@@ -37,6 +37,7 @@ async fn add_site(rig: &UsenetRig, name: &str, handler_type: &str) -> Uuid {
             search_mode: None,
             auto_throttle: None,
             api_limit_daily: None,
+            download_client_id: None,
         },
     )
     .await

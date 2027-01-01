@@ -52,6 +52,7 @@ impl DownloadClientHandler for Recorder {
         _: &reqwest::Client,
         _: &DownloadClientConfig,
         url: &str,
+        _: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         let mut added = self.added.lock().unwrap();
         added.push(url.to_string());

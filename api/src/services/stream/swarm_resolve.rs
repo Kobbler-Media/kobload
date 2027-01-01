@@ -8,9 +8,9 @@ use usenet_proto::OutputInfo;
 
 use super::attempt_log::{AttemptLog, Origin, Started, Step, raw_torrent_id};
 use super::length_check::{self, Served};
+use super::listed_download;
 use super::resolve::{StreamResolveContext, expected, lane, target};
 use super::service::StreamSearchError;
-use super::transmission_resolve;
 use super::warm_cache::{UnavailableReason, record_availability};
 use crate::engine_settings::STREAM_TTL;
 use crate::repositories::stream_attempts::Change;
@@ -22,7 +22,7 @@ use nats_jobs::types::{StreamResolveRequest, StreamResolveResponse};
 /// Peers that have the torrent answer within seconds; past this the next option is quicker.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
 
-fn outputs_of(torrent: &TorrentStatus) -> Vec<OutputInfo> {
+pub fn outputs_of(torrent: &TorrentStatus) -> Vec<OutputInfo> {
     torrent
         .files
         .iter()
@@ -103,7 +103,7 @@ pub async fn resolve(
     )
     .await;
     let served = if info_hash.starts_with(KEY_PREFIX) {
-        transmission_resolve::serve(ctx, &info_hash, request).await
+        listed_download::serve(ctx, &info_hash, request).await
     } else if let Some(engine) = ctx.debrid_providers.torrent_engine() {
         serve(ctx, &engine, &info_hash, request).await
     } else {
@@ -171,34 +171,43 @@ async fn serve(
             return Err(error.to_string());
         }
     };
-    let expires_at = OffsetDateTime::now_utc() + STREAM_TTL;
-    let url =
-        |purpose| engine.stream_url(info_hash, file.index, purpose, expires_at.unix_timestamp());
-    let filename = outputs::filename(&file);
-    let filesize = i64::try_from(file.size).unwrap_or(i64::MAX);
+    let playable = playable(engine, info_hash, info_hash, &file);
+    let expiry = (OffsetDateTime::now_utc() + STREAM_TTL).unix_timestamp();
     // Read as warming: only a play makes the engine keep the whole torrent.
     let served = Served {
         release_key: info_hash,
         release_title: request.release_title.as_deref(),
-        url: &url(Purpose::Warm),
-        filename: &filename,
-        filesize,
+        url: &engine.stream_url(info_hash, file.index, Purpose::Warm, expiry),
+        filename: &playable.filename,
+        filesize: playable.filesize,
     };
     if let Some(fake) =
         length_check::refusal(ctx.pool, ctx.http_client, expected(request), &served).await
     {
         return Err(fake);
     }
-    Ok(StreamResolveResponse {
-        stream_url: url(Purpose::Play),
+    Ok(playable)
+}
+
+/// How a player gets `file` of a torrent the engine has.
+pub fn playable(
+    engine: &TorrentEngine,
+    info_hash: &str,
+    release_key: &str,
+    file: &OutputInfo,
+) -> StreamResolveResponse {
+    let expires_at = OffsetDateTime::now_utc() + STREAM_TTL;
+    let expiry = expires_at.unix_timestamp();
+    StreamResolveResponse {
+        stream_url: engine.stream_url(info_hash, file.index, Purpose::Play, expiry),
         cache_url: None,
-        filename,
-        filesize,
+        filename: outputs::filename(file),
+        filesize: i64::try_from(file.size).unwrap_or(i64::MAX),
         mime_type: None,
         expires_at: expires_at.format(&Rfc3339).ok(),
         cached: true,
         torrent_id: None,
-        release_key: Some(info_hash.to_string()),
+        release_key: Some(release_key.to_string()),
         file_id: i32::try_from(file.index).ok(),
-    })
+    }
 }

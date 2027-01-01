@@ -15,7 +15,7 @@ use crate::indexers::{IndexerContext, IndexerResolver, cardigann_sites};
 use crate::repositories::{
     clients as clients_repo, downloads as downloads_repo, watch as watch_repo,
 };
-use crate::services::client_route::{self, Listed, TORRENT_ENGINE};
+use crate::services::client_route::{self, Listed};
 use crate::types::{DownloadClientConfig, DownloadStreamEvent};
 use sqlx::PgPool;
 use tokio::sync::broadcast;
@@ -120,15 +120,9 @@ pub async fn submit_download(
             .flatten(),
         None => None,
     };
-    let listed_as = input
-        .release_payload
-        .as_ref()
-        .and_then(|release| release["indexer"].as_str());
     let listed = Listed {
         protocol: &protocol,
-        indexer: listed_as
-            .filter(|indexer| indexer.starts_with("hash_index:"))
-            .unwrap_or(&input.source),
+        indexer: listed_by_index(input.release_payload.as_ref()).unwrap_or(&input.source),
         source: source.as_ref(),
     };
 
@@ -146,12 +140,9 @@ pub async fn submit_download(
             format!("no enabled download client for protocol {protocol}"),
         )
     })?;
-    if download_client.client_type == TORRENT_ENGINE && listed.is_private(ctx.indexers) {
-        return Err(DownloadServiceError::new(
-            StatusCode::BAD_REQUEST,
-            "the torrent engine does not take private torrents",
-        ));
-    }
+    let private = listed
+        .private_on(ctx.indexers, &download_client)
+        .map_err(|refusal| DownloadServiceError::new(StatusCode::BAD_REQUEST, refusal))?;
 
     // Debrid client uses protocol "torrent" so this check still works
     if download_client.protocol != protocol {
@@ -265,6 +256,7 @@ pub async fn submit_download(
         id,
         title: &input.name,
         password: release_password(input.release_payload.as_ref()),
+        private,
     };
     // Boxed: inline, this future overflows the 2 MB test-thread stack in debug builds.
     let payload = Box::pin(fetch_unless_paused(
@@ -278,7 +270,8 @@ pub async fn submit_download(
         Ok(payload) => send(ctx, &download_client, payload, &new_download).await,
         Err(_) => Err(DownloadClientError::UnsupportedClient),
     };
-    // The site calls itself public, but the torrent says otherwise.
+    // The site calls itself public, but the torrent says otherwise; or it is private, and a magnet
+    // would have to be looked up in public.
     if input.download_client_id.is_none()
         && matches!(added, Err(DownloadClientError::PrivateTorrent))
         && let Ok(payload) = &payload
@@ -700,7 +693,11 @@ async fn send(
                 .add_bytes(ctx.http_client, client, bytes, download)
                 .await
         }
-        ReleasePayload::Url(url) => handler.add_url(ctx.http_client, client, url).await,
+        ReleasePayload::Url(url) => {
+            handler
+                .add_url(ctx.http_client, client, url, download)
+                .await
+        }
     }
 }
 
@@ -750,6 +747,12 @@ async fn fetch_release_payload(
         .map_err(DownloadClientError::Request)
 }
 
+fn listed_by_index(release: Option<&serde_json::Value>) -> Option<&str> {
+    release?["indexer"]
+        .as_str()
+        .filter(|indexer| indexer.starts_with("hash_index:"))
+}
+
 fn with_indexer_seed_rules(
     mut client: DownloadClientConfig,
     context: &DownloadUrlContext,
@@ -773,6 +776,20 @@ pub async fn retry_submission(
         .release_payload
         .as_ref()
         .and_then(crate::helpers::extract_indexer_source_id);
+    let listed_by = match source {
+        Some(id) => watch_repo::get_indexer_source_by_id(pool, id)
+            .await
+            .map_err(|e| DownloadClientError::Transient(e.to_string()))?,
+        None => None,
+    };
+    let listed = Listed {
+        protocol: &download.protocol,
+        indexer: listed_by_index(download.release_payload.as_ref()).unwrap_or_default(),
+        source: listed_by.as_ref(),
+    };
+    let private = listed
+        .private_on(indexers, client)
+        .map_err(|refusal| DownloadClientError::Message(refusal.to_string()))?;
     let context = crate::helpers::download_url_context_for_indexer_source(pool, source)
         .await
         .map_err(DownloadClientError::Message)?;
@@ -784,8 +801,16 @@ pub async fn retry_submission(
     let download_url = prepared_again(pool, http_client, indexers, source, &download.download_url)
         .await
         .map_err(DownloadClientError::Transient)?;
+    let new_download = NewDownload {
+        id: download.id,
+        title: &download.name,
+        password: release_password(download.release_payload.as_ref()),
+        private,
+    };
     if is_magnet_url(&download_url) {
-        return handler.add_url(http_client, &client, &download_url).await;
+        return handler
+            .add_url(http_client, &client, &download_url, &new_download)
+            .await;
     }
 
     let resp = get_payload(&download_url, &context).await?;
@@ -800,11 +825,6 @@ pub async fn retry_submission(
         .map_err(DownloadClientError::Request)?
         .to_vec();
 
-    let new_download = NewDownload {
-        id: download.id,
-        title: &download.name,
-        password: release_password(download.release_payload.as_ref()),
-    };
     handler
         .add_bytes(http_client, &client, &bytes, &new_download)
         .await

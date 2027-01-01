@@ -1,5 +1,4 @@
-//! Plays a torrent on Transmission: an ordinary download, with its indexer's seeding rules, that
-//! is watched while it runs.
+//! Plays a download from Transmission while it runs.
 
 use std::time::{Duration, Instant};
 
@@ -7,22 +6,18 @@ use rand::RngExt as _;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use tokio::sync::Mutex;
 use torrent_proto::{Purpose, StreamClaims};
 use usenet_proto::OutputInfo;
-use uuid::Uuid;
 
-use super::resolve::{StreamResolveContext, lane, target};
+use super::listed_download::{Given, given};
+use super::resolve::{StreamResolveContext, target};
 use crate::debrid::DebridProviderType;
 use crate::engine_settings::STREAM_TTL;
-use crate::helpers::download_url_context_for_indexer_source;
+use crate::repositories::app_settings;
 use crate::repositories::torrent_listings::{self, Listing};
-use crate::repositories::{app_settings, clients, downloads};
-use crate::services::downloads::{DownloadServiceContext, DownloadSubmission, submit_download};
+use crate::services::client_route::TORRENT_ENGINE;
 use crate::torrents::playback::Playback;
 use crate::torrents::transmission::{File, Torrent, Transmission};
-use crate::torrents::{StreamWith, TorrentSettings};
-use crate::types::DownloadClientConfig;
 use crate::usenet::outputs::{self, Target};
 use nats_jobs::types::{StreamResolveRequest, StreamResolveResponse};
 
@@ -33,9 +28,6 @@ const POLL: Duration = Duration::from_millis(250);
 /// Another reader of the same torrent may have moved the download elsewhere.
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 const STALLED_AFTER_SECONDS: i64 = 3 * 60;
-
-/// Two plays of one listing must not download it twice.
-static SUBMITTING: Mutex<()> = Mutex::const_new(());
 
 struct Started {
     transmission: Transmission,
@@ -60,120 +52,42 @@ pub async fn stream_secret(pool: &PgPool) -> Result<String, String> {
     read().await?.ok_or_else(|| "no stream secret".to_string())
 }
 
+impl Started {
+    fn new(http: &reqwest::Client, given: Given) -> Self {
+        Self {
+            transmission: Transmission::new(http.clone(), given.client),
+            hash: given.hash,
+        }
+    }
+}
+
+/// Whether Transmission still has what it was given.
+pub async fn has(http: &reqwest::Client, given: &Given) -> Result<bool, String> {
+    let torrent = Transmission::new(http.clone(), given.client.clone())
+        .torrent(&given.hash)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(torrent.is_some())
+}
+
 /// The download a listing was given to Transmission as, if it is still there.
 pub async fn started(
     pool: &PgPool,
     http: &reqwest::Client,
     listing: &Listing,
 ) -> Result<Option<(Transmission, String, Torrent)>, String> {
-    let Some(id) = listing.download_id else {
+    let Some(given) = given(pool, listing).await? else {
         return Ok(None);
     };
-    let Some(download) = downloads::get_download_detail(pool, id)
-        .await
-        .map_err(|e| e.to_string())?
-    else {
+    if given.client.client_type == TORRENT_ENGINE {
         return Ok(None);
-    };
-    let (Some(client_id), Some(hash)) = (download.download_client_id, download.external_id) else {
-        return Ok(None);
-    };
-    let Some(client) = clients::get_enabled_client_by_id(pool, client_id)
-        .await
-        .map_err(|e| e.to_string())?
-    else {
-        return Ok(None);
-    };
-    let transmission = Transmission::new(http.clone(), client);
+    }
+    let Started { transmission, hash } = Started::new(http, given);
     let torrent = transmission
         .torrent(&hash)
         .await
         .map_err(|e| e.to_string())?;
     Ok(torrent.map(|torrent| (transmission, hash, torrent)))
-}
-
-async fn transmission_client(pool: &PgPool) -> Result<DownloadClientConfig, String> {
-    let mut found: Vec<DownloadClientConfig> = clients::list_clients(pool)
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|c| c.enabled && c.client_type == "transmission")
-        .collect();
-    found.sort_by_key(|c| !c.is_default);
-    found
-        .into_iter()
-        .next()
-        .ok_or_else(|| "No Transmission download client is set up".to_string())
-}
-
-async fn submit(
-    ctx: &StreamResolveContext<'_>,
-    listing: &Listing,
-    client_id: Uuid,
-) -> Result<Uuid, String> {
-    let submission = DownloadSubmission {
-        source: listing.indexer.clone(),
-        protocol: "torrent".to_string(),
-        name: listing.title.clone(),
-        download_url: listing.download_url.clone(),
-        download_client_id: Some(client_id),
-        callback_url: Some(String::new()),
-        auth_token: None,
-        metadata: serde_json::json!({}),
-        release_payload: None,
-        api_key_id: None,
-        url_context: download_url_context_for_indexer_source(ctx.pool, listing.indexer_source_id)
-            .await?,
-        indexer_source_id: listing.indexer_source_id,
-        quality_profile_id: None,
-        media_kind: None,
-        skip_duplicate_url: false,
-    };
-    let service = DownloadServiceContext {
-        pool: ctx.pool,
-        http_client: ctx.http_client,
-        download_events: ctx.download_events,
-        download_clients: ctx.download_clients,
-        indexers: ctx.indexers,
-    };
-    let outcome = submit_download(&service, submission)
-        .await
-        .map_err(|e| e.to_string())?;
-    match outcome.external_id {
-        Some(_) => Ok(outcome.id),
-        None => Err(outcome
-            .error
-            .unwrap_or_else(|| "Transmission did not take the torrent yet".to_string())),
-    }
-}
-
-async fn start(
-    ctx: &StreamResolveContext<'_>,
-    key: &str,
-    speculative: bool,
-) -> Result<Started, String> {
-    let _one_at_a_time = SUBMITTING.lock().await;
-    let mut listing = torrent_listings::get(ctx.pool, key)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("That torrent is no longer listed; search again")?;
-    if let Some((transmission, hash, _)) = started(ctx.pool, ctx.http_client, &listing).await? {
-        return Ok(Started { transmission, hash });
-    }
-    // Taking a private torrent is a promise to seed it.
-    if speculative {
-        return Err("A Transmission torrent only starts once someone plays it".to_string());
-    }
-    let client = transmission_client(ctx.pool).await?;
-    let id = submit(ctx, &listing, client.id).await?;
-    torrent_listings::set_download(ctx.pool, key, id)
-        .await
-        .map_err(|e| e.to_string())?;
-    listing.download_id = Some(id);
-    let (transmission, hash, _) = started(ctx.pool, ctx.http_client, &listing)
-        .await?
-        .ok_or("Transmission lost the torrent")?;
-    Ok(Started { transmission, hash })
 }
 
 fn outputs_of(torrent: &Torrent) -> Vec<OutputInfo> {
@@ -215,20 +129,18 @@ async fn fetch_start(started: &Started, torrent: &Torrent, file: &File) -> Resul
     Ok(false)
 }
 
-/// Whether what a listing was started as could play `target` this moment.
+/// Whether `target` could play from Transmission this moment.
 pub async fn plays_now(
-    pool: &PgPool,
     http: &reqwest::Client,
-    key: &str,
+    given: Given,
     target: &Target,
 ) -> Result<bool, String> {
-    let Some(listing) = torrent_listings::get(pool, key)
+    let Started { transmission, hash } = Started::new(http, given);
+    let Some(torrent) = transmission
+        .torrent(&hash)
         .await
         .map_err(|e| e.to_string())?
     else {
-        return Ok(false);
-    };
-    let Some((_, _, torrent)) = started(pool, http, &listing).await? else {
         return Ok(false);
     };
     let files = outputs_of(&torrent);
@@ -350,16 +262,11 @@ fn not_yet(key: &str, file: Option<&OutputInfo>) -> StreamResolveResponse {
 
 pub async fn serve(
     ctx: &StreamResolveContext<'_>,
+    given: Given,
     key: &str,
     request: &StreamResolveRequest,
 ) -> Result<StreamResolveResponse, String> {
-    let settings = TorrentSettings::load(ctx.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    if settings.stream_with == StreamWith::Engine {
-        return Err("Streaming through Transmission is switched off".to_string());
-    }
-    let started = start(ctx, key, !lane(request).is_user()).await?;
+    let started = Started::new(ctx.http_client, given);
     let deadline = Instant::now() + START_WAIT;
     let mut asked_at: Option<Instant> = None;
     let mut hurried = false;

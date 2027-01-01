@@ -14,6 +14,23 @@ pub struct AddRequest {
     /// nothing is fetched until it is warmed or played.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// From a private site that lets this engine in. The torrent's own tracker is then the only
+    /// place its peers come from, so it needs `torrent_base64`.
+    #[serde(default)]
+    pub private: bool,
+    /// Overrides the engine's own seeding goals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<SeedGoals>,
+}
+
+/// Seeding ends at whichever is reached first; without either it goes on until the torrent is
+/// removed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct SeedGoals {
+    #[serde(default)]
+    pub ratio: Option<f64>,
+    #[serde(default)]
+    pub minutes: Option<u32>,
 }
 
 impl std::fmt::Debug for AddRequest {
@@ -21,8 +38,19 @@ impl std::fmt::Debug for AddRequest {
         f.debug_struct("AddRequest")
             .field("info_hash", &self.info_hash)
             .field("category", &self.category)
+            .field("private", &self.private)
+            .field("seed", &self.seed)
             .finish_non_exhaustive()
     }
+}
+
+/// kobload has what it wanted of a download.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct ReleaseRequest {
+    /// Somebody is watching it from the engine, so it stays like any other streamed torrent
+    /// instead of going once it has seeded enough.
+    #[serde(default)]
+    pub watched: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +98,9 @@ pub struct TorrentStatus {
     /// How long a running download has gone without a new piece.
     #[serde(default)]
     pub stalled_seconds: u64,
+    /// Why a private torrent's tracker does not let the engine in.
+    #[serde(default)]
+    pub tracker_error: Option<String>,
     /// The file or folder it is stored as.
     pub storage: String,
     pub files: Vec<TorrentFile>,

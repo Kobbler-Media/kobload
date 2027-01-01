@@ -106,6 +106,12 @@ impl Seeder {
         }
     }
 
+    /// The torrent, naming `tracker`.
+    pub fn torrent_at(&self, tracker: &str) -> Vec<u8> {
+        let announce = format!("d8:announce{}", text(tracker));
+        [announce.as_bytes(), &self.torrent[1..]].concat()
+    }
+
     pub fn magnet(&self) -> String {
         format!("magnet:?xt=urn:btih:{}&x.pe={}", self.info_hash, self.addr)
     }

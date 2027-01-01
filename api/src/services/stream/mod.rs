@@ -10,6 +10,7 @@ mod gather;
 mod index_want;
 mod indexer_search;
 pub mod length_check;
+mod listed_download;
 mod lookups;
 pub mod outcomes;
 pub mod play_speed;

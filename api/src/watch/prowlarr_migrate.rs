@@ -687,6 +687,7 @@ pub async fn confirm_prowlarr_migration(
             auto_throttle: None,
             api_limit_daily: None,
             debrid_mode,
+            download_client_id: None,
         };
 
         match watch_repo::create_indexer_source(pool, input).await {

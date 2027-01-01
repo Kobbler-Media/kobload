@@ -5,7 +5,8 @@ use reqwest::{Method, RequestBuilder, Response};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use torrent_proto::{
-    AddRequest, EngineStatus, Purpose, ScrapeRequest, ScrapeResponse, StreamClaims, TorrentStatus,
+    AddRequest, EngineStatus, Purpose, ReleaseRequest, ScrapeRequest, ScrapeResponse, StreamClaims,
+    TorrentStatus,
 };
 
 use crate::engine_settings::EngineSettings;
@@ -22,7 +23,7 @@ pub enum TorrentEngineError {
     VpnDown(String),
     #[error("nobody is sharing this torrent right now")]
     NoPeers,
-    #[error("the torrent engine does not take private torrents")]
+    #[error("the torrent engine does not take this private torrent")]
     Private,
     #[error("the torrent engine has no such torrent")]
     Unknown,
@@ -84,9 +85,12 @@ impl TorrentEngine {
         }
     }
 
-    /// Its files were imported: the engine seeds it to its goal, then deletes it.
-    pub async fn release(&self, hash: &str) -> Result<(), TorrentEngineError> {
-        let request = self.request(Method::POST, &format!("/v1/torrents/{hash}/release"));
+    /// Nothing waits for its files any more: the engine seeds it to its goal, then deletes it,
+    /// unless it is `watched` and was played lately.
+    pub async fn release(&self, hash: &str, watched: bool) -> Result<(), TorrentEngineError> {
+        let request = self
+            .request(Method::POST, &format!("/v1/torrents/{hash}/release"))
+            .json(&ReleaseRequest { watched });
         match send(request).await {
             Ok(_) | Err(TorrentEngineError::Unknown) => Ok(()),
             Err(e) => Err(e),

@@ -28,6 +28,8 @@ pub struct NewDownload<'a> {
     pub id: Uuid,
     pub title: &'a str,
     pub password: Option<&'a str>,
+    /// From a private site.
+    pub private: bool,
 }
 
 #[async_trait]
@@ -40,6 +42,7 @@ pub trait DownloadClientHandler: Send + Sync {
         http_client: &reqwest::Client,
         client: &DownloadClientConfig,
         url: &str,
+        download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError>;
 
     async fn add_bytes(
@@ -176,6 +179,7 @@ impl DownloadClientHandler for TransmissionHandler {
         http_client: &reqwest::Client,
         client: &DownloadClientConfig,
         url: &str,
+        _download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         add_transmission_url(http_client, client, url).await
     }
@@ -255,6 +259,7 @@ impl DownloadClientHandler for SabnzbdHandler {
         _http_client: &reqwest::Client,
         _client: &DownloadClientConfig,
         _url: &str,
+        _download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         Err(DownloadClientError::Message(
             "sabnzbd requires an NZB file, not a URL".to_string(),

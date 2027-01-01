@@ -47,6 +47,15 @@ impl Service {
     }
 
     pub async fn at(dir: Arc<tempfile::TempDir>, config: EngineConfig) -> Self {
+        Self::start(dir, config, false).await
+    }
+
+    /// Announces to the trackers of its torrents.
+    pub async fn announcing(dir: Arc<tempfile::TempDir>, config: EngineConfig) -> Self {
+        Self::start(dir, config, true).await
+    }
+
+    async fn start(dir: Arc<tempfile::TempDir>, config: EngineConfig, trackers: bool) -> Self {
         let network = Network::start(
             NetworkConfig::default(),
             NetworkOptions {
@@ -58,7 +67,7 @@ impl Service {
         .unwrap();
         let engine = Engine::start_on(network, options(&dir), config, |swarm| {
             swarm.enable_dht = false;
-            swarm.enable_trackers = false;
+            swarm.enable_trackers = trackers;
             swarm.allow_local_trackers = true;
         })
         .await

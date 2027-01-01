@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use torrent_proto::{AddRequest, TorrentState, TorrentStatus};
+use torrent_proto::{AddRequest, SeedGoals, TorrentState, TorrentStatus};
 
 use super::registry::{DownloadClientCapabilities, DownloadClientHandler, NewDownload};
 use super::storage::scan_storage_path;
@@ -14,6 +14,8 @@ use crate::types::{DownloadClientConfig, TestConnectionResult};
 
 /// Without a new piece for this long, another release is a better bet.
 const GIVE_UP_AFTER_SECONDS: u64 = 6 * 60 * 60;
+/// A tracker that is only down for a moment is back by then.
+const TURNED_AWAY_AFTER_SECONDS: u64 = 10 * 60;
 
 pub struct TorrentHandler {
     engine: Option<Arc<TorrentEngine>>,
@@ -35,12 +37,19 @@ impl TorrentHandler {
     async fn add(
         &self,
         client: &DownloadClientConfig,
+        download: &NewDownload<'_>,
         torrent: AddRequest,
     ) -> Result<String, DownloadClientError> {
         let category = client.category.as_deref().map(str::trim);
         let category = category.filter(|c| !c.is_empty()).unwrap_or("kobload");
+        let goals = SeedGoals {
+            ratio: client.seed_ratio,
+            minutes: client.seed_time_minutes.and_then(|m| u32::try_from(m).ok()),
+        };
         let request = AddRequest {
             category: Some(category.to_string()),
+            private: download.private,
+            seed: (goals != SeedGoals::default()).then_some(goals),
             ..torrent
         };
         Ok(self.engine()?.add(&request).await?.info_hash)
@@ -87,6 +96,7 @@ fn client_data(torrent: &TorrentStatus) -> serde_json::Value {
         "state": torrent.state,
         "progress": torrent.progress(),
         "storage": torrent.storage,
+        "tracker_error": torrent.tracker_error,
     })
 }
 
@@ -108,12 +118,13 @@ impl DownloadClientHandler for TorrentHandler {
         _http_client: &reqwest::Client,
         client: &DownloadClientConfig,
         url: &str,
+        download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         let torrent = AddRequest {
             magnet: Some(url.to_string()),
             ..AddRequest::default()
         };
-        self.add(client, torrent).await
+        self.add(client, download, torrent).await
     }
 
     async fn add_bytes(
@@ -121,13 +132,13 @@ impl DownloadClientHandler for TorrentHandler {
         _http_client: &reqwest::Client,
         client: &DownloadClientConfig,
         bytes: &[u8],
-        _download: &NewDownload<'_>,
+        download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         let torrent = AddRequest {
             torrent_base64: Some(STANDARD.encode(bytes)),
             ..AddRequest::default()
         };
-        self.add(client, torrent).await
+        self.add(client, download, torrent).await
     }
 
     async fn poll(
@@ -146,16 +157,20 @@ impl DownloadClientHandler for TorrentHandler {
             });
         }
         let progress = Some(torrent.progress());
-        let gave_up = torrent.state == TorrentState::Downloading
-            && torrent.stalled_seconds >= GIVE_UP_AFTER_SECONDS;
-        let mut result = if gave_up {
-            let hours = torrent.stalled_seconds / 3600;
-            PollResult::failed(
-                format!("nobody has shared any of it for {hours} hours"),
+        let stalled = match torrent.state {
+            TorrentState::Downloading => torrent.stalled_seconds,
+            _ => 0,
+        };
+        let mut result = match &torrent.tracker_error {
+            Some(error) if stalled >= TURNED_AWAY_AFTER_SECONDS => PollResult::failed(
+                format!("the torrent engine cannot join this torrent: {error}"),
                 progress,
-            )
-        } else {
-            PollResult::downloading(progress)
+            ),
+            _ if stalled >= GIVE_UP_AFTER_SECONDS => PollResult::failed(
+                format!("nobody has shared any of it for {} hours", stalled / 3600),
+                progress,
+            ),
+            _ => PollResult::downloading(progress),
         };
         result.client_data = Some(data);
         Ok(result)
@@ -178,7 +193,7 @@ impl DownloadClientHandler for TorrentHandler {
         external_id: &str,
         _delete_data: bool,
     ) -> Result<(), DownloadClientError> {
-        Ok(self.engine()?.release(external_id).await?)
+        Ok(self.engine()?.release(external_id, false).await?)
     }
 
     async fn set_paused(

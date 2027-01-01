@@ -4,7 +4,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
-use torrent_proto::{AddRequest, EngineStatus, ScrapeRequest, ScrapeResponse, TorrentStatus};
+use torrent_proto::{
+    AddRequest, EngineStatus, ReleaseRequest, ScrapeRequest, ScrapeResponse, TorrentStatus,
+};
 
 use crate::error::Error;
 use crate::state::AppState;
@@ -59,8 +61,9 @@ pub async fn remove(
 pub async fn release(
     State(state): State<AppState>,
     Path(hash): Path<String>,
+    Json(request): Json<ReleaseRequest>,
 ) -> Result<StatusCode, Error> {
-    state.engine.library.release(&hash)?;
+    state.engine.library.release(&hash, request.watched)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

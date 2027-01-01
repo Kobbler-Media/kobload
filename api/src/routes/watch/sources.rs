@@ -16,7 +16,7 @@ use crate::jobs::{self, JobContext};
 use crate::newznab::{
     build_caps, build_search_response, normalize_limit, normalize_offset, normalize_query,
 };
-use crate::repositories::watch as watch_repo;
+use crate::repositories::{clients, watch as watch_repo};
 use crate::state::AppState;
 use crate::watch::{
     IndexerSourceRequest, IndexerSourceResponse, prowlarr_migrate,
@@ -39,6 +39,18 @@ pub(super) async fn list_indexer_sources(
     Ok(Json(sources.into_iter().map(Into::into).collect()))
 }
 
+async fn known_client(state: &AppState, id: Option<Uuid>) -> Result<(), (StatusCode, String)> {
+    let Some(id) = id else { return Ok(()) };
+    match clients::get_client_by_id(&state.pool, id).await {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err((
+            StatusCode::BAD_REQUEST,
+            "That download app no longer exists".to_string(),
+        )),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
 /// Create a new indexer source
 pub(super) async fn create_indexer_source(
     State(state): State<AppState>,
@@ -48,6 +60,8 @@ pub(super) async fn create_indexer_source(
     if require_auth(&state, &headers).await.is_err() {
         return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
     }
+
+    known_client(&state, request.download_client_id).await?;
 
     let input = watch_repo::IndexerSourceInput {
         name: request.name,
@@ -63,6 +77,7 @@ pub(super) async fn create_indexer_source(
         auto_throttle: request.auto_throttle,
         api_limit_daily: request.api_limit_daily,
         debrid_mode: request.debrid_mode,
+        download_client_id: request.download_client_id,
     };
 
     let handler_type = input.handler_type.clone();
@@ -130,6 +145,8 @@ pub(super) async fn update_indexer_source(
         return Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()));
     }
 
+    known_client(&state, request.download_client_id).await?;
+
     let handler_type = request.handler_type.clone();
     let input = watch_repo::IndexerSourceUpdate {
         name: Some(request.name),
@@ -143,8 +160,9 @@ pub(super) async fn update_indexer_source(
         seed_time_minutes: Some(request.seed_time_minutes),
         search_mode: request.search_mode,
         auto_throttle: request.auto_throttle,
-        api_limit_daily: request.api_limit_daily.map(Some),
+        api_limit_daily: Some(request.api_limit_daily),
         debrid_mode: request.debrid_mode,
+        download_client_id: Some(request.download_client_id),
     };
 
     let updated = watch_repo::update_indexer_source(&state.pool, id, input)

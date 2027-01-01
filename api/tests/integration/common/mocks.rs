@@ -65,6 +65,7 @@ impl DownloadClientHandler for MockDownloadClient {
         _http_client: &reqwest::Client,
         _client: &DownloadClientConfig,
         _url: &str,
+        _download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         let mut results = self.add_url_results.lock().unwrap();
         if results.is_empty() {

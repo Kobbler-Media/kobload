@@ -6,12 +6,19 @@ use std::time::{Duration, Instant};
 use common::TestServer;
 use common::debrid_mock::MockDebrid;
 use common::stream_fixtures::hash;
-use kobload_api::download_clients::DownloadClientHandler;
 use kobload_api::download_clients::debrid::DebridHandler;
+use kobload_api::download_clients::{DownloadClientHandler, NewDownload};
 use kobload_api::services::stream::{StreamResolveContext, stream_resolve};
 use kobload_api::types::DownloadClientConfig;
 use nats_jobs::types::StreamResolveRequest;
 use uuid::Uuid;
+
+const GRAB: NewDownload<'static> = NewDownload {
+    id: Uuid::nil(),
+    title: "Film.2026.1080p.WEB-DL-GRP",
+    password: None,
+    private: false,
+};
 
 struct Fixture {
     server: TestServer,
@@ -71,6 +78,7 @@ impl Fixture {
                 &crate::common::local_only_http_client(),
                 &self.config,
                 &format!("magnet:?xt=urn:btih:{h}"),
+                &GRAB,
             )
             .await
             .expect("add_url")
@@ -92,6 +100,7 @@ async fn test_download_grabs_share_the_account_limiter() {
                         &crate::common::local_only_http_client(),
                         &config,
                         &format!("magnet:?xt=urn:btih:{}", hash(c)),
+                        &GRAB,
                     )
                     .await
                     .expect("add_url")

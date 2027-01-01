@@ -8,12 +8,14 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use kobload_api::engine_settings::EngineSettings;
 use kobload_api::torrents::TorrentEngine;
 use serde_json::json;
 use torrent_proto::{
-    AddRequest, ScrapeRequest, ScrapeResponse, SwarmCounts, TorrentFile, TorrentState,
-    TorrentStatus,
+    AddRequest, ReleaseRequest, ScrapeRequest, ScrapeResponse, SwarmCounts, TorrentFile,
+    TorrentState, TorrentStatus,
 };
 
 pub const CONTROL_KEY: &str = "torrent-control-key-torrent-control-key";
@@ -37,9 +39,20 @@ pub struct MockTorrents {
     pub jobs: Mutex<HashMap<String, TorrentStatus>>,
     pub removed: Mutex<Vec<(String, bool)>>,
     pub released: Mutex<Vec<String>>,
+    /// Released, but for somebody watching.
+    pub watched: Mutex<Vec<String>>,
 }
 
 type Engine = State<Arc<MockTorrents>>;
+
+/// A site's download link, answering with the "torrent" `hash`.
+pub async fn torrent_link(hash: &'static str) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/get.torrent", listener.local_addr().unwrap());
+    let app = Router::new().route("/get.torrent", get(move || async move { hash }));
+    tokio::spawn(async move { axum::serve(listener, app).await.ok() });
+    url
+}
 
 async fn scrape(State(mock): Engine, Json(ask): Json<ScrapeRequest>) -> Json<ScrapeResponse> {
     mock.scraped.lock().unwrap().extend(ask.info_hashes.clone());
@@ -58,7 +71,10 @@ async fn scrape(State(mock): Engine, Json(ask): Json<ScrapeRequest>) -> Json<Scr
 }
 
 async fn add(State(mock): Engine, Json(mut request): Json<AddRequest>) -> Response {
-    if request.info_hash.is_empty() {
+    // A test's .torrent is just its hash.
+    if let Some(torrent) = &request.torrent_base64 {
+        request.info_hash = String::from_utf8(STANDARD.decode(torrent).unwrap()).unwrap();
+    } else if request.info_hash.is_empty() {
         let magnet = request.magnet.clone().unwrap_or_default();
         request.info_hash = magnet
             .split("btih:")
@@ -67,7 +83,12 @@ async fn add(State(mock): Engine, Json(mut request): Json<AddRequest>) -> Respon
             .unwrap_or_default();
     }
     mock.added.lock().unwrap().push(request.clone());
-    if mock.private.lock().unwrap().contains(&request.info_hash) {
+    let refused = if request.private {
+        request.torrent_base64.is_none()
+    } else {
+        mock.private.lock().unwrap().contains(&request.info_hash)
+    };
+    if refused {
         let refusal = json!({ "error": "private", "message": "private torrent" });
         return (StatusCode::FORBIDDEN, Json(refusal)).into_response();
     }
@@ -88,6 +109,7 @@ async fn add(State(mock): Engine, Json(mut request): Json<AddRequest>) -> Respon
         peers: 1,
         seeding_seconds: 0,
         stalled_seconds: 0,
+        tracker_error: None,
         storage: "/downloads/torrents".to_string(),
         files: files
             .into_iter()
@@ -120,8 +142,17 @@ async fn remove(
     StatusCode::NO_CONTENT
 }
 
-async fn release(State(mock): Engine, Path(hash): Path<String>) -> StatusCode {
-    mock.released.lock().unwrap().push(hash);
+async fn release(
+    State(mock): Engine,
+    Path(hash): Path<String>,
+    Json(release): Json<ReleaseRequest>,
+) -> StatusCode {
+    let released = if release.watched {
+        &mock.watched
+    } else {
+        &mock.released
+    };
+    released.lock().unwrap().push(hash);
     StatusCode::NO_CONTENT
 }
 

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use engine_kit::write_private;
 use serde::{Deserialize, Serialize};
+use torrent_proto::SeedGoals;
 
 /// Why a torrent is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,7 +20,7 @@ pub enum Keep {
 }
 
 /// What outlives a restart, next to the torrent's `.torrent`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     pub info_hash: String,
     pub keep: Keep,
@@ -28,6 +29,12 @@ pub struct Record {
     pub uploaded: u64,
     pub seeding_seconds: u64,
     pub paused: bool,
+    /// From a private site, whatever the torrent itself says.
+    #[serde(default)]
+    pub private: bool,
+    /// Instead of the engine's own goals.
+    #[serde(default)]
+    pub seed: Option<SeedGoals>,
 }
 
 /// The folder records live in.

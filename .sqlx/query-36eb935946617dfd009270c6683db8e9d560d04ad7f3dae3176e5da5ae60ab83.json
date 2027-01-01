@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access\n        FROM indexer_sources\n        WHERE enabled = TRUE\n          AND handler_type != 'prowlarr'\n          AND debrid_mode != 'always'\n          AND (\n            last_check_at IS NULL\n            OR last_check_at < NOW() - (\n                COALESCE((handler_config->>'poll_interval_minutes')::int, 15) * INTERVAL '1 minute'\n            )\n          )\n        ",
+  "query": "\n        SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id\n        FROM indexer_sources\n        WHERE enabled = TRUE\n          AND handler_type != 'prowlarr'\n          AND debrid_mode != 'always'\n          AND (\n            last_check_at IS NULL\n            OR last_check_at < NOW() - (\n                COALESCE((handler_config->>'poll_interval_minutes')::int, 15) * INTERVAL '1 minute'\n            )\n          )\n        ",
   "describe": {
     "columns": [
       {
@@ -310,6 +310,17 @@
             "name": "tracker_access"
           }
         }
+      },
+      {
+        "ordinal": 28,
+        "name": "download_client_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "indexer_sources",
+            "name": "download_client_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -343,8 +354,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "8e965a8be26a8c3e22ed7e985111a2747bd53f7fce25a1f3a3fdf05831aeb89b"
+  "hash": "36eb935946617dfd009270c6683db8e9d560d04ad7f3dae3176e5da5ae60ab83"
 }

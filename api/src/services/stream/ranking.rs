@@ -387,10 +387,10 @@ fn explain(e: &Explained<'_>) -> Vec<String> {
         say("Same pack as the previous episode");
     }
     let swarm = super::swarm_listing::is_swarm(e.option);
-    let on_transmission = swarm && !super::swarm_listing::is_on_engine(e.option);
+    let as_download = swarm && !super::swarm_listing::is_on_engine(e.option);
     say(match e.availability {
-        A::Available if on_transmission => "Transmission has the start of it",
-        _ if on_transmission => "Transmission has to download the start of it first",
+        A::Available if as_download => "Its download has started, so it plays at once",
+        _ if as_download => "It has to start downloading first",
         A::Available if swarm => "Our torrent engine got its start quickly",
         A::Seeded => "Well seeded right now",
         A::LikelyDead if swarm => "Few seeders right now",

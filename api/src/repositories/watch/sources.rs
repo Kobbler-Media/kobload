@@ -37,6 +37,8 @@ pub struct IndexerSourceRow {
     pub debrid_mode: String,
     /// What its feed said the tracker is: `public` or `private`.
     pub tracker_access: Option<String>,
+    /// The download app that takes its releases; `None` lets kobload pick.
+    pub download_client_id: Option<Uuid>,
 }
 
 /// Input for creating/updating an indexer source.
@@ -55,6 +57,7 @@ pub struct IndexerSourceInput {
     pub auto_throttle: Option<bool>,
     pub api_limit_daily: Option<i32>,
     pub debrid_mode: Option<String>,
+    pub download_client_id: Option<Uuid>,
 }
 
 /// Input for updating an indexer source (all fields optional).
@@ -73,6 +76,7 @@ pub struct IndexerSourceUpdate {
     pub auto_throttle: Option<bool>,
     pub api_limit_daily: Option<Option<i32>>,
     pub debrid_mode: Option<String>,
+    pub download_client_id: Option<Option<Uuid>>,
 }
 
 /// List all indexer sources.
@@ -90,7 +94,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id
         FROM indexer_sources ORDER BY name"#
     )
     .fetch_all(exec)
@@ -113,7 +117,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id
         FROM indexer_sources WHERE enabled = true AND debrid_mode != 'always' ORDER BY priority DESC, name"#
     )
     .fetch_all(exec)
@@ -147,7 +151,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id
         FROM indexer_sources WHERE enabled = true AND debrid_mode IN ('always', 'both') ORDER BY priority DESC, name"#
     )
     .fetch_all(exec)
@@ -173,7 +177,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id
         FROM indexer_sources WHERE handler_type = $1"#,
         handler_type
     )
@@ -197,7 +201,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id
         FROM indexer_sources WHERE id = $1"#,
         id
     )
@@ -223,7 +227,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id
         FROM indexer_sources
         WHERE enabled = TRUE
           AND handler_type != 'prowlarr'
@@ -251,9 +255,9 @@ where
         r#"
         INSERT INTO indexer_sources
             (id, name, handler_type, handler_config, category_ids, media_type_ids, enabled, priority,
-             seed_ratio, seed_time_minutes, search_mode, auto_throttle, api_limit_daily, debrid_mode)
+             seed_ratio, seed_time_minutes, search_mode, auto_throttle, api_limit_daily, debrid_mode, download_client_id)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                COALESCE($11, 'full'), COALESCE($12, TRUE), $13, COALESCE($14, 'never'))
+                COALESCE($11, 'full'), COALESCE($12, TRUE), $13, COALESCE($14, 'never'), $15)
         "#,
         id,
         &input.name,
@@ -269,6 +273,7 @@ where
         input.auto_throttle,
         input.api_limit_daily,
         input.debrid_mode.as_deref(),
+        input.download_client_id,
     )
     .execute(exec)
     .await?;
@@ -284,26 +289,23 @@ pub async fn update_indexer_source<'e, E>(
 where
     E: Executor<'e, Database = Postgres>,
 {
-    let category_ids = input.category_ids.flatten();
-    let seed_ratio = input.seed_ratio.flatten();
-    let seed_time_minutes = input.seed_time_minutes.flatten();
-    let api_limit_daily = input.api_limit_daily.flatten();
     let result = sqlx::query!(
         r#"
         UPDATE indexer_sources SET
             name = COALESCE($2, name),
             handler_type = COALESCE($3, handler_type),
             handler_config = COALESCE($4, handler_config),
-            category_ids = COALESCE($5, category_ids),
+            category_ids = CASE WHEN $15 THEN $5 ELSE category_ids END,
             media_type_ids = COALESCE($6, media_type_ids),
             enabled = COALESCE($7, enabled),
             priority = COALESCE($8, priority),
-            seed_ratio = COALESCE($9, seed_ratio),
-            seed_time_minutes = COALESCE($10, seed_time_minutes),
+            seed_ratio = CASE WHEN $16 THEN $9 ELSE seed_ratio END,
+            seed_time_minutes = CASE WHEN $17 THEN $10 ELSE seed_time_minutes END,
             search_mode = COALESCE($11, search_mode),
             auto_throttle = COALESCE($12, auto_throttle),
-            api_limit_daily = COALESCE($13, api_limit_daily),
+            api_limit_daily = CASE WHEN $18 THEN $13 ELSE api_limit_daily END,
             debrid_mode = COALESCE($14, debrid_mode),
+            download_client_id = CASE WHEN $19 THEN $20 ELSE download_client_id END,
             tracker_access = CASE
                 WHEN $4->>'base_url' IS DISTINCT FROM handler_config->>'base_url' AND $4 IS NOT NULL
                 THEN NULL ELSE tracker_access END
@@ -313,16 +315,22 @@ where
         input.name.as_deref(),
         input.handler_type.as_deref(),
         input.handler_config as Option<serde_json::Value>,
-        category_ids.as_deref(),
+        input.category_ids.as_ref().and_then(|ids| ids.as_deref()),
         input.media_type_ids.as_deref(),
         input.enabled as Option<bool>,
         input.priority as Option<i32>,
-        seed_ratio as Option<f64>,
-        seed_time_minutes as Option<i32>,
+        input.seed_ratio.flatten() as Option<f64>,
+        input.seed_time_minutes.flatten() as Option<i32>,
         input.search_mode.as_deref(),
         input.auto_throttle,
-        api_limit_daily,
+        input.api_limit_daily.flatten(),
         input.debrid_mode.as_deref(),
+        input.category_ids.is_some(),
+        input.seed_ratio.is_some(),
+        input.seed_time_minutes.is_some(),
+        input.api_limit_daily.is_some(),
+        input.download_client_id.is_some(),
+        input.download_client_id.flatten(),
     )
     .execute(exec)
     .await?;

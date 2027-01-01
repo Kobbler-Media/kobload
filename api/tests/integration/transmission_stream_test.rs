@@ -7,6 +7,8 @@ use kobload_api::debrid::DefaultDebridProviderResolver;
 use kobload_api::download_clients::DefaultDownloadClientResolver;
 use kobload_api::repositories::clients as clients_repo;
 use kobload_api::repositories::hash_index;
+use kobload_api::startup::ensure_torrent_client;
+use kobload_api::vpn::VpnSettings;
 use kobload_api::watch::Release;
 use nats_jobs::types::{StreamAvailability, StreamOption};
 use reqwest::StatusCode;
@@ -16,7 +18,7 @@ use uuid::Uuid;
 
 use crate::common::local_only_http_client;
 use crate::common::stream_fixtures::{create_provider, hash};
-use crate::common::torrents::MockTorrents;
+use crate::common::torrents::{MockTorrents, torrent_link};
 use crate::common::transmission::{HASH, MockTransmission};
 use crate::common::tv_watch::{TvWatch, episode_want, torrent_release};
 
@@ -450,5 +452,116 @@ async fn a_seek_moves_the_download_and_reads_what_arrives() {
     let forged = format!("{}x", url);
     let refused = http.get(forged).send().await.unwrap();
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    rig.tv.server.cleanup().await;
+}
+
+impl Rig {
+    /// A site whose torrents go to `app`.
+    async fn picked(handler_type: &str, stream_with: &str, app: &str) -> Self {
+        let rig = Self::start(handler_type, stream_with).await;
+        let pool = &rig.tv.server.pool;
+        ensure_torrent_client(pool).await.unwrap();
+        VpnSettings {
+            wireguard: Some("[Interface]".to_string()),
+            ..VpnSettings::default()
+        }
+        .save(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE indexer_sources SET download_client_id =
+                 (SELECT id FROM download_clients WHERE client_type = $2) WHERE id = $1",
+        )
+        .bind(rig.tv.source.id)
+        .bind(app)
+        .execute(pool)
+        .await
+        .unwrap();
+        rig.engine.share(HASH, 9, &["Private.Show.S01E05.mkv"]);
+        rig
+    }
+
+    async fn linked_episode(&self) -> Release {
+        let mut release = self.private_episode();
+        release.magnet_url = None;
+        release.download_url = Some(torrent_link(HASH).await);
+        release
+    }
+}
+
+#[tokio::test]
+async fn a_sites_own_choice_of_app_decides_what_plays_it() {
+    for (handler_type, stream_with, app, on_engine) in [
+        ("torrentday", "transmission_for_private", "torrent", true),
+        ("torrentday", "transmission", "torrent", true),
+        ("torrentday", "engine", "torrent", true),
+        ("torrentday", "engine", "transmission", false),
+        ("torznab", "transmission_for_private", "transmission", false),
+        ("torznab", "transmission", "torrent", true),
+    ] {
+        let case = format!("{handler_type} {stream_with} {app}");
+        let rig = Rig::picked(handler_type, stream_with, app).await;
+        let mut release = rig.linked_episode().await;
+        release.info_hash = (handler_type == "torznab").then(|| HASH.to_string());
+        rig.list(vec![release]);
+        let options = rig.options().await;
+        assert_eq!(options.len(), 1, "{case}: {options:#?}");
+        let key = options[0].release_key.as_ref().unwrap();
+        let (status, body) = rig.resolve(key, "user").await;
+        assert_eq!(status, 200, "{case}: {body}");
+        let url = body["stream_url"].as_str().unwrap();
+        assert_eq!(url.starts_with(&rig.engine.url), on_engine, "{case}: {url}");
+        let given = rig.transmission.calls_to("torrent-add").len();
+        assert_eq!(given, usize::from(!on_engine), "{case}");
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn a_private_play_on_our_engine_is_one_download_with_its_seeding_rules() {
+    let rig = Rig::picked("torrentday", "transmission_for_private", "torrent").await;
+    rig.list(vec![rig.linked_episode().await]);
+    let option = rig.options().await.remove(0);
+    assert_eq!(option.availability, Some(StreamAvailability::Uncached));
+    let key = option.release_key.unwrap();
+
+    let (status, body) = rig.resolve(&key, "warm").await;
+    assert!(!status.is_success());
+    assert!(body.to_string().contains("once someone plays it"), "{body}");
+    assert!(rig.engine.added.lock().unwrap().is_empty());
+
+    for priority in ["user", "user", "warm"] {
+        let (status, body) = rig.resolve(&key, priority).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["release_key"], key.as_str());
+        assert_eq!(body["filename"], "Private.Show.S01E05.mkv");
+    }
+    let added = rig.engine.added.lock().unwrap().clone();
+    assert_eq!(added.len(), 1);
+    assert!(added[0].private);
+    assert_eq!(added[0].seed.unwrap().ratio, Some(1.5));
+    assert_eq!(*rig.engine.watched.lock().unwrap(), [HASH]);
+    let options = rig.options().await;
+    assert_eq!(options[0].availability, Some(StreamAvailability::Ready));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_play_says_why_the_tracker_turned_our_engine_away() {
+    let rig = Rig::picked("torrentday", "transmission_for_private", "torrent").await;
+    rig.list(vec![rig.linked_episode().await]);
+    let key = rig.options().await.remove(0).release_key.unwrap();
+    rig.resolve(&key, "user").await;
+    {
+        let mut jobs = rig.engine.jobs.lock().unwrap();
+        let job = jobs.get_mut(HASH).unwrap();
+        job.peers = 0;
+        job.tracker_error = Some("the tracker refused: unknown client".to_string());
+    }
+    let (status, body) = rig.resolve(&key, "user").await;
+    assert!(!status.is_success());
+    assert!(body.to_string().contains("unknown client"), "{body}");
+    let options = rig.options().await;
+    assert_eq!(options[0].availability, Some(StreamAvailability::Uncached));
     rig.tv.server.cleanup().await;
 }

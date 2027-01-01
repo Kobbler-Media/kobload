@@ -1,5 +1,6 @@
 //! Torrents played without a debrid account: public ones from our own engine, which joins their
-//! swarm through the VPN, private ones on Transmission, which their trackers know.
+//! swarm through the VPN, private ones on Transmission, which their trackers know. A site's own
+//! choice of download app goes before both.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -12,12 +13,13 @@ use tracing::warn;
 use uuid::Uuid;
 
 use super::availability::known_availability;
+use super::listed_download::plays_now;
 use super::ranking::{KnownAvailability, RankCandidate};
-use super::transmission_resolve::plays_now;
 use crate::debrid::DebridProviderType;
 use crate::indexers::{Access, IndexerResolver};
 use crate::repositories::torrent_listings::{self, Listing};
 use crate::repositories::watch::{self, IndexerSourceRow};
+use crate::services::client_route::{TORRENT_ENGINE, picked_client};
 use crate::torrents::{StreamWith, TorrentEngine, TorrentSettings, access};
 use crate::usenet::outputs::Target;
 use crate::watch::{ProcessedRelease, Release};
@@ -25,7 +27,7 @@ use nats_jobs::types::{StreamOption, StreamSourceType};
 
 /// Trackers answer in a round trip or two; this runs beside the search.
 const SCRAPE_WAIT: Duration = Duration::from_millis(1200);
-/// Transmission answers in milliseconds; the search does not wait for one that is down.
+/// A download app answers in milliseconds; the search does not wait for one that is down.
 const LOOK_WAIT: Duration = Duration::from_millis(1500);
 /// Fewer than this rarely keep up with a film.
 const SEEDERS_TO_PLAY: u32 = 5;
@@ -40,8 +42,18 @@ pub struct SwarmListing {
     indexers: Arc<dyn IndexerResolver>,
     sources: HashMap<Uuid, IndexerSourceRow>,
     counts: Option<JoinHandle<ScrapeResponse>>,
+    /// The type of the download app each of these sites is set to use.
+    picked: HashMap<Uuid, String>,
     listed: Vec<StreamOption>,
-    on_transmission: Vec<(StreamOption, Listing)>,
+    downloads: Vec<(StreamOption, Listing)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlaysAs {
+    /// Our engine joins the swarm for as long as someone watches.
+    Swarm,
+    /// An ordinary download, with its site's seeding rules.
+    Download,
 }
 
 /// The count a site gave with this release, unless it comes from the index, where it is as
@@ -58,8 +70,8 @@ pub fn is_swarm(option: &StreamOption) -> bool {
 }
 
 pub fn is_on_engine(option: &StreamOption) -> bool {
-    let on_transmission = |key: &str| key.starts_with(torrent_listings::KEY_PREFIX);
-    is_swarm(option) && !option.release_key.as_deref().is_some_and(on_transmission)
+    let as_download = |key: &str| key.starts_with(torrent_listings::KEY_PREFIX);
+    is_swarm(option) && !option.release_key.as_deref().is_some_and(as_download)
 }
 
 impl SwarmListing {
@@ -77,13 +89,14 @@ impl SwarmListing {
         Some(Self {
             provider_id,
             http: http.clone(),
-            engine: engine.filter(|_| settings.stream_with != StreamWith::Transmission),
+            engine,
             stream_with: settings.stream_with,
             indexers,
             sources: HashMap::new(),
             counts: None,
+            picked: HashMap::new(),
             listed: Vec::new(),
-            on_transmission: Vec::new(),
+            downloads: Vec::new(),
         })
     }
 
@@ -94,11 +107,26 @@ impl SwarmListing {
             Ok(sources) => self.sources = sources.into_iter().map(|s| (s.id, s)).collect(),
             Err(error) => warn!(%error, "Could not read indexer sources"),
         }
+        for source in self.sources.values() {
+            let Some(id) = source.download_client_id else {
+                continue;
+            };
+            match picked_client(pool, id).await {
+                Ok(Some(client)) => {
+                    self.picked.insert(source.id, client.client_type);
+                }
+                Ok(None) => {}
+                Err(error) => warn!(%error, "Could not read a site's download app"),
+            }
+        }
     }
 
     /// Asks the trackers about these torrents while the search goes on.
     pub fn count_seeders(&mut self, info_hashes: Vec<String>) {
-        let Some(engine) = self.engine.clone().filter(|_| !info_hashes.is_empty()) else {
+        if info_hashes.is_empty() || self.stream_with == StreamWith::Transmission {
+            return;
+        }
+        let Some(engine) = self.engine.clone() else {
             return;
         };
         self.counts = Some(tokio::spawn(async move {
@@ -117,29 +145,42 @@ impl SwarmListing {
         access(self.indexers.as_ref(), &release.indexer, source)
     }
 
-    fn plays_on_transmission(&self, release: &Release) -> bool {
-        match self.stream_with {
-            StreamWith::Engine => false,
-            StreamWith::TransmissionForPrivate => self.access_of(release) == Some(Access::Private),
-            StreamWith::Transmission => self.access_of(release).is_some(),
+    fn picked_for(&self, release: &Release) -> Option<&str> {
+        if release.indexer.starts_with("hash_index:") {
+            return None;
         }
+        Some(self.picked.get(&release.indexer_source_id?)?.as_str())
     }
 
-    fn plays_on_engine(&self, release: &Release) -> bool {
-        self.engine.is_some() && self.access_of(release) == Some(Access::Public)
+    fn plays_as(&self, release: &Release) -> Option<PlaysAs> {
+        let access = self.access_of(release);
+        let swarm =
+            || (self.engine.is_some() && access == Some(Access::Public)).then_some(PlaysAs::Swarm);
+        match (self.picked_for(release), self.stream_with) {
+            (Some(TORRENT_ENGINE), _) if access == Some(Access::Public) => swarm(),
+            (Some(TORRENT_ENGINE), _) => self.engine.is_some().then_some(PlaysAs::Download),
+            (Some("transmission"), _) => Some(PlaysAs::Download),
+            (Some(_), _) => None,
+            (None, StreamWith::Engine) => swarm(),
+            (None, StreamWith::TransmissionForPrivate) if access == Some(Access::Private) => {
+                Some(PlaysAs::Download)
+            }
+            (None, StreamWith::TransmissionForPrivate) => swarm(),
+            (None, StreamWith::Transmission) => access.map(|_| PlaysAs::Download),
+        }
     }
 
     /// Before `read_sources` this only knows what came from the index.
     pub fn plays(&self, release: &Release) -> bool {
-        self.plays_on_transmission(release) || self.plays_on_engine(release)
+        self.plays_as(release).is_some()
     }
 
-    /// Lists `result` from Transmission, if that is what plays torrents of its kind.
-    pub fn offer_on_transmission(&mut self, result: &ProcessedRelease) {
+    /// Lists `result` as a download to watch, if that is how torrents of its kind are played.
+    pub fn offer_download(&mut self, result: &ProcessedRelease) {
         let release = &result.release;
-        if !self.plays_on_transmission(release)
+        if self.plays_as(release) != Some(PlaysAs::Download)
             || release.seeders == Some(0)
-            || self.on_transmission.len() >= LISTED
+            || self.downloads.len() >= LISTED
         {
             return;
         }
@@ -189,14 +230,15 @@ impl SwarmListing {
             download_url: url.clone(),
             download_id: None,
         };
-        self.on_transmission.push((option, listing));
+        self.downloads.push((option, listing));
     }
 
-    /// One whose start Transmission already has plays at once; the rest have to download first,
-    /// and are listed so that nothing starts several of them looking for one that plays.
-    async fn finish_on_transmission(
+    /// One that was started before may play at once; the rest have to download first, and are
+    /// listed so that nothing starts several of them looking for one that plays.
+    async fn finish_downloads(
         pool: &PgPool,
         http: &reqwest::Client,
+        engine: Option<&TorrentEngine>,
         offers: Vec<(StreamOption, Listing)>,
     ) -> Vec<RankCandidate> {
         let listings: Vec<(String, Listing)> = offers
@@ -218,11 +260,11 @@ impl SwarmListing {
             let key = option.release_key.as_deref().unwrap_or_default();
             let target = Target::from_title(&option.release_title);
             let plays_now = started.contains(key)
-                && tokio::time::timeout(LOOK_WAIT, plays_now(pool, http, key, &target))
+                && tokio::time::timeout(LOOK_WAIT, plays_now(pool, http, engine, key, &target))
                     .await
                     .is_ok_and(|looked| {
                         looked
-                            .inspect_err(|error| warn!(%error, "Could not ask Transmission"))
+                            .inspect_err(|error| warn!(%error, "Could not ask the download app"))
                             .unwrap_or(false)
                     });
             RankCandidate {
@@ -239,7 +281,7 @@ impl SwarmListing {
 
     /// Lists `option`, a torrent, from our engine too, if it is certain to be public.
     pub fn offer(&mut self, release: &Release, option: &StreamOption) {
-        if self.listed.len() >= LISTED || !self.plays_on_engine(release) {
+        if self.listed.len() >= LISTED || self.plays_as(release) != Some(PlaysAs::Swarm) {
             return;
         }
         let mut option = option.clone();
@@ -286,7 +328,8 @@ impl SwarmListing {
             .filter_map(|o| o.release_key.clone())
             .collect();
         let known = known_availability(pool, self.provider_id, &keys).await;
-        let mut offers = Self::finish_on_transmission(pool, &self.http, self.on_transmission).await;
+        let engine = self.engine.as_deref();
+        let mut offers = Self::finish_downloads(pool, &self.http, engine, self.downloads).await;
         offers.extend(self.listed.into_iter().filter_map(|mut option| {
             let key = option.release_key.as_deref()?;
             if cached.contains(key) {

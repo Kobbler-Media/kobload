@@ -163,6 +163,16 @@ impl Engine {
         self.network.check_public_ip().await
     }
 
+    /// What `elapsed` since the last call changes.
+    pub fn upkeep(&self, elapsed: Duration) {
+        let online = self.vpn().connected;
+        self.library
+            .tend(if online { elapsed } else { Duration::ZERO });
+        if online {
+            self.library.count_stalls(elapsed);
+        }
+    }
+
     pub async fn tend(self: Arc<Self>) {
         let mut ticks = tokio::time::interval(TEND_EVERY);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -172,10 +182,7 @@ impl Engine {
             tick = tick.wrapping_add(1);
             let engine = Arc::clone(&self);
             let tended = tokio::task::spawn_blocking(move || {
-                engine.library.tend(TEND_EVERY);
-                if engine.vpn().connected {
-                    engine.library.count_stalls(TEND_EVERY);
-                }
+                engine.upkeep(TEND_EVERY);
                 if tick.is_multiple_of(SAVE_EVERY) {
                     engine.library.save();
                 }

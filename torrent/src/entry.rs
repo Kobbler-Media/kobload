@@ -161,6 +161,14 @@ impl Entry {
         self.finished.load(Ordering::Relaxed)
     }
 
+    /// Whether a site's rules still want it seeded.
+    pub fn owes_seeding(&self) -> bool {
+        let record = lock(&self.record);
+        (record.private || record.seed.is_some())
+            && record.keep != Keep::Listed
+            && !self.has_seeded_enough()
+    }
+
     pub fn is_complete(&self) -> bool {
         self.torrent.stats().have_pieces == self.torrent.meta().piece_count()
     }
@@ -271,6 +279,7 @@ impl Entry {
             peers: stats.peers_live,
             seeding_seconds: record.seeding_seconds,
             stalled_seconds: lock(&self.stall).lasted.as_secs(),
+            tracker_error: self.torrent.tracker_error(),
             storage: self.storage(),
             files: self.files(),
         }

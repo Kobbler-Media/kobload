@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access\n        FROM indexer_sources WHERE id = $1",
+  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id\n        FROM indexer_sources ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -310,12 +310,21 @@
             "name": "tracker_access"
           }
         }
+      },
+      {
+        "ordinal": 28,
+        "name": "download_client_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "indexer_sources",
+            "name": "download_client_id"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -345,8 +354,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "681c33f1a1636445b434d0d8d705d2fbe3e5fd7695d9741804b258ac0c898b48"
+  "hash": "2b6dc5da315f8f9f56f1f0a9136b9a6fd8500ad4b1d46e77cf053f781bcc6b81"
 }

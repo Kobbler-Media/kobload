@@ -5,8 +5,8 @@ mod torrent;
 pub use config::EngineConfig;
 pub use status::{EngineStatus, VpnStatus};
 pub use torrent::{
-    AddRequest, ScrapeRequest, ScrapeResponse, SwarmCounts, TorrentFile, TorrentState,
-    TorrentStatus,
+    AddRequest, ReleaseRequest, ScrapeRequest, ScrapeResponse, SeedGoals, SwarmCounts, TorrentFile,
+    TorrentState, TorrentStatus,
 };
 // Both engines are reached through the same signed URLs and keys.
 pub use usenet_proto::{

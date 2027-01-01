@@ -24,7 +24,7 @@ pub fn key(indexer_source_id: Option<Uuid>, indexer: &str, guid: &str) -> String
     format!("{KEY_PREFIX}{}", &digest[..40])
 }
 
-/// Stores the listings and returns the keys of those Transmission was already given.
+/// Stores the listings and returns the keys of those that were already started.
 pub async fn upsert(pool: &PgPool, listings: &[(String, Listing)]) -> Result<HashSet<String>> {
     let keys: Vec<String> = listings.iter().map(|(key, _)| key.clone()).collect();
     let sources: Vec<Option<Uuid>> = listings.iter().map(|(_, l)| l.indexer_source_id).collect();

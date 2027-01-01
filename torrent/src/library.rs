@@ -5,9 +5,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use kob_torrent::swarm::{Magnet, Metainfo, Swarm};
+use kob_torrent::swarm::{Magnet, Metainfo, MetainfoError, Swarm};
 use torrent_proto::{
-    AddRequest, EngineConfig, ScrapeRequest, ScrapeResponse, SwarmCounts, TorrentStatus,
+    AddRequest, EngineConfig, ScrapeRequest, ScrapeResponse, SeedGoals, SwarmCounts, TorrentStatus,
 };
 use url::Url;
 
@@ -54,7 +54,7 @@ fn info_hash(request: &AddRequest) -> Result<String, Error> {
     }
     if let Some(encoded) = &request.torrent_base64 {
         let torrent = STANDARD.decode(encoded).map_err(|_| Error::Encoding)?;
-        return Ok(Metainfo::from_bytes(&torrent)?.info_hash_hex());
+        return Ok(Metainfo::from_bytes_allowing_private(&torrent)?.info_hash_hex());
     }
     let magnet = Magnet::parse(request.magnet.as_deref().unwrap_or_default())?;
     Ok(magnet
@@ -95,7 +95,7 @@ impl Library {
         };
         for (record, torrent) in library.records.load()? {
             let hash = record.info_hash.clone();
-            let started = Metainfo::from_bytes(&torrent)
+            let started = Metainfo::from_bytes_allowing_private(&torrent)
                 .map_err(Error::from)
                 .and_then(|meta| library.start(meta, Vec::new(), record));
             if let Err(error) = started {
@@ -175,6 +175,7 @@ impl Library {
                 if keep != Keep::Listed {
                     record.keep = keep;
                 }
+                record.seed = request.seed.or(record.seed);
             });
             self.records.save(&known.record())?;
             return Ok(known);
@@ -193,6 +194,8 @@ impl Library {
             uploaded: 0,
             seeding_seconds: 0,
             paused: false,
+            private: meta.private,
+            seed: request.seed,
         };
         self.records.save_torrent(&hash, &torrent)?;
         self.records.save(&record)?;
@@ -207,8 +210,18 @@ impl Library {
     ) -> Result<(Vec<u8>, Metainfo, Vec<std::net::SocketAddr>), Error> {
         if let Some(encoded) = &request.torrent_base64 {
             let torrent = STANDARD.decode(encoded).map_err(|_| Error::Encoding)?;
-            let meta = Metainfo::from_bytes(&torrent)?;
+            let meta = if request.private {
+                let mut meta = Metainfo::from_bytes_allowing_private(&torrent)?;
+                meta.private = true;
+                meta
+            } else {
+                Metainfo::from_bytes(&torrent)?
+            };
             return Ok((torrent, meta, Vec::new()));
+        }
+        // Resolving a magnet asks the DHT and public trackers, which a private site forbids.
+        if request.private {
+            return Err(MetainfoError::Private.into());
         }
         let bare = format!("magnet:?xt=urn:btih:{hash}");
         let mut magnet = Magnet::parse(request.magnet.as_deref().unwrap_or(&bare))?;
@@ -259,7 +272,10 @@ impl Library {
         peers: Vec<std::net::SocketAddr>,
         record: Record,
     ) -> Result<Arc<Entry>, Error> {
-        self.add_trackers(&mut meta.trackers);
+        meta.private |= record.private;
+        if !meta.private {
+            self.add_trackers(&mut meta.trackers);
+        }
         let hash = record.info_hash.clone();
         let torrent = self.swarm.add(meta, peers)?;
         torrent.set_upload_enabled(true);
@@ -276,10 +292,16 @@ impl Library {
         Ok(entry)
     }
 
-    /// Its files were imported: it stays only to seed.
-    pub fn release(&self, info_hash: &str) -> Result<(), Error> {
+    /// kobload is done with it: it stays to seed, and while it is `watched`.
+    pub fn release(&self, info_hash: &str, watched: bool) -> Result<(), Error> {
         let entry = self.get(info_hash)?;
-        entry.update(|record| record.keep = Keep::Released);
+        entry.update(|record| {
+            record.keep = if watched {
+                Keep::Streamed
+            } else {
+                Keep::Released
+            };
+        });
         self.records.save(&entry.record())?;
         Ok(())
     }
@@ -305,12 +327,13 @@ impl Library {
         Ok(())
     }
 
-    /// Torrents kobload has no claim to and nobody is watching, longest unused first.
+    /// Torrents kobload has no claim to and nobody is watching, longest unused first. Those with a
+    /// site's seeding rules to meet are not among them: dropping one early can cost the account.
     fn evictable(&self) -> Vec<Record> {
         let mut records: Vec<Record> = self
             .all()
             .iter()
-            .filter(|e| !e.in_use())
+            .filter(|e| !e.in_use() && !e.owes_seeding())
             .map(|e| e.record())
             .filter(|r| !matches!(r.keep, Keep::Library { .. }))
             .collect();
@@ -382,8 +405,12 @@ impl Library {
         if record.paused || entry.in_use() {
             return;
         }
-        let finished = seeded_enough(&record, entry.torrent.meta().total_len, config);
-        if !finished {
+        let goals = record.seed.unwrap_or(SeedGoals {
+            ratio: config.seed_ratio,
+            minutes: config.seed_minutes,
+        });
+        let finished = seeded_enough(&record, entry.torrent.meta().total_len, goals);
+        if !finished && entry.torrent.tracker_error().is_none() {
             entry.update(|r| r.seeding_seconds += elapsed.as_secs());
         }
         entry.set_finished(finished);
@@ -397,12 +424,12 @@ impl Library {
 
 /// Whether either goal is met; without goals it seeds until it is removed.
 #[allow(clippy::cast_precision_loss)]
-fn seeded_enough(record: &Record, size: u64, config: &EngineConfig) -> bool {
-    config
-        .seed_ratio
+fn seeded_enough(record: &Record, size: u64, goals: SeedGoals) -> bool {
+    goals
+        .ratio
         .is_some_and(|ratio| record.uploaded as f64 >= ratio * size as f64)
-        || config
-            .seed_minutes
+        || goals
+            .minutes
             .is_some_and(|minutes| record.seeding_seconds >= u64::from(minutes) * 60)
 }
 
@@ -419,11 +446,8 @@ mod tests {
             uploaded,
             seeding_seconds,
             paused: false,
-        };
-        let goals = |seed_ratio, seed_minutes| EngineConfig {
-            seed_ratio,
-            seed_minutes,
-            ..EngineConfig::default()
+            private: false,
+            seed: None,
         };
         for (uploaded, seconds, ratio, minutes, enough) in [
             (1000, 0, Some(1.0), None, true),
@@ -434,7 +458,8 @@ mod tests {
             (0, 600, Some(1.0), Some(10), true),
             (9_999_999, 9_999_999, None, None, false),
         ] {
-            let got = seeded_enough(&record(uploaded, seconds), 1000, &goals(ratio, minutes));
+            let goals = SeedGoals { ratio, minutes };
+            let got = seeded_enough(&record(uploaded, seconds), 1000, goals);
             assert_eq!(got, enough, "{uploaded} {seconds} {ratio:?} {minutes:?}");
         }
     }

@@ -93,6 +93,7 @@ pub struct IndexerSource {
     pub auto_throttle: bool,
     pub debrid_mode: String,
     pub tracker_access: Option<String>,
+    pub download_client_id: Option<Uuid>,
 }
 
 /// Database model for watch matches

@@ -15,11 +15,11 @@ use kobload_api::services::import_outcome::{confirm_import, fail_import};
 use kobload_api::startup::ensure_torrent_client;
 use kobload_api::watch::holds::process_expired_holds;
 use serde_json::{Value, json};
-use torrent_proto::TorrentState;
+use torrent_proto::{SeedGoals, TorrentState};
 use uuid::Uuid;
 
 use crate::common::local_only_http_client;
-use crate::common::torrents::MockTorrents;
+use crate::common::torrents::{MockTorrents, torrent_link};
 use crate::common::transmission::{HASH, MockTransmission};
 use crate::common::tv_watch::{TvWatch, episode_want, torrent_release, usenet_release};
 
@@ -120,6 +120,19 @@ impl Rig {
         release: Value,
         client: Option<Uuid>,
     ) -> Result<Uuid, DownloadServiceError> {
+        let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+        self.submit_link(magnet, source, indexer, release, client)
+            .await
+    }
+
+    async fn submit_link(
+        &self,
+        download_url: String,
+        source: &str,
+        indexer: Option<Uuid>,
+        release: Value,
+        client: Option<Uuid>,
+    ) -> Result<Uuid, DownloadServiceError> {
         let state = &self.tv.server.app_state;
         let ctx = DownloadServiceContext {
             pool: &state.pool,
@@ -132,7 +145,7 @@ impl Rig {
             source: source.to_string(),
             protocol: "torrent".to_string(),
             name: "Film.2026.1080p.WEB-DL-GRP".to_string(),
-            download_url: format!("magnet:?xt=urn:btih:{HASH}"),
+            download_url,
             download_client_id: client,
             callback_url: Some(String::new()),
             auth_token: None,
@@ -146,6 +159,33 @@ impl Rig {
             skip_duplicate_url: false,
         };
         submit_download(&ctx, submission).await.map(|d| d.id)
+    }
+
+    async fn grab_torrent(&self, client: Option<Uuid>) -> Result<Uuid, DownloadServiceError> {
+        let link = torrent_link(HASH).await;
+        let site = Some(self.tv.source.id);
+        self.submit_link(link, "watch", site, json!({}), client)
+            .await
+    }
+
+    async fn pick(&self, client_type: &str) {
+        sqlx::query(
+            "UPDATE indexer_sources SET seed_ratio = 1.5, seed_time_minutes = 4320,
+                 download_client_id = (SELECT id FROM download_clients WHERE client_type = $2)
+             WHERE id = $1",
+        )
+        .bind(self.tv.source.id)
+        .bind(client_type)
+        .execute(&self.tv.server.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn run(&self, sql: &'static str) {
+        sqlx::query(sql)
+            .execute(&self.tv.server.pool)
+            .await
+            .unwrap();
     }
 
     /// How many each was given: the engine, Transmission.
@@ -429,4 +469,147 @@ async fn the_hash_index_feeds_downloads_with_what_is_shared_now() {
         assert_eq!(rig.given(), (usize::from(downloads), 0), "{case}");
         rig.tv.server.cleanup().await;
     }
+}
+
+const SITE_RULES: Option<SeedGoals> = Some(SeedGoals {
+    ratio: Some(1.5),
+    minutes: Some(4320),
+});
+
+#[tokio::test]
+async fn a_sites_own_choice_of_app_beats_ours() {
+    for (site, app, expected) in [
+        (PRIVATE, "torrent", (1, 0)),
+        (UNKNOWN, "torrent", (1, 0)),
+        (PUBLIC, "torrent", (1, 0)),
+        (PUBLIC, "transmission", (0, 1)),
+        (PRIVATE, "transmission", (0, 1)),
+    ] {
+        let rig = Rig::start().await;
+        rig.site(site).await;
+        rig.pick(app).await;
+        // Without the choice this would keep the engine from public torrents.
+        rig.torrent_settings(json!({ "streaming_only": app == "torrent" }))
+            .await;
+        rig.engine.private.lock().unwrap().push(HASH.to_string());
+        if site == PUBLIC {
+            rig.engine.private.lock().unwrap().clear();
+        }
+        let id = rig.grab_torrent(None).await.unwrap();
+        assert_eq!(rig.given(), expected, "{site} {app}");
+        assert_eq!(rig.row(id).await.0, "downloading");
+        if let Some(added) = rig.engine.added.lock().unwrap().first() {
+            assert_eq!(added.private, site != PUBLIC, "{site}");
+            assert_eq!(added.seed, SITE_RULES);
+        }
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn a_site_whose_app_cannot_take_a_torrent_falls_back() {
+    for (why, sql) in [
+        (
+            "the app is off",
+            "UPDATE download_clients SET enabled = FALSE WHERE client_type = 'torrent'",
+        ),
+        (
+            "the app was removed",
+            "DELETE FROM download_clients WHERE client_type = 'torrent'",
+        ),
+        (
+            "there is no VPN",
+            "DELETE FROM app_settings WHERE key = 'vpn'",
+        ),
+    ] {
+        let rig = Rig::start().await;
+        rig.site(PRIVATE).await;
+        rig.pick("torrent").await;
+        rig.run(sql).await;
+        rig.grab_torrent(None).await.unwrap();
+        assert_eq!(rig.given(), (0, 1), "{why}");
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn a_private_magnet_is_left_to_transmission() {
+    let rig = Rig::start().await;
+    rig.site(PRIVATE).await;
+    rig.pick("torrent").await;
+    rig.submit(None).await.unwrap();
+    assert_eq!(rig.given(), (0, 1));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_sites_choice_is_not_for_what_the_index_lists() {
+    let rig = Rig::start().await;
+    rig.pick("transmission").await;
+    let index = json!({ "indexer": "hash_index:torrentio" });
+    let site = Some(rig.tv.source.id);
+    rig.submit_from("watch", site, index, None).await.unwrap();
+    assert_eq!(rig.given(), (1, 0));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_engine_picked_by_hand_takes_private_torrents_only_where_the_site_does() {
+    let rig = Rig::start().await;
+    rig.site(PRIVATE).await;
+    assert!(rig.grab_torrent(Some(rig.engine_client)).await.is_err());
+    rig.pick("torrent").await;
+    rig.grab_torrent(Some(rig.engine_client)).await.unwrap();
+    assert_eq!(rig.given(), (1, 0));
+    rig.tv.server.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_private_torrent_tried_again_keeps_its_terms() {
+    for (still_picked, status) in [(true, "downloading"), (false, "pending_retry")] {
+        let rig = Rig::start().await;
+        rig.site(PRIVATE).await;
+        rig.pick("torrent").await;
+        rig.engine.shared.lock().unwrap().clear();
+        let id = rig.grab_torrent(None).await.unwrap();
+        assert_eq!(rig.row(id).await.0, "pending_retry");
+
+        rig.engine.share(HASH, 1, &["Film.mkv"]);
+        rig.engine.added.lock().unwrap().clear();
+        if !still_picked {
+            rig.run("UPDATE indexer_sources SET download_client_id = NULL")
+                .await;
+        }
+        rig.run("UPDATE downloads SET submission_last_attempt_at = NULL")
+            .await;
+        rig.poll().await;
+        assert_eq!(rig.row(id).await.0, status);
+        let added = rig.engine.added.lock().unwrap().clone();
+        assert_eq!(added.len(), usize::from(still_picked));
+        for request in added {
+            assert!(request.private);
+            assert_eq!(request.seed, SITE_RULES);
+        }
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
+async fn a_tracker_that_turns_the_engine_away_ends_the_download() {
+    let rig = Rig::start().await;
+    rig.site(PRIVATE).await;
+    rig.pick("torrent").await;
+    let id = rig.grab_torrent(None).await.unwrap();
+    for (stalled, expected) in [(9 * 60, "downloading"), (10 * 60, "failed")] {
+        rig.report(|torrent| {
+            torrent.state = TorrentState::Downloading;
+            torrent.stalled_seconds = stalled;
+            torrent.tracker_error = Some("the tracker refused: unknown client".to_string());
+        });
+        rig.poll().await;
+        assert_eq!(rig.row(id).await.0, expected, "{stalled}");
+    }
+    let error = rig.row(id).await.2.unwrap();
+    assert!(error.contains("unknown client"), "{error}");
+    rig.tv.server.cleanup().await;
 }

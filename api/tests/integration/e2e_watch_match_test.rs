@@ -66,6 +66,7 @@ async fn seed_indexer_source(pool: &sqlx::PgPool) -> Uuid {
             search_mode: None,
             auto_throttle: None,
             api_limit_daily: None,
+            download_client_id: None,
         },
     )
     .await

@@ -162,6 +162,7 @@ async fn refuses_private_mismatched_and_malformed_torrents() {
                 magnet,
                 torrent_base64,
                 category: category.map(str::to_owned),
+                ..AddRequest::default()
             })
             .await;
         let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -193,7 +194,7 @@ async fn a_released_download_seeds_to_its_goal_then_leaves_with_its_files() {
         .wait_for(&seeder.info_hash, TorrentState::Seeding)
         .await;
     let path = format!("/v1/torrents/{}/release", seeder.info_hash);
-    let (status, _) = service.control("POST", &path, "").await;
+    let (status, _) = service.control("POST", &path, "{}").await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     let library = &service.engine.library;

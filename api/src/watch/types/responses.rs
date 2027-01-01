@@ -164,6 +164,7 @@ pub struct IndexerSourceResponse {
     pub auto_throttle: bool,
     pub debrid_mode: String,
     pub tracker_access: Option<String>,
+    pub download_client_id: Option<Uuid>,
 }
 
 /// A rejected credential outranks the failure count: no amount of retrying
@@ -212,6 +213,7 @@ impl From<IndexerSource> for IndexerSourceResponse {
             auto_throttle: s.auto_throttle,
             debrid_mode: s.debrid_mode,
             tracker_access: s.tracker_access,
+            download_client_id: s.download_client_id,
         }
     }
 }
@@ -249,6 +251,7 @@ impl From<crate::repositories::watch::IndexerSourceRow> for IndexerSourceRespons
             auto_throttle: s.auto_throttle,
             debrid_mode: s.debrid_mode,
             tracker_access: s.tracker_access,
+            download_client_id: s.download_client_id,
         }
     }
 }

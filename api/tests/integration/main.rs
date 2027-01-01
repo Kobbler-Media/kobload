@@ -50,6 +50,7 @@ mod import_retry_test;
 mod indexer_auth_failure_test;
 mod indexer_pace_test;
 mod indexer_rss_cache_test;
+mod indexer_source_settings_test;
 mod koblem_review_filter_test;
 mod koblem_ui_flag_test;
 mod learned_alias_match_test;

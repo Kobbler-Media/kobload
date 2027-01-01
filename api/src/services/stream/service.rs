@@ -476,7 +476,7 @@ pub async fn stream_search(
     for result in &candidates {
         if result.release.protocol == "torrent" {
             if let Some(swarm) = &mut swarm {
-                swarm.offer_on_transmission(result);
+                swarm.offer_download(result);
             }
             if let Some(hash) = find_info_hash_for_result(result)
                 .filter(|_| torrent_provider.is_some() || swarm.is_some())

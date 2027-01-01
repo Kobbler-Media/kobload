@@ -30,6 +30,7 @@ pub struct IndexerSourceRequest {
     pub api_limit_daily: Option<i32>,
     #[serde(default = "default_debrid_mode")]
     pub debrid_mode: Option<String>,
+    pub download_client_id: Option<Uuid>,
 }
 
 fn default_debrid_mode() -> Option<String> {

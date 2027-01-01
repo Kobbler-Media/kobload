@@ -152,6 +152,7 @@ impl DownloadClientHandler for DebridHandler {
         _http_client: &reqwest::Client,
         client: &DownloadClientConfig,
         url: &str,
+        _download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         let provider_id = Self::provider_id(client)?;
         let (provider, api_key) = self.raw_provider(provider_id).await?;

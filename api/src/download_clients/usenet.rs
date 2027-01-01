@@ -121,6 +121,7 @@ impl DownloadClientHandler for UsenetHandler {
         _http_client: &reqwest::Client,
         _client: &DownloadClientConfig,
         _url: &str,
+        _download: &NewDownload<'_>,
     ) -> Result<String, DownloadClientError> {
         Err(DownloadClientError::Message(
             "the usenet engine needs an NZB file, not a URL".to_string(),
