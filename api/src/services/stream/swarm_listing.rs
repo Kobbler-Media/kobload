@@ -108,10 +108,7 @@ impl SwarmListing {
             Err(error) => warn!(%error, "Could not read indexer sources"),
         }
         for source in self.sources.values() {
-            let Some(id) = source.download_client_id else {
-                continue;
-            };
-            match picked_client(pool, id).await {
+            match picked_client(pool, self.indexers.as_ref(), source).await {
                 Ok(Some(client)) => {
                     self.picked.insert(source.id, client.client_type);
                 }

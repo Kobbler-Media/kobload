@@ -178,6 +178,7 @@ services:
     restart: unless-stopped
     environment:
       TORRENT_PORT: 7091
+      TORRENT_DIRECT_PORT: ${TORRENT_DIRECT_PORT:-51414}
       TORRENT_DATA_DIR: /data
       KOBLOAD_URL: ${TORRENT_KOBLOAD_URL:-http://api:7080}
       TORRENT_CONTROL_KEY: ${TORRENT_CONTROL_KEY:-}
@@ -195,6 +196,9 @@ services:
     # kobbler reaches it at (TORRENT_BIND), never on all interfaces.
     ports:
       - "${TORRENT_BIND:-127.0.0.1}:${TORRENT_PORT:-7091}:7091"
+      # Peers of private torrents that skip the VPN. Trackers are told this port, so it must be the
+      # same inside and out. Nothing listens on it until a site is set to skip the VPN.
+      - "${TORRENT_DIRECT_PORT:-51414}:${TORRENT_DIRECT_PORT:-51414}"
     volumes:
       - torrent_data:/data
       - ${KOBLOAD_DOWNLOADS:-./data/downloads}:/downloads

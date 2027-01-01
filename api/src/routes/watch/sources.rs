@@ -78,6 +78,7 @@ pub(super) async fn create_indexer_source(
         api_limit_daily: request.api_limit_daily,
         debrid_mode: request.debrid_mode,
         download_client_id: request.download_client_id,
+        skip_vpn: request.skip_vpn,
     };
 
     let handler_type = input.handler_type.clone();
@@ -163,6 +164,7 @@ pub(super) async fn update_indexer_source(
         api_limit_daily: Some(request.api_limit_daily),
         debrid_mode: request.debrid_mode,
         download_client_id: Some(request.download_client_id),
+        skip_vpn: Some(request.skip_vpn),
     };
 
     let updated = watch_repo::update_indexer_source(&state.pool, id, input)

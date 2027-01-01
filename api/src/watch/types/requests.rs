@@ -31,6 +31,8 @@ pub struct IndexerSourceRequest {
     #[serde(default = "default_debrid_mode")]
     pub debrid_mode: Option<String>,
     pub download_client_id: Option<Uuid>,
+    #[serde(default)]
+    pub skip_vpn: bool,
 }
 
 fn default_debrid_mode() -> Option<String> {

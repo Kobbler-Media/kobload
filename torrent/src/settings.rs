@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use torrent_proto::{SecretError, check_secrets};
 
 const DEFAULT_PORT: u16 = 7091;
+/// Beside Transmission's usual 51413.
+const DEFAULT_DIRECT_PORT: u16 = 51414;
 const DEFAULT_DATA_DIR: &str = "/data";
 const DEFAULT_DOWNLOAD_DIR: &str = "/downloads";
 const DEFAULT_FREE_SPACE_FLOOR_GB: u64 = 20;
@@ -19,6 +21,8 @@ pub enum SettingsError {
 
 pub struct Settings {
     pub port: u16,
+    /// Where peers reach the torrents that skip the VPN.
+    pub direct_port: u16,
     pub data_dir: PathBuf,
     /// kobload-api reads finished downloads by the path the engine reports, so both must mount
     /// it at the same absolute path.
@@ -45,12 +49,16 @@ impl Settings {
                     .map_err(|_| SettingsError::Invalid { name, value })
             })
         };
-        let port = number("TORRENT_PORT", DEFAULT_PORT.into())?;
-        let settings = Self {
-            port: u16::try_from(port).map_err(|_| SettingsError::Invalid {
-                name: "TORRENT_PORT",
+        let port = |name, default: u16| {
+            let port = number(name, default.into())?;
+            u16::try_from(port).map_err(|_| SettingsError::Invalid {
+                name,
                 value: port.to_string(),
-            })?,
+            })
+        };
+        let settings = Self {
+            port: port("TORRENT_PORT", DEFAULT_PORT)?,
+            direct_port: port("TORRENT_DIRECT_PORT", DEFAULT_DIRECT_PORT)?,
             data_dir: get("TORRENT_DATA_DIR")
                 .map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from),
             download_dir: get("TORRENT_DOWNLOAD_DIR")

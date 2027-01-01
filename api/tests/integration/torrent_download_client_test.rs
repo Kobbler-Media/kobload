@@ -181,6 +181,10 @@ impl Rig {
         .unwrap();
     }
 
+    async fn skip_vpn(&self) {
+        self.run("UPDATE indexer_sources SET skip_vpn = TRUE").await;
+    }
+
     async fn run(&self, sql: &'static str) {
         sqlx::query(sql)
             .execute(&self.tv.server.pool)
@@ -533,6 +537,35 @@ async fn a_site_whose_app_cannot_take_a_torrent_falls_back() {
 }
 
 #[tokio::test]
+async fn only_a_private_site_set_to_it_skips_the_vpn() {
+    for (site, skip, vpn, expected) in [
+        (PRIVATE, true, true, Some(true)),
+        (PRIVATE, true, false, Some(true)),
+        (UNKNOWN, true, false, Some(true)),
+        (PRIVATE, false, true, Some(false)),
+        (PUBLIC, true, true, Some(false)),
+        (PUBLIC, true, false, None),
+    ] {
+        let case = format!("{site} skip {skip} vpn {vpn}");
+        let rig = Rig::start().await;
+        rig.site(site).await;
+        rig.pick("torrent").await;
+        if skip {
+            rig.skip_vpn().await;
+        }
+        if !vpn {
+            rig.run("DELETE FROM app_settings WHERE key = 'vpn'").await;
+        }
+        rig.grab_torrent(None).await.unwrap();
+        let on_engine = usize::from(expected.is_some());
+        assert_eq!(rig.given(), (on_engine, 1 - on_engine), "{case}");
+        let direct = rig.engine.added.lock().unwrap().first().map(|a| a.direct);
+        assert_eq!(direct, expected, "{case}");
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
 async fn a_private_magnet_is_left_to_transmission() {
     let rig = Rig::start().await;
     rig.site(PRIVATE).await;
@@ -570,6 +603,7 @@ async fn a_private_torrent_tried_again_keeps_its_terms() {
         let rig = Rig::start().await;
         rig.site(PRIVATE).await;
         rig.pick("torrent").await;
+        rig.skip_vpn().await;
         rig.engine.shared.lock().unwrap().clear();
         let id = rig.grab_torrent(None).await.unwrap();
         assert_eq!(rig.row(id).await.0, "pending_retry");
@@ -588,6 +622,7 @@ async fn a_private_torrent_tried_again_keeps_its_terms() {
         assert_eq!(added.len(), usize::from(still_picked));
         for request in added {
             assert!(request.private);
+            assert!(request.direct);
             assert_eq!(request.seed, SITE_RULES);
         }
         rig.tv.server.cleanup().await;

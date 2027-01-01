@@ -32,6 +32,9 @@ pub struct Record {
     /// From a private site, whatever the torrent itself says.
     #[serde(default)]
     pub private: bool,
+    /// Uses the server's own connection, not the VPN.
+    #[serde(default)]
+    pub direct: bool,
     /// Instead of the engine's own goals.
     #[serde(default)]
     pub seed: Option<SeedGoals>,

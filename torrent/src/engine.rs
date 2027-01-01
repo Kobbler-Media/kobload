@@ -7,10 +7,11 @@ use kob_torrent::net::{
 };
 use kob_torrent::swarm::{Swarm, SwarmConfig};
 use tokio::net::TcpStream;
-use torrent_proto::{EngineConfig, EngineStatus, VpnStatus};
+use torrent_proto::{AddRequest, EngineConfig, EngineStatus, VpnStatus};
 
+use crate::entry::Entry;
 use crate::error::Error;
-use crate::library::{Library, LibraryOptions};
+use crate::library::{Library, LibraryOptions, Swarms};
 
 const PEER_LIMIT: usize = 80;
 /// Most addresses in a public swarm are dead, and playback waits for the first live ones.
@@ -22,9 +23,13 @@ const SAVE_EVERY: u32 = 12;
 /// How long an add waits for a tunnel that is still connecting.
 const CONNECT_WAIT: Duration = Duration::from_secs(15);
 
-/// The swarm, and the tunnel all its traffic is confined to.
+/// The torrents, and the two connections they use.
 pub struct Engine {
+    /// The tunnel, which carries everything but `direct`'s torrents.
     network: Network,
+    /// The server's own connection, for private torrents that skip the VPN.
+    direct: Network,
+    direct_port: u16,
     pub library: Library,
     /// Reaches public addresses only, through the tunnel.
     pub(crate) http: reqwest::Client,
@@ -65,25 +70,42 @@ impl Engine {
             .await
             .map_err(|e| Error::VpnDown(e.to_string()))?;
         network.set_incoming(incoming(&config));
-        Self::start_on(network, options, config, |_| {}).await
+        let direct = Network::start(NetworkConfig::default(), NetworkOptions::default()).await?;
+        Self::start_on(network, direct, options, config, |_| {}).await
     }
 
-    /// Starts on a network made elsewhere, with a chance to adjust the swarm: for tests.
+    /// Starts on networks made elsewhere, with a chance to adjust each swarm: for tests.
     pub async fn start_on(
         network: Network,
+        direct: Network,
         options: LibraryOptions,
         config: EngineConfig,
-        adjust: impl FnOnce(&mut SwarmConfig),
+        adjust: impl Fn(&mut SwarmConfig),
     ) -> Result<Self, Error> {
-        let mut swarm = SwarmConfig::new(options.download_dir.clone());
-        swarm.network = Some(network.clone());
-        swarm.enable_dht = true;
-        swarm.enable_utp = true;
-        swarm.accept_incoming = true;
-        swarm.peer_limit = PEER_LIMIT;
-        swarm.max_connecting = DIALS_AT_ONCE;
-        adjust(&mut swarm);
-        let swarm = Swarm::start(swarm).await?;
+        let direct_port = options.direct_port;
+        let swarm = |network: &Network| {
+            let mut swarm = SwarmConfig::new(options.download_dir.clone());
+            swarm.network = Some(network.clone());
+            swarm.enable_utp = true;
+            swarm.accept_incoming = true;
+            swarm.peer_limit = PEER_LIMIT;
+            swarm.max_connecting = DIALS_AT_ONCE;
+            swarm
+        };
+        let mut tunnelled = swarm(&network);
+        tunnelled.enable_dht = true;
+        adjust(&mut tunnelled);
+        let mut skipping = swarm(&direct);
+        skipping.announce_port = direct_port;
+        adjust(&mut skipping);
+        // Only the site's own tracker may bring others to the server's address.
+        skipping.enable_dht = false;
+        skipping.enable_web_seeds = false;
+        let vpn = Swarm::start(tunnelled).await?;
+        let swarms = Swarms {
+            direct: Swarm::start_beside(skipping, &vpn).await?,
+            vpn,
+        };
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(PROXY_TIMEOUT);
@@ -95,13 +117,52 @@ impl Engine {
         }
         .build()
         .map_err(|e| NetError::Http(e.to_string()))?;
-        let library = Library::open(swarm, options, config.clone())?;
+        let library = Library::open(swarms, options, config.clone())?;
         library.reconfigure(config);
-        Ok(Self {
+        let engine = Self {
             network,
+            direct,
+            direct_port,
             library,
             http,
-        })
+        };
+        engine.listen_directly(engine.library.any_direct());
+        Ok(engine)
+    }
+
+    pub const fn direct_port(&self) -> u16 {
+        self.direct_port
+    }
+
+    /// The server's own port is open only while a torrent needs it.
+    fn listen_directly(&self, enabled: bool) {
+        self.direct.set_incoming(IncomingConfig {
+            enabled,
+            port: self.direct_port,
+            upnp: false,
+        });
+    }
+
+    pub async fn add(&self, request: &AddRequest) -> Result<Arc<Entry>, Error> {
+        let known = self.library.get(&request.info_hash).is_ok();
+        if !known && request.torrent_base64.is_none() && !request.direct {
+            self.connected().await?;
+        }
+        let entry = self.library.add(request).await?;
+        if entry.record().direct {
+            self.listen_directly(true);
+        }
+        Ok(entry)
+    }
+
+    /// Whether it can do what it is there for: a server with only private torrents that skip
+    /// the VPN needs none.
+    pub fn healthy(&self) -> Result<(), String> {
+        let vpn = self.vpn();
+        if vpn.connected || (!vpn.configured && self.library.any_direct()) {
+            return Ok(());
+        }
+        Err(vpn.reason.unwrap_or_default())
     }
 
     pub fn reconfigure(&self, config: EngineConfig) {
@@ -165,12 +226,10 @@ impl Engine {
 
     /// What `elapsed` since the last call changes.
     pub fn upkeep(&self, elapsed: Duration) {
-        let online = self.vpn().connected;
-        self.library
-            .tend(if online { elapsed } else { Duration::ZERO });
-        if online {
-            self.library.count_stalls(elapsed);
-        }
+        self.library.set_vpn_up(self.vpn().connected);
+        self.library.tend(elapsed);
+        self.library.count_stalls(elapsed);
+        self.listen_directly(self.library.any_direct());
     }
 
     pub async fn tend(self: Arc<Self>) {
@@ -193,10 +252,11 @@ impl Engine {
         }
     }
 
-    /// Says goodbye to trackers, then closes the tunnel.
+    /// Says goodbye to trackers, then closes the connections.
     pub async fn shutdown(&self) {
         self.library.shutdown().await;
         self.network.shutdown();
+        self.direct.shutdown();
     }
 }
 

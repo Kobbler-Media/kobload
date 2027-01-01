@@ -56,6 +56,25 @@ async fn emptied_settings_are_cleared() {
 }
 
 #[tokio::test]
+async fn a_site_skips_the_vpn_only_while_its_settings_say_so() {
+    let server = TestServer::start().await;
+    let admin = server.admin_client();
+    let skip = site(&json!({ "skip_vpn": true }));
+    let created = admin.post_json("/api/v1/indexer-sources", &skip).await;
+    let created = created.json::<Value>();
+    assert_eq!(created["skip_vpn"], true);
+    let path = format!(
+        "/api/v1/indexer-sources/{}",
+        created["id"].as_str().unwrap()
+    );
+    for (body, expected) in [(site(&json!({})), false), (skip, true)] {
+        let saved = admin.put_json(&path, &body).await.json::<Value>();
+        assert_eq!(saved["skip_vpn"], expected);
+    }
+    server.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_download_app_that_does_not_exist_is_refused() {
     let server = TestServer::start().await;
     let admin = server.admin_client();

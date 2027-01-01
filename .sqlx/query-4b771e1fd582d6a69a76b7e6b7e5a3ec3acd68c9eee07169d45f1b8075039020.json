@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE indexer_sources SET\n            name = COALESCE($2, name),\n            handler_type = COALESCE($3, handler_type),\n            handler_config = COALESCE($4, handler_config),\n            category_ids = CASE WHEN $15 THEN $5 ELSE category_ids END,\n            media_type_ids = COALESCE($6, media_type_ids),\n            enabled = COALESCE($7, enabled),\n            priority = COALESCE($8, priority),\n            seed_ratio = CASE WHEN $16 THEN $9 ELSE seed_ratio END,\n            seed_time_minutes = CASE WHEN $17 THEN $10 ELSE seed_time_minutes END,\n            search_mode = COALESCE($11, search_mode),\n            auto_throttle = COALESCE($12, auto_throttle),\n            api_limit_daily = CASE WHEN $18 THEN $13 ELSE api_limit_daily END,\n            debrid_mode = COALESCE($14, debrid_mode),\n            download_client_id = CASE WHEN $19 THEN $20 ELSE download_client_id END,\n            skip_vpn = COALESCE($21, skip_vpn),\n            tracker_access = CASE\n                WHEN $4->>'base_url' IS DISTINCT FROM handler_config->>'base_url' AND $4 IS NOT NULL\n                THEN NULL ELSE tracker_access END\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int4Array",
+        "UuidArray",
+        "Bool",
+        "Int4",
+        "Float8",
+        "Int4",
+        "Text",
+        "Bool",
+        "Int4",
+        "Text",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b771e1fd582d6a69a76b7e6b7e5a3ec3acd68c9eee07169d45f1b8075039020"
+}

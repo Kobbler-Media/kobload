@@ -18,6 +18,7 @@ const GRAB: NewDownload<'static> = NewDownload {
     title: "Film.2026.1080p.WEB-DL-GRP",
     password: None,
     private: false,
+    skip_vpn: false,
 };
 
 struct Fixture {

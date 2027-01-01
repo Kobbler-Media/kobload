@@ -243,6 +243,7 @@ async fn the_download_client_runs_a_job_and_maps_engine_errors() {
         title: "Feature.2026.1080p.WEB-DL-GRP",
         password: None,
         private: false,
+        skip_vpn: false,
     };
 
     let added = rig

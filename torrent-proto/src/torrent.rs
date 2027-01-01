@@ -18,6 +18,9 @@ pub struct AddRequest {
     /// place its peers come from, so it needs `torrent_base64`.
     #[serde(default)]
     pub private: bool,
+    /// Uses the server's own connection instead of the VPN. Only with `private`.
+    #[serde(default)]
+    pub direct: bool,
     /// Overrides the engine's own seeding goals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<SeedGoals>,
@@ -39,6 +42,7 @@ impl std::fmt::Debug for AddRequest {
             .field("info_hash", &self.info_hash)
             .field("category", &self.category)
             .field("private", &self.private)
+            .field("direct", &self.direct)
             .field("seed", &self.seed)
             .finish_non_exhaustive()
     }

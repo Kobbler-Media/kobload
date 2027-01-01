@@ -85,15 +85,20 @@ async fn transmission_client(pool: &PgPool) -> Result<DownloadClientConfig, Stri
 }
 
 /// The app the listing's site names, if it names one that works.
-async fn picked(pool: &PgPool, listing: &Listing) -> Result<Option<DownloadClientConfig>, String> {
+async fn picked(
+    ctx: &StreamResolveContext<'_>,
+    listing: &Listing,
+) -> Result<Option<DownloadClientConfig>, String> {
     let Some(id) = listing.indexer_source_id else {
         return Ok(None);
     };
-    let source = watch::get_indexer_source_by_id(pool, id)
+    let site = watch::get_indexer_source_by_id(ctx.pool, id)
         .await
         .map_err(|e| e.to_string())?;
-    match source.and_then(|s| s.download_client_id) {
-        Some(id) => picked_client(pool, id).await.map_err(|e| e.to_string()),
+    match site {
+        Some(site) => picked_client(ctx.pool, ctx.indexers, &site)
+            .await
+            .map_err(|e| e.to_string()),
         None => Ok(None),
     }
 }
@@ -164,7 +169,7 @@ async fn start(
         .await
         .map_err(|e| e.to_string())?
         .ok_or("That torrent is no longer listed; search again")?;
-    let picked = picked(ctx.pool, &listing).await?;
+    let picked = picked(ctx, &listing).await?;
     // The site's choice is left to the submission, which knows what to do when it cannot be used.
     let client_id = match picked {
         Some(_) => None,

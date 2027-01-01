@@ -140,8 +140,8 @@ pub async fn submit_download(
             format!("no enabled download client for protocol {protocol}"),
         )
     })?;
-    let private = listed
-        .private_on(ctx.indexers, &download_client)
+    let terms = listed
+        .terms_on(ctx.indexers, &download_client)
         .map_err(|refusal| DownloadServiceError::new(StatusCode::BAD_REQUEST, refusal))?;
 
     // Debrid client uses protocol "torrent" so this check still works
@@ -256,7 +256,8 @@ pub async fn submit_download(
         id,
         title: &input.name,
         password: release_password(input.release_payload.as_ref()),
-        private,
+        private: terms.private,
+        skip_vpn: terms.skip_vpn,
     };
     // Boxed: inline, this future overflows the 2 MB test-thread stack in debug builds.
     let payload = Box::pin(fetch_unless_paused(
@@ -787,8 +788,8 @@ pub async fn retry_submission(
         indexer: listed_by_index(download.release_payload.as_ref()).unwrap_or_default(),
         source: listed_by.as_ref(),
     };
-    let private = listed
-        .private_on(indexers, client)
+    let terms = listed
+        .terms_on(indexers, client)
         .map_err(|refusal| DownloadClientError::Message(refusal.to_string()))?;
     let context = crate::helpers::download_url_context_for_indexer_source(pool, source)
         .await
@@ -805,7 +806,8 @@ pub async fn retry_submission(
         id: download.id,
         title: &download.name,
         password: release_password(download.release_payload.as_ref()),
-        private,
+        private: terms.private,
+        skip_vpn: terms.skip_vpn,
     };
     if is_magnet_url(&download_url) {
         return handler

@@ -30,7 +30,22 @@ pub fn options(dir: &tempfile::TempDir) -> LibraryOptions {
         data_dir: dir.path().join("data"),
         download_dir: dir.path().join("downloads"),
         free_space_floor: 0,
+        direct_port: free_port(),
     }
+}
+
+async fn loopback(config: NetworkConfig) -> Network {
+    let options = NetworkOptions {
+        loopback_only: true,
+        ..NetworkOptions::default()
+    };
+    Network::start(config, options).await.unwrap()
+}
+
+/// Free a moment ago.
+pub fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
 }
 
 impl Service {
@@ -56,16 +71,27 @@ impl Service {
     }
 
     async fn start(dir: Arc<tempfile::TempDir>, config: EngineConfig, trackers: bool) -> Self {
-        let network = Network::start(
-            NetworkConfig::default(),
-            NetworkOptions {
-                loopback_only: true,
-                ..NetworkOptions::default()
-            },
-        )
-        .await
-        .unwrap();
-        let engine = Engine::start_on(network, options(&dir), config, |swarm| {
+        let vpn = loopback(NetworkConfig::default()).await;
+        Self::behind(vpn, dir, config, trackers).await
+    }
+
+    /// The VPN carries nothing; the server's own connection works.
+    pub async fn without_vpn(dir: Arc<tempfile::TempDir>, config: EngineConfig) -> Self {
+        let vpn = loopback(NetworkConfig {
+            hold: Some("no VPN".to_owned()),
+            ..NetworkConfig::default()
+        });
+        Self::behind(vpn.await, dir, config, true).await
+    }
+
+    async fn behind(
+        vpn: Network,
+        dir: Arc<tempfile::TempDir>,
+        config: EngineConfig,
+        trackers: bool,
+    ) -> Self {
+        let direct = loopback(NetworkConfig::default()).await;
+        let engine = Engine::start_on(vpn, direct, options(&dir), config, |swarm| {
             swarm.enable_dht = false;
             swarm.enable_trackers = trackers;
             swarm.allow_local_trackers = true;

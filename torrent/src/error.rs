@@ -16,6 +16,8 @@ pub enum Error {
     InfoHash,
     #[error("the torrent is not the one asked for")]
     Mismatch,
+    #[error("only torrents from a private site can skip the VPN")]
+    PublicDirect,
     #[error("the category must be one folder name")]
     Category,
     #[error("the .torrent is not valid base64")]
@@ -52,6 +54,7 @@ impl Error {
                 (S::NOT_FOUND, "unknown_file")
             }
             Self::InfoHash | Self::Magnet(_) => (S::BAD_REQUEST, "invalid_magnet"),
+            Self::PublicDirect => (S::BAD_REQUEST, "public_direct"),
             Self::Category => (S::BAD_REQUEST, "invalid_category"),
             Self::Encoding => (S::BAD_REQUEST, "invalid_base64"),
             Self::Mismatch => (S::UNPROCESSABLE_ENTITY, "mismatch"),

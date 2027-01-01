@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id\n        FROM indexer_sources WHERE enabled = true AND debrid_mode IN ('always', 'both') ORDER BY priority DESC, name",
+  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id, skip_vpn\n        FROM indexer_sources WHERE handler_type = $1",
   "describe": {
     "columns": [
       {
@@ -321,10 +321,23 @@
             "name": "download_client_id"
           }
         }
+      },
+      {
+        "ordinal": 29,
+        "name": "skip_vpn",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "indexer_sources",
+            "name": "skip_vpn"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
       false,
@@ -355,8 +368,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "1ea0272342af4fa3019522702e0bc9d409c6554c6dcbc368a9c844706e901003"
+  "hash": "1c728635aec84064a86332fbc48dcd331510915086c158099b84e773901cc0ea"
 }

@@ -47,6 +47,7 @@ async fn backlog_keeps_searching_sources_until_a_release_reaches_the_profile_cut
             auto_throttle: None,
             api_limit_daily: None,
             download_client_id: None,
+            skip_vpn: false,
         },
     )
     .await

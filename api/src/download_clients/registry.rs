@@ -30,6 +30,8 @@ pub struct NewDownload<'a> {
     pub password: Option<&'a str>,
     /// From a private site.
     pub private: bool,
+    /// For our engine: fetched on the server's own connection.
+    pub skip_vpn: bool,
 }
 
 #[async_trait]

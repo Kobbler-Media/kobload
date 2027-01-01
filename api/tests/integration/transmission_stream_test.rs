@@ -547,6 +547,29 @@ async fn a_private_play_on_our_engine_is_one_download_with_its_seeding_rules() {
 }
 
 #[tokio::test]
+async fn a_site_that_skips_the_vpn_plays_without_one() {
+    for (skip, offered) in [(true, 1), (false, 0)] {
+        let rig = Rig::picked("torrentday", "engine", "torrent").await;
+        let pool = &rig.tv.server.pool;
+        VpnSettings::default().save(pool).await.unwrap();
+        sqlx::query("UPDATE indexer_sources SET skip_vpn = $1")
+            .bind(skip)
+            .execute(pool)
+            .await
+            .unwrap();
+        rig.list(vec![rig.linked_episode().await]);
+        let options = rig.options().await;
+        assert_eq!(options.len(), offered, "{options:#?}");
+        for option in options {
+            let (status, body) = rig.resolve(&option.release_key.unwrap(), "user").await;
+            assert_eq!(status, 200, "{body}");
+            assert!(rig.engine.added.lock().unwrap()[0].direct);
+        }
+        rig.tv.server.cleanup().await;
+    }
+}
+
+#[tokio::test]
 async fn a_play_says_why_the_tracker_turned_our_engine_away() {
     let rig = Rig::picked("torrentday", "transmission_for_private", "torrent").await;
     rig.list(vec![rig.linked_episode().await]);

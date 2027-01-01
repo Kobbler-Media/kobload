@@ -15,11 +15,7 @@ pub async fn add(
     State(state): State<AppState>,
     Json(request): Json<AddRequest>,
 ) -> Result<Json<TorrentStatus>, Error> {
-    let known = state.engine.library.get(&request.info_hash).is_ok();
-    if !known && request.torrent_base64.is_none() {
-        state.engine.connected().await?;
-    }
-    Ok(Json(state.engine.library.add(&request).await?.status()))
+    Ok(Json(state.engine.add(&request).await?.status()))
 }
 
 pub async fn scrape(
@@ -114,10 +110,8 @@ pub async fn public_ip(State(state): State<AppState>) -> Result<Json<serde_json:
 }
 
 pub async fn healthz(State(state): State<AppState>) -> (StatusCode, String) {
-    let vpn = state.engine.vpn();
-    if vpn.connected {
-        return (StatusCode::OK, "ok".to_owned());
+    match state.engine.healthy() {
+        Ok(()) => (StatusCode::OK, "ok".to_owned()),
+        Err(reason) => (StatusCode::SERVICE_UNAVAILABLE, format!("vpn: {reason}")),
     }
-    let reason = vpn.reason.unwrap_or_default();
-    (StatusCode::SERVICE_UNAVAILABLE, format!("vpn: {reason}"))
 }

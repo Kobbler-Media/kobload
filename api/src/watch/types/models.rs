@@ -94,6 +94,7 @@ pub struct IndexerSource {
     pub debrid_mode: String,
     pub tracker_access: Option<String>,
     pub download_client_id: Option<Uuid>,
+    pub skip_vpn: bool,
 }
 
 /// Database model for watch matches

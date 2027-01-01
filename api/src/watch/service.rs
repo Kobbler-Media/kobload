@@ -2181,6 +2181,7 @@ fn synthetic_hash_index_source() -> watch_repo::IndexerSourceRow {
         debrid_mode: "always".to_string(),
         tracker_access: None,
         download_client_id: None,
+        skip_vpn: false,
     }
 }
 
@@ -2233,6 +2234,7 @@ async fn check_indexer_source(
                 debrid_mode: source.debrid_mode.clone(),
                 tracker_access: source.tracker_access.clone(),
                 download_client_id: source.download_client_id,
+                skip_vpn: false,
             };
             let result = super::prowlarr_rss::check_prowlarr_rss_with_watermark(
                 pool,

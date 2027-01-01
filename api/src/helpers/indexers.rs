@@ -278,6 +278,7 @@ mod tests {
             api_limit_daily: None,
             debrid_mode: None,
             download_client_id: None,
+            skip_vpn: false,
         };
         let id = watch_repo::create_indexer_source(&pool, input)
             .await
@@ -316,6 +317,7 @@ mod tests {
             api_limit_daily: None,
             debrid_mode: None,
             download_client_id: None,
+            skip_vpn: false,
         };
         let id = watch_repo::create_indexer_source(&pool, input)
             .await

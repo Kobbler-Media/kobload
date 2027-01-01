@@ -39,6 +39,8 @@ pub struct IndexerSourceRow {
     pub tracker_access: Option<String>,
     /// The download app that takes its releases; `None` lets kobload pick.
     pub download_client_id: Option<Uuid>,
+    /// Our engine fetches its torrents without the VPN, if the site is private.
+    pub skip_vpn: bool,
 }
 
 /// Input for creating/updating an indexer source.
@@ -58,6 +60,7 @@ pub struct IndexerSourceInput {
     pub api_limit_daily: Option<i32>,
     pub debrid_mode: Option<String>,
     pub download_client_id: Option<Uuid>,
+    pub skip_vpn: bool,
 }
 
 /// Input for updating an indexer source (all fields optional).
@@ -77,6 +80,7 @@ pub struct IndexerSourceUpdate {
     pub api_limit_daily: Option<Option<i32>>,
     pub debrid_mode: Option<String>,
     pub download_client_id: Option<Option<Uuid>>,
+    pub skip_vpn: Option<bool>,
 }
 
 /// List all indexer sources.
@@ -94,7 +98,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access, download_client_id
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id, skip_vpn
         FROM indexer_sources ORDER BY name"#
     )
     .fetch_all(exec)
@@ -117,7 +121,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access, download_client_id
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id, skip_vpn
         FROM indexer_sources WHERE enabled = true AND debrid_mode != 'always' ORDER BY priority DESC, name"#
     )
     .fetch_all(exec)
@@ -151,7 +155,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access, download_client_id
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id, skip_vpn
         FROM indexer_sources WHERE enabled = true AND debrid_mode IN ('always', 'both') ORDER BY priority DESC, name"#
     )
     .fetch_all(exec)
@@ -177,7 +181,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access, download_client_id
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id, skip_vpn
         FROM indexer_sources WHERE handler_type = $1"#,
         handler_type
     )
@@ -201,7 +205,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access, download_client_id
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id, skip_vpn
         FROM indexer_sources WHERE id = $1"#,
         id
     )
@@ -227,7 +231,7 @@ where
                capabilities, caps_fetched_at, api_limit_daily,
                api_calls_today, last_api_reset_at as "last_api_reset_at!",
                search_mode as "search_mode!", auto_throttle as "auto_throttle!",
-               debrid_mode as "debrid_mode!", tracker_access, download_client_id
+               debrid_mode as "debrid_mode!", tracker_access, download_client_id, skip_vpn
         FROM indexer_sources
         WHERE enabled = TRUE
           AND handler_type != 'prowlarr'
@@ -255,9 +259,10 @@ where
         r#"
         INSERT INTO indexer_sources
             (id, name, handler_type, handler_config, category_ids, media_type_ids, enabled, priority,
-             seed_ratio, seed_time_minutes, search_mode, auto_throttle, api_limit_daily, debrid_mode, download_client_id)
+             seed_ratio, seed_time_minutes, search_mode, auto_throttle, api_limit_daily, debrid_mode, download_client_id,
+             skip_vpn)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-                COALESCE($11, 'full'), COALESCE($12, TRUE), $13, COALESCE($14, 'never'), $15)
+                COALESCE($11, 'full'), COALESCE($12, TRUE), $13, COALESCE($14, 'never'), $15, $16)
         "#,
         id,
         &input.name,
@@ -274,6 +279,7 @@ where
         input.api_limit_daily,
         input.debrid_mode.as_deref(),
         input.download_client_id,
+        input.skip_vpn,
     )
     .execute(exec)
     .await?;
@@ -306,6 +312,7 @@ where
             api_limit_daily = CASE WHEN $18 THEN $13 ELSE api_limit_daily END,
             debrid_mode = COALESCE($14, debrid_mode),
             download_client_id = CASE WHEN $19 THEN $20 ELSE download_client_id END,
+            skip_vpn = COALESCE($21, skip_vpn),
             tracker_access = CASE
                 WHEN $4->>'base_url' IS DISTINCT FROM handler_config->>'base_url' AND $4 IS NOT NULL
                 THEN NULL ELSE tracker_access END
@@ -331,6 +338,7 @@ where
         input.api_limit_daily.is_some(),
         input.download_client_id.is_some(),
         input.download_client_id.flatten(),
+        input.skip_vpn,
     )
     .execute(exec)
     .await?;

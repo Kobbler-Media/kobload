@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id\n        FROM indexer_sources ORDER BY name",
+  "query": "SELECT id, name, handler_type, handler_config, category_ids, media_type_ids,\n               enabled as \"enabled!\", last_check_at, last_error, state,\n               created_at as \"created_at!\", priority,\n               last_success_at, last_failure_at, consecutive_failures,\n               seed_ratio, seed_time_minutes, rate_limited_until, auth_failed_at,\n               capabilities, caps_fetched_at, api_limit_daily,\n               api_calls_today, last_api_reset_at as \"last_api_reset_at!\",\n               search_mode as \"search_mode!\", auto_throttle as \"auto_throttle!\",\n               debrid_mode as \"debrid_mode!\", tracker_access, download_client_id, skip_vpn\n        FROM indexer_sources WHERE enabled = true AND debrid_mode IN ('always', 'both') ORDER BY priority DESC, name",
   "describe": {
     "columns": [
       {
@@ -321,6 +321,17 @@
             "name": "download_client_id"
           }
         }
+      },
+      {
+        "ordinal": 29,
+        "name": "skip_vpn",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "indexer_sources",
+            "name": "skip_vpn"
+          }
+        }
       }
     ],
     "parameters": {
@@ -355,8 +366,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "2b6dc5da315f8f9f56f1f0a9136b9a6fd8500ad4b1d46e77cf053f781bcc6b81"
+  "hash": "4c3c2a1064152366353aeb9fc8c5a79533499bf36c820114d511de3167fdd5ef"
 }

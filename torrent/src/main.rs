@@ -28,6 +28,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         data_dir: settings.data_dir,
         download_dir: settings.download_dir,
         free_space_floor: settings.free_space_floor,
+        direct_port: settings.direct_port,
     };
     let engine = Arc::new(Engine::start(options, pull.stored().clone()).await?);
     let state = AppState::new(

@@ -49,6 +49,7 @@ impl TorrentHandler {
         let request = AddRequest {
             category: Some(category.to_string()),
             private: download.private,
+            direct: download.skip_vpn,
             seed: (goals != SeedGoals::default()).then_some(goals),
             ..torrent
         };

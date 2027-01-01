@@ -29,6 +29,7 @@ async fn create_source(pool: &sqlx::PgPool, name: &str) -> Uuid {
             api_limit_daily: None,
             debrid_mode: None,
             download_client_id: None,
+            skip_vpn: false,
         },
     )
     .await

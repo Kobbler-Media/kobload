@@ -119,7 +119,8 @@ async fn never_reaches_the_local_network() {
         .await
         .unwrap();
     let dir = std::sync::Arc::new(tempfile::tempdir().unwrap());
-    let engine = Engine::start_on(network, options(&dir), EngineConfig::default(), |swarm| {
+    let (direct, config) = (network.clone(), EngineConfig::default());
+    let engine = Engine::start_on(network, direct, options(&dir), config, |swarm| {
         swarm.enable_dht = false;
         swarm.enable_trackers = false;
     })

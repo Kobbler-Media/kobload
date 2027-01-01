@@ -38,6 +38,7 @@ async fn add_site(rig: &UsenetRig, name: &str, handler_type: &str) -> Uuid {
             auto_throttle: None,
             api_limit_daily: None,
             download_client_id: None,
+            skip_vpn: false,
         },
     )
     .await

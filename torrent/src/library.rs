@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -28,11 +29,21 @@ pub struct LibraryOptions {
     pub download_dir: PathBuf,
     /// Downloads wait while the disk has less than this free.
     pub free_space_floor: u64,
+    /// Where peers reach the torrents that skip the VPN.
+    pub direct_port: u16,
+}
+
+/// Peers on each of the service's two connections.
+pub struct Swarms {
+    pub vpn: Swarm,
+    /// The server's own connection, for private torrents that skip the VPN.
+    pub direct: Swarm,
 }
 
 /// Every torrent the service knows.
 pub struct Library {
-    swarm: Swarm,
+    swarms: Swarms,
+    vpn_up: AtomicBool,
     records: Records,
     options: LibraryOptions,
     config: RwLock<EngineConfig>,
@@ -81,12 +92,13 @@ fn one_folder(name: &str) -> bool {
 impl Library {
     /// Picks up the torrents of the last run.
     pub fn open(
-        swarm: Swarm,
+        swarms: Swarms,
         options: LibraryOptions,
         config: EngineConfig,
     ) -> Result<Self, Error> {
         let library = Self {
-            swarm,
+            swarms,
+            vpn_up: AtomicBool::new(true),
             records: Records::open(options.data_dir.join("torrents"))?,
             options,
             config: RwLock::new(config),
@@ -120,12 +132,12 @@ impl Library {
             .clone()
     }
 
+    /// The swarms share their limits, so setting one's sets both.
     pub fn reconfigure(&self, config: EngineConfig) {
         use std::num::NonZeroU32;
-        self.swarm
-            .set_download_limit(config.download_limit_bps.and_then(NonZeroU32::new));
-        self.swarm
-            .set_upload_limit(config.upload_limit_bps.and_then(NonZeroU32::new));
+        let swarm = &self.swarms.vpn;
+        swarm.set_download_limit(config.download_limit_bps.and_then(NonZeroU32::new));
+        swarm.set_upload_limit(config.upload_limit_bps.and_then(NonZeroU32::new));
         *self.config.write().unwrap_or_else(PoisonError::into_inner) = config;
     }
 
@@ -156,6 +168,9 @@ impl Library {
     /// Adds a torrent, fetching its metadata from the swarm unless the request carries it.
     /// Adding one that is known claims it for the request's category.
     pub async fn add(&self, request: &AddRequest) -> Result<Arc<Entry>, Error> {
+        if request.direct && !request.private {
+            return Err(Error::PublicDirect);
+        }
         let hash = info_hash(request)?;
         if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Error::InfoHash);
@@ -195,6 +210,7 @@ impl Library {
             seeding_seconds: 0,
             paused: false,
             private: meta.private,
+            direct: request.direct,
             seed: request.seed,
         };
         self.records.save_torrent(&hash, &torrent)?;
@@ -227,7 +243,8 @@ impl Library {
         let mut magnet = Magnet::parse(request.magnet.as_deref().unwrap_or(&bare))?;
         self.add_trackers(&mut magnet.trackers);
         let found = self
-            .swarm
+            .swarms
+            .vpn
             .fetch_metadata(&magnet, METADATA_DEADLINE)
             .await?;
         Ok((found.torrent, found.meta, found.peers))
@@ -242,7 +259,8 @@ impl Library {
             .filter_map(|h| parse(h))
             .collect();
         let wait = Duration::from_millis(request.wait_ms).min(SCRAPE_LIMIT);
-        self.swarm
+        self.swarms
+            .vpn
             .scrape(&trackers, &hashes, wait)
             .await
             .into_iter()
@@ -277,7 +295,12 @@ impl Library {
             self.add_trackers(&mut meta.trackers);
         }
         let hash = record.info_hash.clone();
-        let torrent = self.swarm.add(meta, peers)?;
+        let swarm = if record.direct && record.private {
+            &self.swarms.direct
+        } else {
+            &self.swarms.vpn
+        };
+        let torrent = swarm.add(meta, peers)?;
         torrent.set_upload_enabled(true);
         let entry = Arc::new(Entry::new(torrent, record));
         entry.plan();
@@ -306,9 +329,25 @@ impl Library {
         Ok(())
     }
 
+    /// Without the VPN, time stands still for the torrents that need it.
+    pub fn set_vpn_up(&self, up: bool) {
+        self.vpn_up.store(up, Ordering::Relaxed);
+    }
+
+    fn online(&self, record: &Record) -> bool {
+        record.direct || self.vpn_up.load(Ordering::Relaxed)
+    }
+
+    /// Whether any torrent skips the VPN.
+    pub fn any_direct(&self) -> bool {
+        self.all().iter().any(|entry| entry.record().direct)
+    }
+
     pub fn count_stalls(&self, elapsed: Duration) {
         for entry in self.all() {
-            entry.count_stall(elapsed);
+            if self.online(&entry.record()) {
+                entry.count_stall(elapsed);
+            }
         }
     }
 
@@ -410,7 +449,7 @@ impl Library {
             minutes: config.seed_minutes,
         });
         let finished = seeded_enough(&record, entry.torrent.meta().total_len, goals);
-        if !finished && entry.torrent.tracker_error().is_none() {
+        if !finished && self.online(&record) && entry.torrent.tracker_error().is_none() {
             entry.update(|r| r.seeding_seconds += elapsed.as_secs());
         }
         entry.set_finished(finished);
@@ -418,7 +457,10 @@ impl Library {
 
     pub async fn shutdown(&self) {
         self.save();
-        self.swarm.shutdown_async().await;
+        tokio::join!(
+            self.swarms.vpn.shutdown_async(),
+            self.swarms.direct.shutdown_async(),
+        );
     }
 }
 
@@ -447,6 +489,7 @@ mod tests {
             seeding_seconds,
             paused: false,
             private: false,
+            direct: false,
             seed: None,
         };
         for (uploaded, seconds, ratio, minutes, enough) in [
