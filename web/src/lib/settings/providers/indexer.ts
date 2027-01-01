@@ -89,6 +89,7 @@ export type IndexerDraft = {
 	seed_hours: number | null;
 	/** Empty lets kobload pick. */
 	download_client_id: string;
+	skip_vpn: boolean;
 	search_mode: SearchMode;
 	debrid_mode: DebridMode;
 	auto_throttle: boolean;
@@ -124,6 +125,7 @@ export function indexerDraft(
 		seed_ratio: src?.seed_ratio ?? null,
 		seed_hours: src?.seed_time_minutes == null ? null : +(src.seed_time_minutes / 60).toFixed(2),
 		download_client_id: src?.download_client_id ?? '',
+		skip_vpn: src?.skip_vpn ?? false,
 		search_mode: src?.search_mode ?? 'full',
 		debrid_mode: src?.debrid_mode ?? ((s(prefill.debrid_mode) || 'never') as DebridMode),
 		auto_throttle: src?.auto_throttle ?? true,
@@ -131,6 +133,13 @@ export function indexerDraft(
 		enabled: src?.enabled ?? true
 	};
 }
+
+/** Skipping the VPN was agreed to for one app, so it does not come back with a later choice. */
+export const withApp = (d: IndexerDraft, app: string): IndexerDraft => ({
+	...d,
+	download_client_id: app,
+	skip_vpn: false
+});
 
 /** Where a catalogue "needs" key lives in the draft: a site definition's own setting, a top-level field, or a schema field. */
 export function needValue(d: IndexerDraft, key: string): string {
@@ -212,6 +221,7 @@ export function indexerPayload(d: IndexerDraft, handlers: IndexerHandler[]): Ind
 		seed_ratio: d.seed_ratio ?? null,
 		seed_time_minutes: d.seed_hours == null ? null : Math.round(d.seed_hours * 60),
 		download_client_id: d.download_client_id || null,
+		skip_vpn: d.skip_vpn,
 		search_mode: d.search_mode,
 		debrid_mode: d.debrid_mode,
 		auto_throttle: d.auto_throttle,

@@ -28,6 +28,7 @@ import {
 	prowlarrFeeds,
 	setNeed,
 	visibleIndexers,
+	withApp,
 	withDefaults
 } from './indexer.js';
 import {
@@ -95,6 +96,7 @@ const source = (o: Partial<IndexerSource> = {}): IndexerSource => ({
 	debrid_mode: 'never',
 	tracker_access: null,
 	download_client_id: null,
+	skip_vpn: false,
 	created_at: '',
 	...o
 });
@@ -376,6 +378,16 @@ describe('indexers', () => {
 		expect(
 			indexerPayload({ ...d, download_client_id: '' }, handlers).download_client_id
 		).toBeNull();
+	});
+
+	it('keeps skipping the VPN until another app is picked', () => {
+		const d = indexerDraft(source({ download_client_id: 'c1', skip_vpn: true }));
+		expect(indexerPayload(d, handlers).skip_vpn).toBe(true);
+		expect(indexerPayload(withApp(d, 'c2'), handlers)).toMatchObject({
+			download_client_id: 'c2',
+			skip_vpn: false
+		});
+		expect(indexerDraft().skip_vpn).toBe(false);
 	});
 
 	it.each([

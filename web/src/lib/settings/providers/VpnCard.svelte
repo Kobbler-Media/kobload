@@ -119,7 +119,7 @@
 	{#if vpn.configured && usable}
 		<SettingRow
 			label="Torrents on the built-in engine"
-			help="Always through the VPN. If it drops, they stop until it is back."
+			help="Always through the VPN, except for private sites you set to skip it. If it drops, the rest stop until it is back."
 		>
 			<Switch checked label="Torrents through the VPN" disabled onchange={() => {}} />
 		</SettingRow>

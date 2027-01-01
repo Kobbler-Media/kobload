@@ -30,6 +30,8 @@ export type IndexerSource = {
 	tracker_access: TrackerAccess | null;
 	/** The download app that takes its releases; null lets kobload pick. */
 	download_client_id: string | null;
+	/** The built-in engine fetches its torrents without the VPN, if the site is private. */
+	skip_vpn: boolean;
 	created_at: string;
 };
 
@@ -52,6 +54,7 @@ export type IndexerInput = {
 	auto_throttle: boolean;
 	api_limit_daily: number | null;
 	download_client_id: string | null;
+	skip_vpn: boolean;
 };
 
 export type HandlerField = {

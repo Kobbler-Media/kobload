@@ -56,6 +56,7 @@
 		setNeed,
 		TESTABLE,
 		usesSchema,
+		withApp,
 		withDefaults
 	} from './indexer.js';
 
@@ -184,7 +185,7 @@
 	);
 
 	function setHandler(v: string) {
-		d = withDefaults({ ...d, handler_type: v, download_client_id: '' }, definitions, handlers);
+		d = withDefaults({ ...withApp(d, ''), handler_type: v }, definitions, handlers);
 		checker.reset();
 	}
 
@@ -493,17 +494,34 @@
 							? 'Takes everything from this site, for downloads and for streaming.'
 							: 'The built-in engine for public torrents, Transmission for private ones, or as you set it under Torrents.'}
 					>
-						<select id="{id}-app" class="select" bind:value={d.download_client_id}>
+						<select
+							id="{id}-app"
+							class="select"
+							bind:value={() => d.download_client_id, (v) => (d = withApp(d, v))}
+						>
 							{#each apps as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
 						</select>
 					</Field>
 					{#if risky}
 						<p class="risk" role="note">
-							Check this site's rules first. Many private sites only allow certain apps, and some
-							don't allow VPNs. The built-in engine always says what it is, so the site could turn
-							it away or warn your account. Few peers can reach it through a VPN, so a seeding time
-							is easier to meet than a ratio.
+							Check this site's rules first. Many private sites only allow certain apps. The
+							built-in engine always says what it is, so the site could turn it away or warn your
+							account.
+							{#if !d.skip_vpn}
+								Some sites don't allow VPNs, and few peers can reach you through one, so a seeding
+								time is easier to meet than a ratio.
+							{/if}
 						</p>
+						<SettingRow
+							label="Skip the VPN"
+							help="This site and everyone sharing its torrents will see your home address. Torrents you already have stay on the connection they started on. To let more peers reach you, forward TCP port 51414 on your router."
+						>
+							<Switch
+								checked={d.skip_vpn}
+								label="Skip the VPN"
+								onchange={(v) => (d.skip_vpn = v)}
+							/>
+						</SettingRow>
 					{/if}
 				{/if}
 				<FieldGrid>
