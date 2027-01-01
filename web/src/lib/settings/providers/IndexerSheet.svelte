@@ -15,6 +15,7 @@
 		type Check
 	} from '@koblibs/ui';
 	import { getCatalog } from '#lib/api/catalog.js';
+	import { listClients, type DownloadClient } from '#lib/api/clients.js';
 	import {
 		createIndexer,
 		deleteIndexer,
@@ -33,6 +34,7 @@
 	import type { CatalogEntry, CatalogKind } from '#lib/api/types.js';
 	import CatalogPicker from './CatalogPicker.svelte';
 	import { Checker } from './checker.svelte.js';
+	import { TORRENT_ENGINE } from './client.js';
 	import ChecksPanel from './ChecksPanel.svelte';
 	import { filledIn, testTicks } from './checks.js';
 	import DynamicField from './DynamicField.svelte';
@@ -41,12 +43,14 @@
 	import FilledIn from './FilledIn.svelte';
 	import {
 		accessOptions,
+		appsFor,
 		DEBRID_MODES,
 		FALLBACK_HANDLERS,
 		handlerConfig,
 		indexerDraft,
 		indexerPayload,
 		indexerProblem,
+		isPrivateSite,
 		needValue,
 		SEARCH_MODES,
 		setNeed,
@@ -69,6 +73,7 @@
 	let handlers = $state<IndexerHandler[]>(FALLBACK_HANDLERS);
 	let definitions = $state<Definition[]>([]);
 	let mediaTypes = $state<MediaType[]>([]);
+	let clients = $state<DownloadClient[]>([]);
 	let catalogs = $state<Record<'indexer' | 'torrent_site', CatalogEntry[]>>({
 		indexer: [],
 		torrent_site: []
@@ -85,16 +90,18 @@
 
 	onMount(async () => {
 		const quiet = <T,>(p: Promise<T>) => maybe(p).catch(() => undefined);
-		const [h, defs, mts, ix, ts] = await Promise.all([
+		const [h, defs, mts, cs, ix, ts] = await Promise.all([
 			quiet(listIndexerHandlers()),
 			quiet(listDefinitions()),
 			quiet(listMediaTypes()),
+			quiet(listClients()),
 			editing ? undefined : quiet(getCatalog('indexer')),
 			editing ? undefined : quiet(getCatalog('torrent_site'))
 		]);
 		if (h?.length) handlers = h;
 		definitions = defs ?? [];
 		mediaTypes = mts ?? [];
+		clients = cs ?? [];
 		catalogs = { indexer: ix?.items ?? [], torrent_site: ts?.items ?? [] };
 		if (!editing && !catalogs.indexer.length && !catalogs.torrent_site.length) pick(null);
 		if (editing) {
@@ -170,8 +177,14 @@
 	const typeOptions = $derived(handlers.map((h) => ({ value: h.id, label: h.name })));
 	const mediaOptions = $derived(mediaTypes.map((m) => ({ value: m.id, label: m.name })));
 
+	const apps = $derived(appsFor(d, clients));
+	const app = $derived(clients.find((c) => c.id === d.download_client_id));
+	const risky = $derived(
+		app?.client_type === TORRENT_ENGINE && isPrivateSite(d, def?.site_type, editing?.tracker_access)
+	);
+
 	function setHandler(v: string) {
-		d = withDefaults({ ...d, handler_type: v }, definitions, handlers);
+		d = withDefaults({ ...d, handler_type: v, download_client_id: '' }, definitions, handlers);
 		checker.reset();
 	}
 
@@ -333,7 +346,7 @@
 						<Field
 							label="Tracker"
 							wide
-							help="Private torrents only ever go to Transmission. Automatic goes by what the feed says, and public if it doesn't say."
+							help="Private torrents go to Transmission unless you pick another download app under Advanced. Automatic goes by what the feed says, and public if it doesn't say."
 						>
 							<Segmented
 								options={accessOptions(editing?.tracker_access)}
@@ -472,11 +485,32 @@
 				>
 					<TagInput bind:tags={d.category_ids} label="Category numbers" placeholder="e.g. 5040" />
 				</Field>
+				{#if apps.length}
+					<Field
+						label="Download with"
+						forId="{id}-app"
+						help={d.download_client_id
+							? 'Takes everything from this site, for downloads and for streaming.'
+							: 'The built-in engine for public torrents, Transmission for private ones, or as you set it under Torrents.'}
+					>
+						<select id="{id}-app" class="select" bind:value={d.download_client_id}>
+							{#each apps as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+						</select>
+					</Field>
+					{#if risky}
+						<p class="risk" role="note">
+							Check this site's rules first. Many private sites only allow certain apps, and some
+							don't allow VPNs. The built-in engine always says what it is, so the site could turn
+							it away or warn your account. Few peers can reach it through a VPN, so a seeding time
+							is easier to meet than a ratio.
+						</p>
+					{/if}
+				{/if}
 				<FieldGrid>
 					<Field
 						label="Seed to ratio"
 						forId="{id}-ratio"
-						help="Overrides the download app. Empty uses its own."
+						help="Ends at the ratio or the time, whichever comes first. With both empty, the download app's own rules apply."
 					>
 						<input
 							id="{id}-ratio"
@@ -485,17 +519,18 @@
 							min="0"
 							step="0.1"
 							bind:value={d.seed_ratio}
-							placeholder="App default"
+							placeholder="Not set"
 						/>
 					</Field>
-					<Field label="Seed for (minutes)" forId="{id}-seedt">
+					<Field label="Seed for (hours)" forId="{id}-seedt">
 						<input
 							id="{id}-seedt"
 							class="input"
 							type="number"
 							min="0"
-							bind:value={d.seed_time_minutes}
-							placeholder="App default"
+							step="any"
+							bind:value={d.seed_hours}
+							placeholder="Not set"
 						/>
 					</Field>
 				</FieldGrid>
@@ -605,5 +640,13 @@
 	}
 	.danger {
 		color: var(--err);
+	}
+	.risk {
+		margin: 0;
+		padding: 12px 16px;
+		border-radius: var(--r2);
+		background: var(--elev2);
+		font-size: var(--fs-sm);
+		color: var(--text-md);
 	}
 </style>

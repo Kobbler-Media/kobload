@@ -161,7 +161,7 @@ export function clientSub(c: DownloadClient, types: ClientType[]): string {
 	if (c.client_type === 'usenet' || c.client_type === TORRENT_ENGINE) parts.push('built in');
 	else if (c.base_url) parts.push(`at ${host(c.base_url)}`);
 	else if (type) parts.push(type.name);
-	if (c.client_type === TORRENT_ENGINE) parts.push('public torrents, removed once seeded');
+	if (c.client_type === TORRENT_ENGINE) parts.push('removed once seeded');
 	else if (c.delete_after_import) parts.push('removes files once Kobbler has them');
 	return parts.join(' · ');
 }

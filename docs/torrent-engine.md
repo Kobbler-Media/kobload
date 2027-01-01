@@ -3,7 +3,7 @@
 Kobload can play a torrent, or download it, without a debrid service. What does that depends on the torrent:
 
 - **Public torrents** use the built-in engine, `kobload-torrent`. It finds peers, fetches the pieces the player asks for first, then downloads the rest. Everything it sends goes through a WireGuard tunnel inside the engine.
-- **Private torrents** use your Transmission. Private trackers approve clients by name, and the built-in engine is not one they know, so it refuses private torrents outright and never pretends to be another client.
+- **Private torrents** use your Transmission. Private trackers approve clients by name, and the built-in engine is not one they know, so it refuses private torrents unless you [set their site to use it](#choosing-an-app-for-a-site). It never pretends to be another client.
 
 Search results show both beside debrid and usenet, under one provider called "Torrents". Cached debrid copies rank first; public torrents are ranked by how many people the trackers say are sharing them right now.
 
@@ -54,7 +54,9 @@ Settings, Torrents, "Play torrents with":
 | Built-in engine only | Engine | Not offered |
 | Always Transmission | Transmission, on its own connection | Transmission |
 
-Kobload goes by the site a torrent came from:
+A site set to a download app of its own goes before this table, for streaming and for downloads.
+
+Otherwise kobload goes by the site a torrent came from:
 
 - A site definition says whether its site is public. MyAnonamouse and TorrentDay are private.
 - A Torznab site is what its "Tracker" setting says. On Automatic, kobload goes by the feed, as Prowlarr and Jackett mark each result public or private, and takes the site as public if the feed doesn't say. Semi-private counts as private, and so does a feed that mixes both.
@@ -69,7 +71,7 @@ Once a VPN is added, ordinary downloads from public sites use the engine too. It
 - Which protocol goes first, and how long the other one waits, is decided before a client is picked. With usenet first and a delay, the engine only gets what usenet didn't have by then.
 - A debrid download client, if you have one, still takes the releases of sites that are set to use it.
 - kobload also keeps an index of public torrents. Once a debrid service or this engine is set up, kobload fills it by itself: with the new releases of the public sites you added, and with the lists of YTS, EZTV and The Pirate Bay, whether you added those or not. "Read public lists" under Settings, Streaming hash index (an advanced setting) turns those lists off. Bitmagnet adds to it if you run one. Streaming uses it unless you turn it off under Settings, Where we look, Stream sources, which is also where you choose what else is asked and when. Debrid downloads always use it. Ordinary downloads do only if you turn on "Download from the torrent index too", and then take only what trackers report at least three seeders for at that moment, as the counts stored in the index go stale.
-- A private torrent never stays on the engine. If one turns up on a site that calls itself public, it goes to Transmission instead.
+- A private torrent never stays on the engine, unless its site is set to use the engine. If one turns up on a site that calls itself public, it goes to Transmission instead.
 - While the VPN is down, or nobody shares the torrent yet, the download waits and is tried again. It never goes out on the server's own connection.
 - A download that gets nothing new for six hours fails, and kobload looks for another release.
 - Once imported, a torrent seeds until its ratio or time is reached, and is then deleted.
@@ -78,9 +80,31 @@ To keep downloads on Transmission, set "Use the built-in engine for" to "Streami
 
 Sites have a setting of their own: one marked "Streaming only" is never searched for downloads. Public sites added in one go start that way, so set those you also want to download from to "Both".
 
+## Choosing an app for a site
+
+Every site has "Download with" and its own seeding rules, under Settings, Where we look, in the site's Advanced block. "Automatic" works as described above. Pick an app and it takes everything from that site. If that app is turned off or removed, or is the engine and there is no VPN, the site is back on Automatic.
+
+"Seed to ratio" and "Seed for" end seeding at whichever is reached first. With both empty, the download app's own rules apply; for the engine those are under Settings, Torrents. With only one set, the engine goes by that one alone, while Transmission still applies its own limit for the other.
+
+### Private sites on the built-in engine
+
+This is your risk to take, so read the site's rules first. Many only allow certain clients, and some don't allow VPNs. The engine announces itself as `kob-torrent`, with peer IDs starting `-KB0100-`, from your VPN's address. A site could turn it away or act against your account.
+
+For a private site set to use it, the engine:
+
+- finds peers only through the torrent's own tracker: no DHT, no peer exchange, and none of the extra trackers from settings
+- tells one of the torrent's trackers at a time, so your traffic isn't counted twice
+- keeps the torrent until its seeding rules are met, even if the disk runs low
+- stops counting seeding time while the VPN is down or the tracker turns it away
+- needs the site's `.torrent` file. Looking up a magnet link would ask the public DHT, so magnets from private sites go to Transmission
+
+If the tracker turns the engine away, a play says why at once, and a download fails with the tracker's reason after ten minutes.
+
+Peers can only connect to the engine if your VPN forwards a port. Without one it can only share with peers it reaches itself, so a seeding time is easier to meet than a ratio.
+
 ## Private torrents
 
-Playing one is a real download, with its site's seeding rules. That has consequences:
+Playing one is a real download, with its site's seeding rules. That has consequences on Transmission:
 
 - Nothing is fetched until someone presses play. Kobload never opens a private torrent just to check it.
 - The whole torrent is downloaded and stays in Transmission to seed, even if you stop watching.
@@ -92,7 +116,7 @@ Playing one is a real download, with its site's seeding rules. That has conseque
 
 ## Seeding public torrents
 
-The engine shares while it plays, then keeps seeding until the ratio or time in settings, whichever comes first. Streamed torrents are deleted a set number of days after they were last played.
+The engine shares while it plays, then keeps seeding until the ratio or time in settings, or its site's own, whichever comes first. Streamed torrents are deleted a set number of days after they were last played.
 
 ## Limits
 

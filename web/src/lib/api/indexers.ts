@@ -28,6 +28,8 @@ export type IndexerSource = {
 	debrid_mode: DebridMode;
 	/** What its feed says the tracker is. */
 	tracker_access: TrackerAccess | null;
+	/** The download app that takes its releases; null lets kobload pick. */
+	download_client_id: string | null;
 	created_at: string;
 };
 
@@ -49,6 +51,7 @@ export type IndexerInput = {
 	debrid_mode: DebridMode;
 	auto_throttle: boolean;
 	api_limit_daily: number | null;
+	download_client_id: string | null;
 };
 
 export type HandlerField = {

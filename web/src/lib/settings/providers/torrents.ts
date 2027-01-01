@@ -10,7 +10,7 @@ export const STREAM_WITH: { value: StreamWith; label: string; help: string }[] =
 	{
 		value: 'engine',
 		label: 'Built-in engine only',
-		help: 'Public torrents play through the VPN. Private torrents are not offered for streaming.'
+		help: 'Public torrents play through the VPN. Private torrents are not offered for streaming, unless their site is set to a download app.'
 	},
 	{
 		value: 'transmission',

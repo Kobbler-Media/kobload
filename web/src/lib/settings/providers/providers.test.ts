@@ -17,7 +17,9 @@ import {
 import {
 	authNotice,
 	handlerConfig,
+	appsFor,
 	indexerDraft,
+	isPrivateSite,
 	indexerPayload,
 	indexerPill,
 	indexerProblem,
@@ -92,6 +94,7 @@ const source = (o: Partial<IndexerSource> = {}): IndexerSource => ({
 	auto_throttle: true,
 	debrid_mode: 'never',
 	tracker_access: null,
+	download_client_id: null,
 	created_at: '',
 	...o
 });
@@ -355,6 +358,55 @@ describe('indexers', () => {
 			priority: 90
 		});
 		expect(p.media_type_ids).toBeUndefined();
+	});
+
+	it.each([
+		[null, null],
+		[4320, 72],
+		[90, 1.5]
+	])('shows a seeding time of %s minutes as %s hours and saves it unchanged', (minutes, hours) => {
+		const d = indexerDraft(source({ seed_time_minutes: minutes }));
+		expect(d.seed_hours).toBe(hours);
+		expect(indexerPayload(d, handlers).seed_time_minutes).toBe(minutes);
+	});
+
+	it('keeps, changes and clears the download app', () => {
+		const d = indexerDraft(source({ download_client_id: 'c1' }));
+		expect(indexerPayload(d, handlers).download_client_id).toBe('c1');
+		expect(
+			indexerPayload({ ...d, download_client_id: '' }, handlers).download_client_id
+		).toBeNull();
+	});
+
+	it.each([
+		['torrentday', '', ['', 'engine', 'transmission']],
+		['torrentday', 'off', ['', 'engine', 'transmission', 'off']],
+		['newznab', '', []],
+		['newznab', 'usenet', ['', 'usenet']],
+		['prowlarr', '', []]
+	])('offers %s the apps that fit, with %s picked', (handler_type, picked, want) => {
+		const app = (id: string, protocol = 'torrent', enabled = true) =>
+			({ id, name: id, protocol, enabled }) as DownloadClient;
+		const apps = [
+			app('engine'),
+			app('transmission'),
+			app('off', 'torrent', false),
+			app('usenet', 'usenet')
+		];
+		const offered = appsFor({ handler_type, download_client_id: picked }, apps);
+		expect(offered.map((o) => o.value)).toEqual(want);
+	});
+
+	it.each([
+		['torrentday', '', null, null, true],
+		['mam', '', null, null, true],
+		['cardigann', '', 'semi-private', null, true],
+		['cardigann', '', 'public', null, false],
+		['torznab', '', null, 'private', true],
+		['torznab', 'public', null, 'private', false],
+		['newznab', '', null, null, false]
+	] as const)('tells whether a %s site is private', (handler_type, access, type, said, want) => {
+		expect(isPrivateSite({ handler_type, access }, type, said)).toBe(want);
 	});
 
 	it('fills a definition and a schema with their defaults, keeping typed values', () => {

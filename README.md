@@ -19,7 +19,7 @@ hashes that YTS, EZTV and The Pirate Bay list, until you turn that off
 - **Pluggable indexers** — Prowlarr, direct Newznab/Torznab, MyAnonaMouse, TorrentDay, and Cardigann YAML definitions (auto-downloaded from Prowlarr's definition repo)
 - **Pluggable download clients** — Transmission (torrents), SABnzbd (usenet), and debrid providers (Real-Debrid, AllDebrid, Premiumize, TorBox)
 - **Built-in usenet engine** (optional) — streams usenet releases on demand and downloads NZBs with PAR2 repair and unpacking, over one connection pool with provider priority tiers; see [docs/usenet-engine.md](docs/usenet-engine.md)
-- **Built-in torrent engine** (optional) — plays and downloads public torrents through a WireGuard tunnel of its own; private ones stay on your Transmission; see [docs/torrent-engine.md](docs/torrent-engine.md)
+- **Built-in torrent engine** (optional) — plays and downloads public torrents through a WireGuard tunnel of its own; private ones stay on your Transmission unless you choose otherwise for a site; see [docs/torrent-engine.md](docs/torrent-engine.md)
 - **Release interpretation** — parses release names and file paths into structured metadata for TV, movies, books, audiobooks, music, games, software and sports
 - **Quality profiles** — resolution, codec, source, audio and language preferences with scoring and upgrade rules
 - **Watch patterns** — standing searches that fire when a matching release appears

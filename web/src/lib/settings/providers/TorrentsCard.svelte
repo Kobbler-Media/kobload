@@ -103,7 +103,7 @@
 	{#if advanced.on}
 		<SettingRow
 			label="Seed until this ratio"
-			help="Public torrents on the built-in engine stop at this ratio or after the time below, whichever comes first. Private ones follow their site's rules."
+			help="Torrents on the built-in engine stop at this ratio or after the time below, whichever comes first, unless their site has seeding rules of its own."
 			forId="{id}-ratio"
 		>
 			<input

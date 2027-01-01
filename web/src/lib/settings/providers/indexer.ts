@@ -1,3 +1,4 @@
+import type { DownloadClient } from '#lib/api/clients.js';
 import type {
 	DebridMode,
 	Definition,
@@ -43,6 +44,33 @@ export function accessOptions(
 	];
 }
 
+/** The apps that can take what this site lists. A Prowlarr connection lists both kinds. */
+export function appsFor(
+	d: Pick<IndexerDraft, 'handler_type' | 'download_client_id'>,
+	clients: DownloadClient[]
+): { value: string; label: string }[] {
+	if (d.handler_type === 'prowlarr') return [];
+	const protocol = d.handler_type === 'newznab' ? 'usenet' : 'torrent';
+	const fits = clients.filter(
+		(c) => c.protocol === protocol && (c.enabled || c.id === d.download_client_id)
+	);
+	if (fits.length < 2 && !d.download_client_id) return [];
+	return [
+		{ value: '', label: 'Automatic' },
+		...fits.map((c) => ({ value: c.id, label: c.enabled ? c.name : `${c.name} (off)` }))
+	];
+}
+
+export function isPrivateSite(
+	d: Pick<IndexerDraft, 'handler_type' | 'access'>,
+	siteType: string | null | undefined,
+	said: TrackerAccess | null | undefined
+): boolean {
+	if (d.handler_type === 'cardigann') return !!siteType && siteType !== 'public';
+	if (d.handler_type === 'torznab') return (d.access || said) === 'private';
+	return ['mam', 'torrentday'].includes(d.handler_type);
+}
+
 export type IndexerDraft = {
 	name: string;
 	handler_type: string;
@@ -58,7 +86,9 @@ export type IndexerDraft = {
 	category_ids: string[];
 	priority: number;
 	seed_ratio: number | null;
-	seed_time_minutes: number | null;
+	seed_hours: number | null;
+	/** Empty lets kobload pick. */
+	download_client_id: string;
 	search_mode: SearchMode;
 	debrid_mode: DebridMode;
 	auto_throttle: boolean;
@@ -92,7 +122,8 @@ export function indexerDraft(
 		category_ids: (src?.category_ids ?? []).map(String),
 		priority: src?.priority ?? 0,
 		seed_ratio: src?.seed_ratio ?? null,
-		seed_time_minutes: src?.seed_time_minutes ?? null,
+		seed_hours: src?.seed_time_minutes == null ? null : +(src.seed_time_minutes / 60).toFixed(2),
+		download_client_id: src?.download_client_id ?? '',
 		search_mode: src?.search_mode ?? 'full',
 		debrid_mode: src?.debrid_mode ?? ((s(prefill.debrid_mode) || 'never') as DebridMode),
 		auto_throttle: src?.auto_throttle ?? true,
@@ -179,7 +210,8 @@ export function indexerPayload(d: IndexerDraft, handlers: IndexerHandler[]): Ind
 		enabled: d.enabled,
 		priority: Number(d.priority) || 0,
 		seed_ratio: d.seed_ratio ?? null,
-		seed_time_minutes: d.seed_time_minutes ?? null,
+		seed_time_minutes: d.seed_hours == null ? null : Math.round(d.seed_hours * 60),
+		download_client_id: d.download_client_id || null,
 		search_mode: d.search_mode,
 		debrid_mode: d.debrid_mode,
 		auto_throttle: d.auto_throttle,
